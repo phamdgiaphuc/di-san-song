@@ -1,0 +1,667 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  ApiError,
+  type AiStatus,
+  aiStatus as fetchAiStatus,
+  apiFetch,
+  clearStoredTokens,
+  getStoredTokens,
+  setOnAuthInvalidated,
+  storeTokens,
+} from '../api/client';
+import {
+  mapBooking,
+  mapPassportSummary,
+  mapProvider,
+  mapReview,
+  mapSlot,
+  mapTour,
+  mapUser,
+} from '../api/mappers';
+import type { Booking, CraftDeliveryStatus, PassportSummary, Provider, Tour, TourSlot, User } from '../types/domain';
+import type { LeaderboardEntry } from '../utils/business';
+import type {
+  AppDataset,
+  RegisterPayload,
+  CreateBookingInput,
+  CreateTourInput,
+  UpdateTourInput,
+  CreateSlotInput,
+  CreateRecurringSlotsInput,
+  AppContextValue,
+} from './appTypes';
+
+const AppContext = createContext<AppContextValue | null>(null);
+const FOCUS_STALE_MS = 60_000;
+const AUTH_FOCUS_CHECK_MS = 5_000;
+
+async function fetchPublicBootstrap(fresh: boolean) {
+  const suffix = fresh ? '?fresh=1' : '';
+  try {
+    return await apiFetch(`/api/v1/bootstrap${suffix}`, { skipAuth: true });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      const [catalogRes, reviewsRes, rankingsRes] = await Promise.all([
+        apiFetch(`/api/v1/catalog${suffix}`, { skipAuth: true }),
+        apiFetch(`/api/v1/reviews${suffix}`, { skipAuth: true }),
+        apiFetch(`/api/v1/rankings${suffix}`, { skipAuth: true }),
+      ]);
+      return {
+        providers: catalogRes.providers || [],
+        tours: catalogRes.tours || [],
+        slots: catalogRes.slots || [],
+        reviews: reviewsRes.reviews || [],
+        rankings: rankingsRes,
+      };
+    }
+    throw err;
+  }
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [data, setData] = useState<AppDataset>({
+    providers: [],
+    tours: [],
+    slots: [],
+    bookings: [],
+    reviews: [],
+    passport: null,
+    leaderboard: [],
+  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentProvider, setCurrentProvider] = useState<Provider | null>(null);
+  const [aiStatusState, setAiStatusState] = useState<AiStatus>({ enabled: false, features: [] });
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const lastFetchedAtRef = useRef<number>(0);
+  const lastAuthCheckAtRef = useRef<number>(0);
+  const currentUserRef = useRef<User | null>(null);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  const loadForUser = useCallback(
+    async (
+      user: User | null,
+      options?: { fresh?: boolean; prefetchedPublic?: any }
+    ) => {
+      const fresh = Boolean(options?.fresh);
+      const pub = options?.prefetchedPublic ?? (await fetchPublicBootstrap(fresh));
+
+      let providers = (pub.providers || []).map(mapProvider);
+      let tours = (pub.tours || []).map(mapTour);
+      let slots = (pub.slots || []).map(mapSlot);
+      const reviews = (pub.reviews || []).map(mapReview);
+      const leaderboard: LeaderboardEntry[] = (pub.rankings?.entries || []).map((e: any) => ({
+        rank: e.rank,
+        provider: mapProvider(e.provider),
+        socialScore: Number(e.social_score ?? 0),
+        experienceScore: Number(e.experience_score ?? 0),
+        weeklyScore: Number(e.weekly_score ?? 0),
+        avgRating: Number(e.avg_rating ?? 0),
+        reviewCount: Number(e.review_count ?? 0),
+        completedBookings: Number(e.completed_bookings ?? 0),
+        antiCheatFlags: e.anti_cheat_flags || [],
+      }));
+
+      let bookings: Booking[] = [];
+      let passport: PassportSummary | null = null;
+      let myProvider: Provider | null = null;
+
+      if (user?.role === 'customer') {
+        const [bkRes, ppRes] = await Promise.all([
+          apiFetch('/api/v1/bookings/me'),
+          apiFetch('/api/v1/passport/me'),
+        ]);
+        bookings = (bkRes.bookings || []).map(mapBooking);
+        passport = mapPassportSummary(ppRes);
+      } else if (user?.role === 'provider') {
+        // /provider/bookings returns 403 until approved; fetch in parallel and ignore 403.
+        const [provMeRes, provBkRes] = await Promise.all([
+          apiFetch('/api/v1/provider/me'),
+          apiFetch('/api/v1/provider/bookings').catch((err) => {
+            if (err instanceof ApiError && err.status === 403) {
+              return { bookings: [] };
+            }
+            throw err;
+          }),
+        ]);
+        const verifiedBookings =
+          provMeRes.provider.verification_status === 'approved'
+            ? provBkRes.bookings || []
+            : [];
+        myProvider = mapProvider(provMeRes.provider);
+        const myTours = (provMeRes.tours || []).map(mapTour);
+        const mySlots = (provMeRes.slots || []).map(mapSlot);
+        // Merge provider's own draft/pending tours & slots with public catalog
+        const tourIds = new Set(myTours.map((t: Tour) => t.id));
+        tours = [...myTours, ...tours.filter((t) => !tourIds.has(t.id))];
+        const slotIds = new Set(mySlots.map((s: TourSlot) => s.id));
+        slots = [...mySlots, ...slots.filter((s) => !slotIds.has(s.id))];
+        if (!providers.some((p: Provider) => p.id === myProvider!.id)) {
+          providers = [myProvider, ...providers];
+        }
+        bookings = verifiedBookings.map(mapBooking);
+      }
+
+      lastFetchedAtRef.current = Date.now();
+      setCurrentProvider(myProvider);
+      setData({
+        providers,
+        tours,
+        slots,
+        bookings,
+        reviews,
+        passport,
+        leaderboard,
+      });
+    },
+    []
+  );
+
+  const runRefresh = useCallback(
+    async (fresh: boolean) => {
+      if (inFlightRef.current && !fresh) {
+        return inFlightRef.current;
+      }
+
+      const task = (async () => {
+        setError(null);
+        try {
+          const publicPromise = fetchPublicBootstrap(fresh);
+          const aiStatusPromise = fetchAiStatus().catch(() => ({ enabled: false, features: [] }));
+          const { accessToken } = getStoredTokens();
+          const authPromise: Promise<User | null> = accessToken
+            ? apiFetch('/api/v1/auth/me')
+                .then((meRes) => mapUser(meRes.user))
+                .catch(() => {
+                  clearStoredTokens();
+                  return null;
+                })
+            : Promise.resolve(null);
+
+          const [user, prefetchedPublic, nextAiStatus] = await Promise.all([
+            authPromise,
+            publicPromise,
+            aiStatusPromise,
+          ]);
+          setAiStatusState(nextAiStatus);
+          setCurrentUser(user);
+          await loadForUser(user, { fresh, prefetchedPublic });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
+          setError(msg);
+        } finally {
+          inFlightRef.current = null;
+          setLoading(false);
+        }
+      })();
+
+      inFlightRef.current = task;
+      return task;
+    },
+    [loadForUser]
+  );
+
+  const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);
+
+  useEffect(() => {
+    setOnAuthInvalidated(() => {
+      setCurrentUser(null);
+      setCurrentProvider(null);
+      setError('Phiên đăng nhập đã hết hiệu lực hoặc tài khoản đã bị khóa/xóa. Vui lòng đăng nhập lại.');
+      void loadForUser(null, { fresh: true }).catch(() => undefined);
+    });
+    return () => setOnAuthInvalidated(null);
+  }, [loadForUser]);
+
+  useEffect(() => {
+    runRefresh(false);
+    // Admin actions happen in another tab/app: reload when returning if data is stale,
+    // and re-validate active user sessions promptly so deleted/locked accounts are logged out.
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFetchedAtRef.current >= FOCUS_STALE_MS) {
+        runRefresh(false);
+        return;
+      }
+      if (currentUserRef.current && now - lastAuthCheckAtRef.current >= AUTH_FOCUS_CHECK_MS) {
+        lastAuthCheckAtRef.current = now;
+        void apiFetch('/api/v1/auth/me')
+          .then((meRes) => {
+            setCurrentUser(mapUser(meRes.user));
+          })
+          .catch(() => {
+            // 401 handler clears tokens & user state automatically
+          });
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [runRefresh]);
+
+  const login = async (phoneOrEmail: string, password: string) => {
+    try {
+      const res = await apiFetch('/api/v1/auth/login', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ identifier: phoneOrEmail, password }),
+      });
+      storeTokens(res.access_token, res.refresh_token);
+      const user = mapUser(res.user);
+      setCurrentUser(user);
+      await loadForUser(user, { fresh: true });
+      return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Đăng nhập thất bại.';
+      return { ok: false as const, error: msg };
+    }
+  };
+
+  const register = async (payload: RegisterPayload) => {
+    try {
+      const res = await apiFetch('/api/v1/auth/register', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({
+          role: payload.role,
+          name: payload.name.trim(),
+          phone: payload.phone.trim(),
+          password: payload.password,
+          email: payload.email?.trim() || undefined,
+          cccd: payload.cccd?.trim() || undefined,
+          craft: payload.craft?.trim() || undefined,
+          address: payload.address?.trim() || undefined,
+          artisan_name: payload.artisanName?.trim() || undefined,
+        }),
+      });
+      storeTokens(res.access_token, res.refresh_token);
+      const user = mapUser(res.user);
+      setCurrentUser(user);
+      await loadForUser(user, { fresh: true });
+      return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Đăng ký tài khoản thất bại.';
+      return { ok: false as const, error: msg };
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network error on logout
+    }
+    clearStoredTokens();
+    try {
+      sessionStorage.removeItem('disansong_ai_chat_v1');
+    } catch {
+      // ignore
+    }
+    setCurrentUser(null);
+    setCurrentProvider(null);
+    await loadForUser(null, { fresh: true });
+  };
+
+  const createBooking = async (input: CreateBookingInput) => {
+    if (!currentUser || currentUser.role !== 'customer') {
+      return {
+        ok: false as const,
+        error: 'Vui lòng đăng nhập tài khoản Khách (User) để đặt trải nghiệm.',
+      };
+    }
+    try {
+      const idemKey =
+        input.idempotencyKey ||
+        `bk-${input.tourId.slice(-4)}-${input.slotId.slice(-4)}-${Date.now()}`;
+      const res = await apiFetch('/api/v1/bookings', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idemKey },
+        body: JSON.stringify({
+          tour_id: input.tourId,
+          slot_id: input.slotId,
+          guests: input.guests,
+          visitor_name: input.visitorName,
+          visitor_cccd: input.visitorCccd,
+          visitor_phone: input.visitorPhone,
+          visitor_email: input.visitorEmail || undefined,
+          selected_addon_ids: input.selectedAddonIds || [],
+          companions: input.companions || [],
+          voucher_code: input.voucherCode || undefined,
+        }),
+      });
+      const booking = mapBooking(res.booking);
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true as const, booking };
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể tạo đơn đặt suất.';
+      return { ok: false as const, error: msg };
+    }
+  };
+
+  const cancelBookingByUser = async (bookingId: string) => {
+    try {
+      const res = await apiFetch(`/api/v1/bookings/${bookingId}/cancel`, {
+        method: 'POST',
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true, message: res.message || 'Đã hủy đơn.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof ApiError ? err.message : 'Không thể hủy đơn.',
+      };
+    }
+  };
+
+  const rescheduleBooking = async (bookingId: string, newSlotId: string) => {
+    try {
+      const res = await apiFetch(`/api/v1/bookings/${bookingId}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify({ new_slot_id: newSlotId }),
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true, message: res.message || 'Đã đổi lịch.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof ApiError ? err.message : 'Không thể đổi lịch.',
+      };
+    }
+  };
+
+  const demoPayBooking = async (bookingId: string) => {
+    try {
+      const res = await apiFetch(`/api/v1/bookings/${encodeURIComponent(bookingId)}/demo-pay`, {
+        method: 'POST',
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return {
+        ok: true as const,
+        outcome: String(res.outcome || ''),
+        booking: res.booking ? mapBooking(res.booking) : undefined,
+      };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof ApiError ? err.message : 'Không thể xác nhận thanh toán demo.',
+      };
+    }
+  };
+
+  const checkInBooking = async (params: { token?: string; code?: string }) => {
+    if (!currentUser || currentUser.role !== 'provider' || !currentProvider) {
+      return {
+        ok: false,
+        message: 'Chỉ tài khoản Làng nghề (Provider) đã đăng nhập mới được check-in.',
+      };
+    }
+    try {
+      const res = await apiFetch('/api/v1/provider/checkin', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true, message: res.message || 'Check-in thành công.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof ApiError ? err.message : 'Check-in thất bại.',
+      };
+    }
+  };
+
+  const stampBookingComplete = async (bookingIdOrCode: string) => {
+    if (!currentUser || currentUser.role !== 'provider' || !currentProvider) {
+      return {
+        ok: false,
+        message: 'Chỉ tài khoản Làng nghề (Provider) mới có quyền hoàn tất & đóng dấu.',
+      };
+    }
+    try {
+      const res = await apiFetch(
+        `/api/v1/provider/bookings/${encodeURIComponent(bookingIdOrCode)}/complete`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true, message: res.message || 'Đã hoàn tất & đóng dấu.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof ApiError ? err.message : 'Không thể hoàn tất đơn.',
+      };
+    }
+  };
+
+  const updateBookingCraftStatus = async (
+    bookingId: string,
+    craftStatus: CraftDeliveryStatus,
+    craftNote?: string
+  ) => {
+    await apiFetch(`/api/v1/provider/bookings/${bookingId}/craft-status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ craft_status: craftStatus, craft_note: craftNote }),
+    });
+    await loadForUser(currentUser, { fresh: true });
+  };
+
+  const submitReview = async (bookingId: string, rating: number, comment: string) => {
+    try {
+      await apiFetch('/api/v1/reviews', {
+        method: 'POST',
+        body: JSON.stringify({ booking_id: bookingId, rating, comment }),
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof ApiError ? err.message : 'Không thể gửi đánh giá.',
+      };
+    }
+  };
+
+  const replyToReview = async (reviewId: string, replyText: string) => {
+    await apiFetch(`/api/v1/provider/reviews/${reviewId}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ reply: replyText }),
+    });
+    await loadForUser(currentUser, { fresh: true });
+  };
+
+  const createProviderTour = async (input: CreateTourInput) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) {
+        headers['Idempotency-Key'] = input.idempotencyKey;
+      }
+      const res = await apiFetch('/api/v1/provider/tours', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: input.title,
+          craft: input.craft,
+          duration_minutes: input.durationMinutes,
+          price_per_person: input.pricePerPerson,
+          max_capacity: input.maxCapacity,
+          description: input.description,
+          highlights: input.highlights,
+          image_url: input.imageUrl || undefined,
+          group_discount_min_guests: input.groupDiscountMinGuests || undefined,
+          group_discount_percent: input.groupDiscountPercent || undefined,
+          addons: input.addons || [],
+          submit_for_review: input.submitForReview ?? true,
+        }),
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true as const, tour: mapTour(res.tour) };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof ApiError ? err.message : 'Không thể tạo tour mới.',
+      };
+    }
+  };
+
+  const updateProviderTour = async (input: UpdateTourInput) => {
+    try {
+      const body: Record<string, unknown> = {
+        title: input.title,
+        craft: input.craft,
+        duration_minutes: input.durationMinutes,
+        price_per_person: input.pricePerPerson,
+        max_capacity: input.maxCapacity,
+        description: input.description,
+        highlights: input.highlights,
+      };
+      if (input.imageUrl !== undefined) {
+        body.image_url = input.imageUrl;
+      }
+      if (input.groupDiscountMinGuests !== undefined) {
+        body.group_discount_min_guests = input.groupDiscountMinGuests;
+      }
+      if (input.groupDiscountPercent !== undefined) {
+        body.group_discount_percent = input.groupDiscountPercent;
+      }
+      if (input.addons !== undefined) {
+        body.addons = input.addons;
+      }
+      if (input.submitForReview !== undefined) {
+        body.submit_for_review = input.submitForReview;
+      }
+      const res = await apiFetch(`/api/v1/provider/tours/${input.tourId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true as const, tour: mapTour(res.tour) };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof ApiError ? err.message : 'Không thể cập nhật tour.',
+      };
+    }
+  };
+
+  const submitTourForReview = async (tourId: string) => {
+    try {
+      await apiFetch(`/api/v1/provider/tours/${tourId}/submit`, { method: 'POST' });
+      await loadForUser(currentUser, { fresh: true });
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof ApiError ? err.message : 'Không thể gửi duyệt tour.',
+      };
+    }
+  };
+
+  const toggleTourActive = async (tourId: string) => {
+    await apiFetch(`/api/v1/provider/tours/${tourId}/toggle-active`, {
+      method: 'POST',
+    });
+    await loadForUser(currentUser, { fresh: true });
+  };
+
+  const uploadTourImage = async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await apiFetch<{ url: string }>('/api/v1/uploads/images', {
+      method: 'POST',
+      body: form,
+    });
+    return res.url;
+  };
+
+  const createProviderSlot = async (input: CreateSlotInput) => {
+    const res = await apiFetch('/api/v1/provider/slots', {
+      method: 'POST',
+      body: JSON.stringify({
+        tour_id: input.tourId,
+        date: input.date,
+        start_time: input.startTime,
+        capacity: input.capacity,
+      }),
+    });
+    await loadForUser(currentUser, { fresh: true });
+    return mapSlot(res.slot);
+  };
+
+  const createRecurringProviderSlots = async (input: CreateRecurringSlotsInput) => {
+    const res = await apiFetch('/api/v1/provider/slots/recurring', {
+      method: 'POST',
+      body: JSON.stringify({
+        tour_id: input.tourId,
+        start_date: input.startDate,
+        end_date: input.endDate,
+        weekdays: input.weekdays,
+        start_time: input.startTime,
+        capacity: input.capacity,
+      }),
+    });
+    await loadForUser(currentUser, { fresh: true });
+    return (res.slots || []).map(mapSlot);
+  };
+
+  const toggleSlotLocked = async (slotId: string) => {
+    await apiFetch(`/api/v1/provider/slots/${slotId}/toggle-lock`, {
+      method: 'POST',
+    });
+    await loadForUser(currentUser, { fresh: true });
+  };
+
+  const updateSlotCapacity = async (slotId: string, delta: number) => {
+    await apiFetch(`/api/v1/provider/slots/${slotId}/capacity`, {
+      method: 'PATCH',
+      body: JSON.stringify({ delta }),
+    });
+    await loadForUser(currentUser, { fresh: true });
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        data,
+        loading,
+        error,
+        currentUser,
+        currentProvider,
+        aiStatus: aiStatusState,
+        refreshAll,
+        login,
+        register,
+        logout,
+        createBooking,
+        cancelBookingByUser,
+        rescheduleBooking,
+        demoPayBooking,
+        checkInBooking,
+        stampBookingComplete,
+        updateBookingCraftStatus,
+        submitReview,
+        replyToReview,
+        createProviderTour,
+        updateProviderTour,
+        submitTourForReview,
+        toggleTourActive,
+        uploadTourImage,
+        createProviderSlot,
+        createRecurringProviderSlots,
+        toggleSlotLocked,
+        updateSlotCapacity,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

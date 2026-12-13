@@ -1,0 +1,626 @@
+import hashlib
+import hmac
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from src.audit.service import write_audit_log
+from src.common.config import get_settings
+from src.common.errors import AppError
+from src.common.models import get_config_value
+from src.common.rate_limit import rate_limiter
+from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
+from src.security.jwt_tokens import (
+    ADMIN_SESSION_HOURS,
+    PUBLIC_REFRESH_DAYS,
+    create_admin_access_token,
+    create_public_access_token,
+    generate_refresh_token,
+    hash_refresh_token,
+)
+from src.security.passwords import hash_password, verify_password
+
+from .models import AuthSession, OtpCode, Role, User, UserRole
+
+ADMIN_ROLES = {"super_admin"}
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
+PUBLIC_LOGIN_MAX_FAILS = 8
+ADMIN_LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW_SECONDS = 300
+REGISTER_MAX_PER_IP = 20
+REGISTER_WINDOW_SECONDS = 600
+
+logger = logging.getLogger("disansong.otp")
+
+
+def normalize_phone(raw: str) -> str:
+    trimmed = raw.strip()
+    if not trimmed:
+        return ""
+    if "@" in trimmed:
+        return trimmed.lower()
+    digits = re.sub(r"[\s().-]", "", trimmed)
+    if digits.startswith("+84"):
+        return "0" + digits[3:]
+    if digits.startswith("84") and len(digits) >= 10:
+        return "0" + digits[2:]
+    return digits
+
+
+def normalize_cccd(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = re.sub(r"[\s.-]", "", raw.strip())
+    return cleaned or None
+
+
+def is_plausible_cccd(cccd: str | None) -> bool:
+    """Validate a 12-digit CCCD number and reject trivial all-identical-digit placeholders."""
+    if not cccd or not re.fullmatch(r"\d{12}", cccd):
+        return False
+    return len(set(cccd)) > 1
+
+
+def get_user_roles(db: Session, user_id: str) -> list[str]:
+    rows = (
+        db.query(Role.code)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .filter(UserRole.user_id == user_id)
+        .all()
+    )
+    return [r[0] for r in rows]
+
+
+def assign_role(db: Session, user_id: str, role_code: str, granted_by: str | None = None) -> None:
+    role = db.query(Role).filter(Role.code == role_code).first()
+    if not role:
+        raise AppError(500, "INTERNAL_ERROR", f"Vai trò {role_code} chưa được khởi tạo.")
+    exists = (
+        db.query(UserRole)
+        .filter(UserRole.user_id == user_id, UserRole.role_id == role.id)
+        .first()
+    )
+    if not exists:
+        db.add(UserRole(user_id=user_id, role_id=role.id, granted_by=granted_by))
+        db.flush()
+
+
+def build_user_profile(db: Session, user: User) -> dict[str, Any]:
+    from src.tour.models import Provider
+
+    roles = get_user_roles(db, user.id)
+    provider = db.query(Provider).filter(Provider.user_id == user.id).first()
+    return {
+        "id": user.id,
+        "email": user.email,
+        "phone": user.phone,
+        "full_name": user.full_name,
+        "cccd": user.cccd,
+        "roles": roles,
+        "provider_id": provider.id if provider else None,
+        "status": user.status,
+        "email_verified": user.email_verified,
+        "created_at": to_utc_iso(user.created_at),
+    }
+
+
+def register_public_user(
+    db: Session,
+    *,
+    role: str,
+    name: str,
+    phone: str,
+    password: str,
+    email: str | None = None,
+    cccd: str | None = None,
+    craft: str | None = None,
+    address: str | None = None,
+    artisan_name: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    from src.tour.models import Provider
+
+    rate_limiter.hit(
+        f"pub_reg:{ip_address or 'unknown'}",
+        limit=REGISTER_MAX_PER_IP,
+        window_seconds=REGISTER_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu đăng ký từ địa chỉ IP này. Vui lòng thử lại sau ít phút.",
+    )
+
+    clean_name = name.strip()
+    if len(clean_name) < 2:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Tên làng nghề / xưởng cần có ít nhất 2 ký tự."
+            if role == "provider"
+            else "Họ và tên cần có ít nhất 2 ký tự.",
+        )
+
+    if len(password) < 8:
+        raise AppError(422, "VALIDATION_ERROR", "Mật khẩu cần có ít nhất 8 ký tự.")
+
+    clean_phone = normalize_phone(phone)
+    if not re.match(r"^0\d{9,10}$", clean_phone):
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Số điện thoại cần bắt đầu bằng 0 hoặc +84 và gồm 10–11 chữ số.",
+        )
+
+    raw_email = (email or "").strip().lower()
+    if raw_email and not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", raw_email):
+        raise AppError(422, "VALIDATION_ERROR", "Email không hợp lệ.")
+    clean_email = raw_email or f"{clean_phone}@users.disansong.vn"
+
+    clean_cccd = normalize_cccd(cccd)
+    if clean_cccd and not is_plausible_cccd(clean_cccd):
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Số CCCD không hợp lệ (cần đúng 12 chữ số, không được gồm 12 chữ số giống nhau).",
+        )
+
+    if db.query(User).filter(User.phone == clean_phone, User.deleted_at.is_(None)).first():
+        raise AppError(409, "CONFLICT", "Số điện thoại này đã được đăng ký.")
+    if db.query(User).filter(User.email == clean_email, User.deleted_at.is_(None)).first():
+        raise AppError(409, "CONFLICT", "Email này đã được đăng ký.")
+
+    if role == "provider":
+        clean_addr = (address or "").strip()
+        if len(clean_addr) < 4:
+            raise AppError(
+                422,
+                "VALIDATION_ERROR",
+                "Vui lòng nhập địa chỉ làng nghề hoặc xưởng (tối thiểu 4 ký tự).",
+            )
+
+    settings = get_settings()
+    user = User(
+        email=clean_email,
+        phone=clean_phone,
+        password_hash=hash_password(password),
+        full_name=clean_name,
+        cccd=clean_cccd,
+        status="active",
+        # In non-production demo, verify immediately for seamless onboarding; OTP endpoint also available
+        email_verified=(settings.APP_ENV != "production"),
+        phone_verified=(settings.APP_ENV != "production"),
+    )
+    db.add(user)
+    db.flush()
+    assign_role(db, user.id, role)
+
+    if role == "provider":
+        clean_addr = (address or "").strip()
+        province = clean_addr.split(",")[-1].strip() or "Việt Nam"
+        clean_craft = (craft or "Gốm").strip()
+        provider = Provider(
+            user_id=user.id,
+            business_name=clean_name,
+            artisan_name=(artisan_name or "").strip() or clean_name,
+            craft=clean_craft,
+            address=clean_addr,
+            province=province,
+            phone=clean_phone,
+            bio=f"Xưởng trải nghiệm nghề {clean_craft.lower()} truyền thống tại {clean_addr}.",
+            # Fix Review.md #3: Do NOT auto-grant 85/88 scores or auto-approve providers!
+            verification_status="pending",
+            community_score=0,
+            experience_score=0,
+            commission_rate=int(get_config_value(db, "default_commission_rate", 10)),
+            stamp_title=clean_name,
+            stamp_location=clean_addr.split(",")[0].strip() or clean_addr,
+        )
+        db.add(provider)
+        db.flush()
+
+    issue_otp(db, user, "email")
+
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="USER_REGISTER",
+        entity_type="user",
+        entity_id=user.id,
+        new_value={"role": role, "email_verified": user.email_verified},
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+
+    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    db.commit()
+    return {
+        **tokens,
+        "user": build_user_profile(db, user),
+        "redirect_to": "/provider" if role == "provider" else "/journey",
+    }
+
+
+def _hash_otp(user_id: str, channel: str, code: str) -> str:
+    """Keyed hash: a leaked otp_codes table cannot be brute-forced offline without the server secret."""
+    key = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    return hmac.new(key, f"{user_id}:{channel}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def issue_otp(db: Session, user: User, channel: str = "email") -> str:
+    """Create a random 6-digit OTP (TTL + attempt limit), invalidating prior unconsumed OTPs."""
+    now = utc_now()
+    db.execute(
+        update(OtpCode)
+        .where(
+            OtpCode.user_id == user.id,
+            OtpCode.channel == channel,
+            OtpCode.consumed_at.is_(None),
+        )
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    db.add(
+        OtpCode(
+            user_id=user.id,
+            channel=channel,
+            code_hash=_hash_otp(user.id, channel, code),
+            expires_at=now + timedelta(minutes=OTP_TTL_MINUTES),
+        )
+    )
+    db.flush()
+    if get_settings().APP_ENV in ("dev", "test"):
+        logger.info("DEV OTP user=%s channel=%s code=%s", user.id, channel, code)
+    return code
+
+
+def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
+    now = utc_now()
+    otp = (
+        db.query(OtpCode)
+        .filter(OtpCode.user_id == user.id, OtpCode.channel == channel, OtpCode.consumed_at.is_(None))
+        .order_by(OtpCode.created_at.desc())
+        .first()
+    )
+    invalid = AppError(400, "VALIDATION_ERROR", "Mã OTP không hợp lệ hoặc đã hết hạn.")
+    if not otp or otp.attempts >= OTP_MAX_ATTEMPTS or ensure_utc(otp.expires_at) < now:
+        raise invalid
+    if not hmac.compare_digest(otp.code_hash, _hash_otp(user.id, channel, code)):
+        db.execute(
+            update(OtpCode)
+            .where(OtpCode.id == otp.id, OtpCode.consumed_at.is_(None))
+            .values(attempts=OtpCode.attempts + 1)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()  # persist the failed attempt atomically before raising
+        raise invalid
+    claim = db.execute(
+        update(OtpCode)
+        .where(
+            OtpCode.id == otp.id,
+            OtpCode.consumed_at.is_(None),
+            OtpCode.attempts < OTP_MAX_ATTEMPTS,
+        )
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise invalid
+    if channel == "email":
+        user.email_verified = True
+    else:
+        user.phone_verified = True
+    db.commit()
+
+
+def _issue_public_session(
+    db: Session,
+    user: User,
+    *,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    roles = get_user_roles(db, user.id)
+    refresh_raw = generate_refresh_token()
+    session = AuthSession(
+        user_id=user.id,
+        kind="user",
+        refresh_hash=hash_refresh_token(refresh_raw),
+        ip_address=ip_address,
+        user_agent=(user_agent or "")[:255] or None,
+        expires_at=utc_now() + timedelta(days=PUBLIC_REFRESH_DAYS),
+    )
+    db.add(session)
+    db.flush()
+    access_token, expires_in = create_public_access_token(user.id, roles, session.id)
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_raw,
+        "token_type": "Bearer",
+        "expires_in": expires_in,
+    }
+
+
+def revoke_user_sessions(
+    db: Session, user_id: str, *, now: datetime | None = None
+) -> int:
+    """Immediately revoke all active sessions (access/refresh) and unconsumed OTPs for a user."""
+    ts = now or utc_now()
+    active_sessions = (
+        db.query(AuthSession)
+        .filter(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .all()
+    )
+    for sess in active_sessions:
+        sess.revoked_at = ts
+        sess.refresh_hash = None
+
+    pending_otps = (
+        db.query(OtpCode)
+        .filter(OtpCode.user_id == user_id, OtpCode.consumed_at.is_(None))
+        .all()
+    )
+    for otp in pending_otps:
+        otp.consumed_at = ts
+
+    db.flush()
+    return len(active_sessions)
+
+
+def login_public_user(
+    db: Session,
+    *,
+    identifier: str,
+    password: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    if not identifier.strip() or not password:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Vui lòng nhập đầy đủ số điện thoại/email và mật khẩu.",
+        )
+    clean = normalize_phone(identifier)
+    rl_key = f"pub_login:{ip_address or 'unknown'}:{clean}"
+    rate_limiter.check(
+        rl_key,
+        limit=PUBLIC_LOGIN_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
+    user = (
+        db.query(User)
+        .filter(
+            (User.email == clean) | (User.phone == clean),
+            User.status != "deleted",
+            User.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not user or not verify_password(password, user.password_hash):
+        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        write_audit_log(
+            db,
+            actor_id=user.id if user else None,
+            action="USER_LOGIN_FAILED",
+            entity_type="auth_session",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            metadata_json={"identifier_type": "email" if "@" in clean else "phone"},
+        )
+        db.commit()
+        raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
+
+    rate_limiter.clear(rl_key)
+
+    if user.status != "active" or user.deleted_at is not None:
+        raise AppError(403, "FORBIDDEN", "Tài khoản đang bị khóa hoặc đã xóa.")
+    if not user.email_verified:
+        raise AppError(403, "NOT_VERIFIED", "Tài khoản chưa xác thực email/OTP.")
+
+    roles = get_user_roles(db, user.id)
+    if any(r in ADMIN_ROLES for r in roles):
+        # Architecture §11: Admin accounts cannot log in on /auth/login
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Tài khoản quản trị chỉ được phép đăng nhập qua cổng Admin.",
+            details={"reason": "admin_account"},
+        )
+
+    user.last_login_at = utc_now()
+    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="USER_LOGIN",
+        entity_type="auth_session",
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    db.commit()
+    landing = "/provider" if "provider" in roles else "/journey"
+    return {
+        **tokens,
+        "user": build_user_profile(db, user),
+        "redirect_to": landing,
+    }
+
+
+def refresh_public_session(
+    db: Session,
+    *,
+    refresh_token: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    r_hash = hash_refresh_token(refresh_token)
+    session = (
+        db.query(AuthSession)
+        .filter(
+            AuthSession.refresh_hash == r_hash,
+            AuthSession.kind == "user",
+            AuthSession.revoked_at.is_(None),
+        )
+        .first()
+    )
+    if not session:
+        raise AppError(401, "UNAUTHORIZED", "Refresh token không hợp lệ hoặc đã bị thu hồi.")
+    if ensure_utc(session.expires_at) < utc_now():
+        raise AppError(401, "UNAUTHORIZED", "Refresh token đã hết hạn.")
+
+    user = (
+        db.query(User)
+        .filter(User.id == session.user_id, User.status == "active", User.deleted_at.is_(None))
+        .first()
+    )
+    if not user:
+        session.revoked_at = utc_now()
+        session.refresh_hash = None
+        db.commit()
+        raise AppError(401, "UNAUTHORIZED", "Tài khoản không khả dụng.")
+
+    # Rotate refresh token atomically so concurrent refresh calls cannot mint duplicate sessions
+    now = utc_now()
+    claim = db.execute(
+        update(AuthSession)
+        .where(AuthSession.id == session.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now, refresh_hash=None)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise AppError(401, "UNAUTHORIZED", "Refresh token đã được sử dụng hoặc đã bị thu hồi.")
+    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    db.commit()
+    return {
+        **tokens,
+        "user": build_user_profile(db, user),
+    }
+
+
+def logout_session(db: Session, session_id: str, actor_id: str, is_admin: bool = False) -> None:
+    session = db.query(AuthSession).filter(AuthSession.id == session_id).first()
+    if session and session.revoked_at is None:
+        session.revoked_at = utc_now()
+    if is_admin:
+        write_audit_log(
+            db,
+            actor_id=actor_id,
+            action="ADMIN_LOGOUT",
+            entity_type="auth_session",
+            entity_id=session_id,
+        )
+    db.commit()
+
+
+def login_admin_user(
+    db: Session,
+    *,
+    email: str,
+    password: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    clean_email = email.strip().lower()
+    if not clean_email or not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", clean_email):
+        raise AppError(422, "VALIDATION_ERROR", "Email quản trị không hợp lệ.")
+    if not password:
+        raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập mật khẩu quản trị.")
+    rl_key = f"adm_login:{ip_address or 'unknown'}:{clean_email}"
+    rate_limiter.check(
+        rl_key,
+        limit=ADMIN_LOGIN_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Đăng nhập Admin thất bại quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
+    user = (
+        db.query(User)
+        .filter(
+            User.email == clean_email,
+            User.status != "deleted",
+            User.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not user or not verify_password(password, user.password_hash):
+        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        write_audit_log(
+            db,
+            actor_id=user.id if user else None,
+            action="ADMIN_LOGIN_FAILED",
+            entity_type="auth_session",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            metadata_json={"reason": "bad_credentials"},
+        )
+        db.commit()
+        raise AppError(401, "UNAUTHORIZED", "Email hoặc mật khẩu Admin không đúng.")
+
+    rate_limiter.clear(rl_key)
+
+    if user.status != "active" or user.deleted_at is not None:
+        raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")
+
+    roles = get_user_roles(db, user.id)
+    if not any(r in ADMIN_ROLES for r in roles):
+        write_audit_log(
+            db,
+            actor_id=user.id,
+            action="ADMIN_LOGIN_FAILED",
+            entity_type="auth_session",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            metadata_json={"reason": "not_admin_role"},
+        )
+        db.commit()
+        raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền quản trị Admin.")
+
+    now = utc_now()
+    # Architecture §11: Single active admin session — revoke prior active admin sessions in same txn
+    active_admin_sessions = (
+        db.query(AuthSession)
+        .filter(
+            AuthSession.user_id == user.id,
+            AuthSession.kind == "admin",
+            AuthSession.revoked_at.is_(None),
+        )
+        .all()
+    )
+    for prev_sess in active_admin_sessions:
+        prev_sess.revoked_at = now
+
+    session = AuthSession(
+        user_id=user.id,
+        kind="admin",
+        refresh_hash=None,
+        ip_address=ip_address,
+        user_agent=(user_agent or "")[:255] or None,
+        expires_at=now + timedelta(hours=ADMIN_SESSION_HOURS),
+    )
+    db.add(session)
+    db.flush()
+
+    user.last_login_at = now
+    access_token = create_admin_access_token(user.id, roles, session.id)
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="ADMIN_LOGIN",
+        entity_type="auth_session",
+        entity_id=session.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        new_value={"roles": roles},
+    )
+    db.commit()
+    return {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "user": build_user_profile(db, user),
+    }

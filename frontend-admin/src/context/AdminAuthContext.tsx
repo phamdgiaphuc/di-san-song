@@ -1,0 +1,219 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ShieldCheck, X } from 'lucide-react';
+import {
+  AdminApiError,
+  adminFetch,
+  clearAdminSession,
+  getAdminSession,
+  saveAdminSession,
+  setOnAdminUnauthorized,
+} from '../api/adminApi';
+
+export type AdminRole = 'super_admin';
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  fullName: string;
+  roles: AdminRole[];
+}
+
+interface ConfirmPromptState {
+  title: string;
+  resolve: (ok: boolean) => void;
+}
+
+interface AdminAuthContextValue {
+  adminUser: AdminUser | null;
+  isSuperAdmin: boolean;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  logout: () => Promise<void>;
+  confirmAction: (actionTitle: string) => Promise<boolean>;
+}
+
+const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
+
+export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPromptState | null>(null);
+  const promptResolvedRef = useRef(false);
+
+  const settleConfirm = useCallback((ok: boolean) => {
+    if (promptResolvedRef.current) return;
+    promptResolvedRef.current = true;
+    setConfirmPrompt((cur) => {
+      cur?.resolve(ok);
+      return null;
+    });
+  }, []);
+
+  const restoreSession = useCallback(async () => {
+    const { token } = getAdminSession();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await adminFetch('/api/v1/admin/me');
+      setAdminUser({
+        id: res.user.id,
+        email: res.user.email,
+        fullName: res.user.full_name,
+        roles: res.roles || res.user.roles || [],
+      });
+    } catch {
+      clearAdminSession();
+      setAdminUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setOnAdminUnauthorized(() => {
+      setAdminUser(null);
+      setConfirmPrompt(null);
+    });
+    return () => setOnAdminUnauthorized(null);
+  }, []);
+
+  useEffect(() => {
+    restoreSession();
+  }, [restoreSession]);
+
+  useEffect(() => {
+    if (!confirmPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        settleConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmPrompt, settleConfirm]);
+
+  const login = async (email: string, password: string) => {
+    try {
+      const res = await adminFetch('/api/v1/admin/login', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ email, password }),
+      });
+      saveAdminSession(res.access_token);
+      setAdminUser({
+        id: res.user.id,
+        email: res.user.email,
+        fullName: res.user.full_name,
+        roles: res.user.roles || [],
+      });
+      return { ok: true as const };
+    } catch (err) {
+      const msg = err instanceof AdminApiError ? err.message : 'Đăng nhập Admin thất bại.';
+      return { ok: false as const, error: msg };
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await adminFetch('/api/v1/admin/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    clearAdminSession();
+    setAdminUser(null);
+  };
+
+  const confirmAction = (actionTitle: string) => {
+    return new Promise<boolean>((resolve) => {
+      setConfirmPrompt((prev) => {
+        if (prev && !promptResolvedRef.current) {
+          prev.resolve(false);
+        }
+        promptResolvedRef.current = false;
+        return { title: actionTitle, resolve };
+      });
+    });
+  };
+
+  const roles = adminUser?.roles || [];
+  const isSuperAdmin = roles.includes('super_admin');
+
+  return (
+    <AdminAuthContext.Provider
+      value={{
+        adminUser,
+        isSuperAdmin,
+        loading,
+        login,
+        logout,
+        confirmAction,
+      }}
+    >
+      {children}
+
+      {confirmPrompt && adminUser && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Xác nhận thao tác quản trị"
+            className="tab-enter w-full max-w-md rounded-3xl bg-surface border border-border-warm overflow-hidden shadow-[var(--shadow-lift)]"
+          >
+            <div className="bg-night text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#F0C66F]" />
+                <h3 className="font-display font-bold text-base text-white">
+                  Xác nhận thao tác có ghi Audit Log
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => settleConfirm(false)}
+                aria-label="Đóng hộp thoại"
+                className="p-1 text-night-text hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 text-xs text-ink-body space-y-1">
+                <p className="text-ink-muted">Hành động chuẩn bị thực thi:</p>
+                <p className="font-semibold text-sm text-ink">{confirmPrompt.title}</p>
+              </div>
+              <p className="text-[11px] text-ink-muted leading-relaxed">
+                Thao tác này sẽ được băm nối chuỗi SHA-256 bất biến vào bảng `audit_logs` dưới định
+                danh <strong className="font-mono text-ink">{adminUser.email}</strong>.
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => settleConfirm(false)}
+                  className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => settleConfirm(true)}
+                  className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-2xs cursor-pointer"
+                >
+                  Xác nhận thực thi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </AdminAuthContext.Provider>
+  );
+}
+
+export function useAdminAuth() {
+  const ctx = useContext(AdminAuthContext);
+  if (!ctx) throw new Error('useAdminAuth must be used inside AdminAuthProvider');
+  return ctx;
+}

@@ -1,0 +1,423 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CalendarCheck2,
+  Compass,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { aiSearch } from '../api/client';
+import { useApp } from '../context/AppContext';
+import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
+import { getSlotRemaining } from '../utils/business';
+import { CraftGlyph } from '../components/HeritageVisuals';
+import { TourCard } from '../components/TourCard';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  SkeletonState,
+  StatusBadge,
+} from '../components/ui/DesignSystem';
+
+const CATEGORIES: Array<'Tất cả' | CraftCategory> = [
+  'Tất cả',
+  ...CRAFT_CATEGORIES,
+];
+
+type SortOption =
+  | 'default'
+  | 'price_asc'
+  | 'price_desc'
+  | 'duration_asc'
+  | 'rating_desc';
+
+export function ToursPage({
+  initialQuery = '',
+  initialCraft = 'Tất cả',
+  onNavigate,
+}: {
+  initialQuery?: string;
+  initialCraft?: 'Tất cả' | CraftCategory;
+  onNavigate: (to: string) => void;
+}) {
+  const { data, loading, error, aiStatus, refreshAll } = useApp();
+  const [query, setQuery] = useState(initialQuery);
+  const [selectedCraft, setSelectedCraft] = useState<'Tất cả' | CraftCategory>(
+    initialCraft
+  );
+  const [sortBy, setSortBy] = useState<SortOption>('default');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [aiOrderedIds, setAiOrderedIds] = useState<string[] | null>(null);
+  const [aiMode, setAiMode] = useState<'semantic' | 'keyword' | null>(null);
+  const [aiSearching, setAiSearching] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const runAiSearch = async () => {
+    const clean = query.trim();
+    if (!clean || !aiStatus.enabled) return;
+    setAiSearching(true);
+    setAiError(null);
+    try {
+      const res = await aiSearch(
+        clean,
+        12,
+        selectedCraft !== 'Tất cả' ? selectedCraft : undefined
+      );
+      setAiOrderedIds((res.results || []).map((r) => r.tour_id));
+      setAiMode(res.mode);
+    } catch (err) {
+      setAiOrderedIds(null);
+      setAiMode(null);
+      setAiError(err instanceof Error ? err.message : 'Tìm kiếm AI tạm thời gián đoạn.');
+    } finally {
+      setAiSearching(false);
+    }
+  };
+
+  useEffect(() => {
+    setSelectedCraft(initialCraft);
+  }, [initialCraft]);
+
+  useEffect(() => {
+    setQuery(initialQuery);
+  }, [initialQuery]);
+
+  const activeTours = useMemo(
+    () => data.tours.filter((t) => t.isActive && t.status === 'published'),
+    [data.tours]
+  );
+
+  const openSeatsByTour = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of data.slots) {
+      if (s.isLocked || (s.status && s.status !== 'open')) continue;
+      map.set(s.tourId, (map.get(s.tourId) || 0) + getSlotRemaining(s));
+    }
+    return map;
+  }, [data.slots]);
+
+  const avgRatingByTour = useMemo(() => {
+    const sums = new Map<string, { total: number; count: number }>();
+    for (const r of data.reviews) {
+      const cur = sums.get(r.tourId) || { total: 0, count: 0 };
+      cur.total += r.rating;
+      cur.count += 1;
+      sums.set(r.tourId, cur);
+    }
+    const avg = new Map<string, number>();
+    sums.forEach((v, k) => avg.set(k, v.total / v.count));
+    return avg;
+  }, [data.reviews]);
+
+  const craftCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    counts.set('Tất cả', activeTours.length);
+    for (const c of CRAFT_CATEGORIES) {
+      counts.set(c, activeTours.filter((t) => t.craft === c).length);
+    }
+    return counts;
+  }, [activeTours]);
+
+  const filterTabItems = useMemo(
+    () =>
+      CATEGORIES.map((cat) => ({
+        id: cat,
+        label: cat,
+        count: craftCounts.get(cat) || 0,
+        icon:
+          cat !== 'Tất cả' ? (
+            <CraftGlyph
+              craft={cat}
+              className={`w-3.5 h-3.5 ${selectedCraft === cat ? 'text-white' : 'text-accent/80'}`}
+            />
+          ) : undefined,
+      })),
+    [craftCounts, selectedCraft]
+  );
+
+  const filteredTours = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = activeTours.filter((tour) => {
+      if (selectedCraft !== 'Tất cả' && tour.craft !== selectedCraft) {
+        return false;
+      }
+      if (onlyAvailable && (openSeatsByTour.get(tour.id) || 0) <= 0) {
+        return false;
+      }
+      if (aiOrderedIds !== null) {
+        return aiOrderedIds.includes(tour.id);
+      }
+      if (!q) return true;
+      const prov = data.providers.find((p) => p.id === tour.providerId);
+      return (
+        tour.title.toLowerCase().includes(q) ||
+        tour.craft.toLowerCase().includes(q) ||
+        (prov?.name.toLowerCase().includes(q) ?? false) ||
+        (prov?.address.toLowerCase().includes(q) ?? false)
+      );
+    });
+
+    if (aiOrderedIds !== null && sortBy === 'default') {
+      const rank = new Map(aiOrderedIds.map((id, idx) => [id, idx]));
+      list = [...list].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+    }
+
+    if (sortBy === 'price_asc') {
+      return [...list].sort((a, b) => a.pricePerPerson - b.pricePerPerson);
+    }
+    if (sortBy === 'price_desc') {
+      return [...list].sort((a, b) => b.pricePerPerson - a.pricePerPerson);
+    }
+    if (sortBy === 'duration_asc') {
+      return [...list].sort((a, b) => a.durationMinutes - b.durationMinutes);
+    }
+    if (sortBy === 'rating_desc') {
+      return [...list].sort(
+        (a, b) => (avgRatingByTour.get(b.id) || 0) - (avgRatingByTour.get(a.id) || 0)
+      );
+    }
+    return list;
+  }, [
+    activeTours,
+    data.providers,
+    query,
+    selectedCraft,
+    onlyAvailable,
+    openSeatsByTour,
+    sortBy,
+    avgRatingByTour,
+    aiOrderedIds,
+  ]);
+
+  const hasFilters =
+    query.trim() !== '' || selectedCraft !== 'Tất cả' || onlyAvailable || sortBy !== 'default';
+
+  const resetFilters = () => {
+    setQuery('');
+    setSelectedCraft('Tất cả');
+    setOnlyAvailable(false);
+    setSortBy('default');
+    setAiOrderedIds(null);
+    setAiMode(null);
+    setAiError(null);
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      {/* Editorial Serif Header */}
+      <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] relative overflow-hidden">
+        <div className="absolute inset-0 lattice opacity-35 pointer-events-none" aria-hidden="true" />
+        <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <span className="eyebrow-pill">Danh mục làng nghề</span>
+            <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink tracking-tight text-balance">
+              Trải nghiệm văn hóa
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-ink-muted leading-relaxed">
+              Khám phá các buổi học nghề thủ công cùng nghệ nhân bản địa, giữ chỗ miễn phí 15 phút
+              và sưu tầm ấn triện vào Hộ chiếu Di sản.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-3.5 py-2 rounded-xl bg-accent-soft border border-accent-border text-sm font-semibold text-accent tabular-nums">
+              {filteredTours.length} / {activeTours.length} trải nghiệm
+            </span>
+          </div>
+        </div>
+
+        {/* Search, AI semantic search & Sort Controls */}
+        <div className="relative mt-6 pt-5 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (aiStatus.enabled && query.trim()) {
+                void runAiSearch();
+              }
+            }}
+            className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 max-w-2xl"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (aiOrderedIds !== null) {
+                    setAiOrderedIds(null);
+                    setAiMode(null);
+                  }
+                }}
+                aria-label="Tìm kiếm trải nghiệm"
+                placeholder={
+                  aiStatus.enabled
+                    ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần)...'
+                    : 'Tìm tên trải nghiệm, làng nghề, nghệ nhân, địa điểm...'
+                }
+                className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Xóa từ khóa"
+                  onClick={() => {
+                    setQuery('');
+                    setAiOrderedIds(null);
+                    setAiMode(null);
+                    setAiError(null);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {aiStatus.enabled && (
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                loading={aiSearching}
+                disabled={!query.trim()}
+                leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                className="h-11 px-4 rounded-xl shrink-0"
+              >
+                {aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}
+              </Button>
+            )}
+          </form>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable((v) => !v)}
+              aria-pressed={onlyAvailable}
+              className={`h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                onlyAvailable
+                  ? 'border-moss bg-moss text-white'
+                  : 'border-border bg-canvas text-ink-body hover:border-moss hover:text-moss'
+              }`}
+            >
+              <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
+              <span>Còn suất mở đặt</span>
+            </button>
+
+            <div className="relative inline-flex items-center">
+              <SlidersHorizontal
+                className="w-3.5 h-3.5 text-ink-muted absolute left-3 pointer-events-none"
+                aria-hidden="true"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Sắp xếp trải nghiệm"
+                className="h-11 pl-8 pr-4 rounded-xl bg-canvas border border-border text-xs font-medium text-ink focus:border-accent cursor-pointer"
+              >
+                <option value="default">Sắp xếp: Đề xuất</option>
+                <option value="price_asc">Giá: Thấp đến cao</option>
+                <option value="price_desc">Giá: Cao đến thấp</option>
+                <option value="duration_asc">Thời lượng: Ngắn đến dài</option>
+                <option value="rating_desc">Đánh giá cao nhất</option>
+              </select>
+            </div>
+
+            {hasFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
+                onClick={resetFilters}
+                className="h-11"
+              >
+                Xóa lọc
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {(aiMode || aiError) && (
+          <div className="relative mt-3 flex flex-wrap items-center gap-2 text-xs">
+            {aiMode === 'semantic' && (
+              <StatusBadge tone="crimson">
+                <Sparkles className="w-3 h-3 mr-1 inline" aria-hidden="true" />
+                Kết quả sắp xếp theo ngữ nghĩa AI
+              </StatusBadge>
+            )}
+            {aiMode === 'keyword' && (
+              <StatusBadge tone="neutral">Tìm theo từ khóa</StatusBadge>
+            )}
+            {aiError && <StatusBadge tone="warning">{aiError}</StatusBadge>}
+          </div>
+        )}
+      </div>
+
+      {/* Crimson Pill Filter Tabs (horizontal scroll on mobile, no-scrollbar) */}
+      <div className="mt-5">
+        <FilterTabs
+          items={filterTabItems}
+          value={selectedCraft}
+          onChange={(next) => {
+            setSelectedCraft(next);
+            if (aiOrderedIds !== null) {
+              setAiOrderedIds(null);
+              setAiMode(null);
+            }
+          }}
+          variant="crimson"
+          ariaLabel="Lọc theo danh mục nghề thủ công"
+          className="py-1"
+        />
+      </div>
+
+      {/* Error State */}
+      {error && !loading && activeTours.length === 0 ? (
+        <div className="mt-8">
+          <ErrorState
+            title="Không thể tải danh sách trải nghiệm"
+            message={error}
+            onRetry={() => {
+              void refreshAll();
+            }}
+          />
+        </div>
+      ) : loading && activeTours.length === 0 ? (
+        <div className="mt-8">
+          <SkeletonState variant="cards" count={6} />
+        </div>
+      ) : filteredTours.length === 0 ? (
+        <div className="mt-8">
+          <EmptyState
+            icon={<Compass className="w-6 h-6" aria-hidden="true" />}
+            title="Không tìm thấy trải nghiệm khớp bộ lọc"
+            description="Hãy thử bỏ lọc 'Còn suất mở đặt', đổi từ khóa tìm kiếm hoặc chọn một nhóm nghề thủ công khác."
+            action={
+              <Button variant="primary" size="sm" onClick={resetFilters}>
+                Xem tất cả trải nghiệm đang mở
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
+          {filteredTours.map((tour) => (
+            <TourCard
+              key={tour.id}
+              tour={tour}
+              provider={data.providers.find((p) => p.id === tour.providerId)}
+              reviews={data.reviews}
+              slots={data.slots}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

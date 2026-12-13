@@ -1,0 +1,632 @@
+import type {
+  Booking,
+  CraftDeliveryStatus,
+  PassportStamp,
+  Tour,
+  TourAddon,
+  TourSlot,
+  UserRole,
+} from '../types/domain';
+
+export interface BookingPriceBreakdown {
+  baseSubtotal: number;
+  discountAmount: number;
+  discountPercent: number;
+  addonsTotal: number;
+  finalTotal: number;
+}
+
+export function calculateBookingTotal(params: {
+  pricePerPerson: number;
+  guests: number;
+  selectedAddons?: TourAddon[];
+  groupDiscountMinGuests?: number;
+  groupDiscountPercent?: number;
+  voucherDiscountPercent?: number;
+}): BookingPriceBreakdown {
+  const guests = Math.max(1, Math.floor(params.guests));
+  const baseSubtotal = params.pricePerPerson * guests;
+  const qualifiesGroupDiscount =
+    typeof params.groupDiscountMinGuests === 'number' &&
+    params.groupDiscountMinGuests >= 2 &&
+    typeof params.groupDiscountPercent === 'number' &&
+    params.groupDiscountPercent > 0 &&
+    guests >= params.groupDiscountMinGuests;
+
+  const discountPercent = qualifiesGroupDiscount
+    ? Math.min(50, params.groupDiscountPercent!)
+    : 0;
+  const groupDiscount = qualifiesGroupDiscount
+    ? Math.round((baseSubtotal * discountPercent) / 100)
+    : 0;
+  const afterGroup = Math.max(0, baseSubtotal - groupDiscount);
+  const voucherPct = params.voucherDiscountPercent || 0;
+  const voucherDiscount =
+    voucherPct > 0 ? Math.round((afterGroup * voucherPct) / 100) : 0;
+  const discountAmount = groupDiscount + voucherDiscount;
+  const addonsTotal = (params.selectedAddons || []).reduce(
+    (sum, a) => sum + Math.max(0, a.price),
+    0
+  );
+  const finalTotal = Math.max(0, baseSubtotal - discountAmount + addonsTotal);
+
+  return {
+    baseSubtotal,
+    discountAmount,
+    discountPercent,
+    addonsTotal,
+    finalTotal,
+  };
+}
+
+export type SlotRefundTierKind = 'full' | 'partial' | 'non_refundable' | 'started';
+
+export interface SlotRefundTier {
+  tier: SlotRefundTierKind;
+  refundPercent: number;
+  hoursUntilSlot: number;
+  isLastMinute: boolean;
+  isPartialRefund: boolean;
+  shortBadge: string | null;
+  footerLabel: string;
+}
+
+export function parseSlotStartDate(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>
+): Date {
+  return slot.startAt
+    ? new Date(slot.startAt)
+    : new Date(`${slot.date}T${slot.startTime}:00+07:00`);
+}
+
+export function formatHoursRemainingVi(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return 'đã đến giờ';
+  if (hours < 1) {
+    const mins = Math.max(1, Math.round(hours * 60));
+    return `khoảng ${mins} phút`;
+  }
+  const rounded = Math.floor(hours);
+  return `khoảng ${rounded} giờ`;
+}
+
+export function getSlotRefundTier(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
+  now: Date = new Date()
+): SlotRefundTier {
+  const slotDateTime = parseSlotStartDate(slot);
+  const diffHours = (slotDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+  if (diffHours <= 0) {
+    return {
+      tier: 'started',
+      refundPercent: 0,
+      hoursUntilSlot: 0,
+      isLastMinute: true,
+      isPartialRefund: false,
+      shortBadge: 'Đã bắt đầu',
+      footerLabel: 'Suất đã bắt đầu',
+    };
+  }
+
+  if (diffHours < 24) {
+    return {
+      tier: 'non_refundable',
+      refundPercent: 0,
+      hoursUntilSlot: diffHours,
+      isLastMinute: true,
+      isPartialRefund: false,
+      shortBadge: 'Sát giờ · Hoàn 0%',
+      footerLabel: 'Hủy hoàn 0% (<24h)',
+    };
+  }
+
+  if (diffHours < 48) {
+    return {
+      tier: 'partial',
+      refundPercent: 50,
+      hoursUntilSlot: diffHours,
+      isLastMinute: false,
+      isPartialRefund: true,
+      shortBadge: 'Hủy hoàn 50%',
+      footerLabel: 'Hủy hoàn 50% (24–48h)',
+    };
+  }
+
+  return {
+    tier: 'full',
+    refundPercent: 100,
+    hoursUntilSlot: diffHours,
+    isLastMinute: false,
+    isPartialRefund: false,
+    shortBadge: null,
+    footerLabel: 'Hoàn 100% trước ≥48h',
+  };
+}
+
+export interface ReschedulePolicyResult {
+  canReschedule: boolean;
+  canCancel: boolean;
+  isFreeWindow: boolean;
+  refundPercent: number;
+  hoursUntilSlot: number;
+  policyNote: string;
+}
+
+/**
+ * Fix Bug #4: Use real current Date() (never hardcoded 2026-12-04) and parse slot time in VN UTC+7 (+07:00).
+ * Also align cancellation refund tier with PRD: >=48h 100%, 24-48h 50%, <24h 0%.
+ */
+export function canUserRescheduleOrCancel(
+  booking: Booking,
+  slot?: TourSlot,
+  now: Date = new Date()
+): ReschedulePolicyResult {
+  if (booking.status !== 'pending' && booking.status !== 'confirmed') {
+    return {
+      canReschedule: false,
+      canCancel: false,
+      isFreeWindow: false,
+      refundPercent: 0,
+      hoursUntilSlot: 0,
+      policyNote: 'Chỉ đơn chưa check-in mới có thể đổi suất hoặc hủy.',
+    };
+  }
+
+  const rescheduleCount = booking.rescheduleCount || 0;
+  const maxReschedules = 2;
+
+  if (booking.status === 'pending') {
+    const holdExpired =
+      Boolean(booking.holdExpiresAt) &&
+      new Date(booking.holdExpiresAt).getTime() <= now.getTime();
+    if (holdExpired) {
+      return {
+        canReschedule: false,
+        canCancel: true,
+        isFreeWindow: true,
+        refundPercent: 0,
+        hoursUntilSlot: 0,
+        policyNote: 'Đơn đã hết hạn giữ chỗ 15 phút: không thể đổi suất, bạn có thể hủy để đặt lại.',
+      };
+    }
+    const canReschedule = rescheduleCount < maxReschedules;
+    return {
+      canReschedule,
+      canCancel: true,
+      isFreeWindow: true,
+      refundPercent: 0,
+      hoursUntilSlot: 48,
+      policyNote: canReschedule
+        ? 'Đơn đang chờ thanh toán: có thể hủy miễn phí hoặc đổi suất.'
+        : 'Đơn đã đạt giới hạn đổi suất (tối đa 2 lần), bạn vẫn có thể hủy miễn phí.',
+    };
+  }
+
+  if (!slot) {
+    const pct =
+      typeof booking.effectiveRefundPercent === 'number'
+        ? booking.effectiveRefundPercent
+        : 0;
+    const tourInactive =
+      booking.tourStatus === 'suspended' ||
+      booking.tourStatus === 'archived' ||
+      booking.tourStatus === 'deleted';
+    return {
+      canReschedule: !tourInactive && rescheduleCount < maxReschedules,
+      canCancel: true,
+      isFreeWindow: pct === 100,
+      refundPercent: pct,
+      hoursUntilSlot: 0,
+      policyNote: tourInactive
+        ? 'Tour đang tạm đình chỉ/ngưng hoạt động: hủy được hoàn 100%.'
+        : pct > 0
+          ? `Hủy đơn được hoàn ${pct}% theo chính sách.`
+          : 'Không đủ dữ liệu lịch suất để tính mức hoàn tiền.',
+    };
+  }
+
+  const slotDateTime = parseSlotStartDate(slot);
+  const diffHours = (slotDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+  if (diffHours <= 0) {
+    return {
+      canReschedule: false,
+      canCancel: false,
+      isFreeWindow: false,
+      refundPercent: 0,
+      hoursUntilSlot: 0,
+      policyNote: 'Suất trải nghiệm đã bắt đầu nên không thể đổi suất hoặc hủy đơn.',
+    };
+  }
+
+  const tourInactive =
+    booking.tourStatus === 'suspended' ||
+    booking.tourStatus === 'archived' ||
+    booking.tourStatus === 'deleted';
+
+  const applyServerRefund = (base: ReschedulePolicyResult): ReschedulePolicyResult => {
+    if (typeof booking.effectiveRefundPercent !== 'number') return base;
+    const pct = booking.effectiveRefundPercent;
+    if (tourInactive) {
+      return {
+        ...base,
+        canReschedule: false,
+        isFreeWindow: true,
+        refundPercent: pct,
+        policyNote: `Tour đang tạm đình chỉ/ngưng hoạt động: hủy được hoàn ${pct}%.`,
+      };
+    }
+    if (pct < base.refundPercent) {
+      return {
+        ...base,
+        isFreeWindow: pct === 100,
+        refundPercent: pct,
+        policyNote: `Do đơn đã từng đổi lịch, mức hoàn khi hủy được giới hạn tối đa ${pct}%.`,
+      };
+    }
+    if (pct !== base.refundPercent) {
+      return {
+        ...base,
+        isFreeWindow: pct === 100,
+        refundPercent: pct,
+        policyNote: `Mức hoàn tiền hiện tại khi hủy đơn: ${pct}%.`,
+      };
+    }
+    return base;
+  };
+
+  if (diffHours >= 48) {
+    const canReschedule = rescheduleCount < maxReschedules;
+    return applyServerRefund({
+      canReschedule,
+      canCancel: true,
+      isFreeWindow: true,
+      refundPercent: 100,
+      hoursUntilSlot: Math.round(diffHours),
+      policyNote: canReschedule
+        ? 'Đổi lịch miễn phí · Hủy trước ≥ 48 giờ được hoàn 100%.'
+        : 'Đã đạt giới hạn 2 lần đổi lịch · Hủy trước ≥ 48 giờ được hoàn 100%.',
+    });
+  }
+
+  if (diffHours >= 24) {
+    const canReschedule = rescheduleCount < maxReschedules;
+    return applyServerRefund({
+      canReschedule,
+      canCancel: true,
+      isFreeWindow: false,
+      refundPercent: 50,
+      hoursUntilSlot: Math.round(diffHours),
+      policyNote: canReschedule
+        ? 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50%, hoặc đổi suất miễn phí.'
+        : 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50% (đã đạt giới hạn 2 lần đổi suất).',
+    });
+  }
+
+  if (rescheduleCount >= 1) {
+    return applyServerRefund({
+      canReschedule: false,
+      canCancel: true,
+      isFreeWindow: false,
+      refundPercent: 0,
+      hoursUntilSlot: Math.max(0, Math.round(diffHours)),
+      policyNote:
+        'Dưới 24 giờ trước suất học: hủy không hoàn tiền (0%) và đã hết lượt đổi suất.',
+    });
+  }
+
+  return applyServerRefund({
+    canReschedule: true,
+    canCancel: true,
+    isFreeWindow: false,
+    refundPercent: 0,
+    hoursUntilSlot: Math.max(0, Math.round(diffHours)),
+    policyNote:
+      'Dưới 24 giờ trước giờ học: hủy không hoàn tiền (0%), hỗ trợ đổi suất 1 lần.',
+  });
+}
+
+export function generateRecurringSlots(params: {
+  tourId: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  weekdays: number[]; // 0 (CN) .. 6 (T7)
+  startTime: string; // HH:mm
+  capacity: number;
+  existingSlots: TourSlot[];
+}): TourSlot[] {
+  const start = new Date(`${params.startDate}T00:00:00+07:00`);
+  const end = new Date(`${params.endDate}T00:00:00+07:00`);
+  if (
+    Number.isNaN(start.getTime()) ||
+    Number.isNaN(end.getTime()) ||
+    end < start ||
+    params.weekdays.length === 0
+  ) {
+    return [];
+  }
+
+  const weekdaySet = new Set(params.weekdays);
+  const existingKeys = new Set(
+    params.existingSlots
+      .filter((s) => s.tourId === params.tourId)
+      .map((s) => `${s.date}|${s.startTime}`)
+  );
+
+  const created: TourSlot[] = [];
+  const cursor = new Date(start);
+  let safetyCounter = 0;
+  while (cursor <= end && safetyCounter < 90) {
+    safetyCounter += 1;
+    // Shift UTC+7 date representation
+    const vnCursor = new Date(cursor.getTime() + 7 * 60 * 60 * 1000);
+    if (weekdaySet.has(vnCursor.getUTCDay())) {
+      const dateStr = vnCursor.toISOString().slice(0, 10);
+      const key = `${dateStr}|${params.startTime}`;
+      if (!existingKeys.has(key)) {
+        existingKeys.add(key);
+        created.push({
+          id: `slot-${params.tourId.slice(-4)}-${dateStr}-${params.startTime.replace(':', '')}-${safetyCounter}`,
+          tourId: params.tourId,
+          date: dateStr,
+          startTime: params.startTime,
+          capacity: Math.max(1, Math.min(50, params.capacity)),
+          bookedSeats: 0,
+        });
+      }
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return created;
+}
+
+export interface ProviderCashflowSplit {
+  escrowGross: number;
+  escrowNet: number;
+  escrowCount: number;
+  releasableGross: number;
+  releasableNet: number;
+  releasableCount: number;
+}
+
+export function getBookingRetainedAmount(b: Booking): number {
+  if (typeof b.retainedAmount === 'number') {
+    return Math.max(0, b.retainedAmount);
+  }
+  if (b.status === 'confirmed' || b.status === 'checked_in' || b.status === 'completed' || b.status === 'no_show') {
+    return Math.max(0, b.totalAmount);
+  }
+  if ((b.status === 'cancelled' || b.status === 'refunded') && b.paymentStatus !== 'unpaid') {
+    return Math.max(0, b.totalAmount - (b.refundAmount || 0));
+  }
+  return 0;
+}
+
+export function computeProviderCashflow(
+  bookings: Booking[],
+  commissionPercent = 10
+): ProviderCashflowSplit {
+  const feeRate = commissionPercent / 100;
+  let escrowGross = 0;
+  let escrowCount = 0;
+  let releasableGross = 0;
+  let releasableCount = 0;
+
+  for (const b of bookings) {
+    const retained = getBookingRetainedAmount(b);
+    if (retained <= 0) continue;
+    if (b.status === 'confirmed') {
+      escrowGross += retained;
+      escrowCount += 1;
+    } else if (
+      b.status === 'checked_in' ||
+      b.status === 'completed' ||
+      b.status === 'no_show' ||
+      b.status === 'cancelled' ||
+      b.status === 'refunded'
+    ) {
+      releasableGross += retained;
+      releasableCount += 1;
+    }
+  }
+
+  return {
+    escrowGross,
+    escrowNet: Math.round(escrowGross * (1 - feeRate)),
+    escrowCount,
+    releasableGross,
+    releasableNet: Math.round(releasableGross * (1 - feeRate)),
+    releasableCount,
+  };
+}
+
+export interface PassportRewardBadge {
+  id: string;
+  title: string;
+  description: string;
+  requirementLabel: string;
+  unlocked: boolean;
+  progressCurrent: number;
+  progressTarget: number;
+  rewardCode?: string;
+}
+
+export function computePassportRewards(stamps: PassportStamp[]): {
+  distinctCrafts: number;
+  totalStamps: number;
+  badges: PassportRewardBadge[];
+} {
+  const distinctCrafts = new Set(stamps.map((s) => s.craft)).size;
+  const totalStamps = stamps.length;
+
+  const badges: PassportRewardBadge[] = [
+    {
+      id: 'badge-starter',
+      title: 'Khách hành trình đầu tiên',
+      description: 'Hoàn tất buổi học đầu tiên và nhận con dấu làng nghề.',
+      requirementLabel: '1 con dấu',
+      unlocked: totalStamps >= 1,
+      progressCurrent: Math.min(1, totalStamps),
+      progressTarget: 1,
+    },
+    {
+      id: 'badge-apprentice',
+      title: 'Nghệ nhân tập sự',
+      description:
+        'Khám phá đủ 3 nghề thủ công khác nhau để mở khóa ưu đãi 10% tại mọi xưởng.',
+      requirementLabel: '3 nghề khác nhau',
+      unlocked: distinctCrafts >= 3,
+      progressCurrent: Math.min(3, distinctCrafts),
+      progressTarget: 3,
+      rewardCode: distinctCrafts >= 3 ? 'DISAN10' : undefined,
+    },
+    {
+      id: 'badge-ambassador',
+      title: 'Đại sứ Di sản Sống',
+      description:
+        'Sưu tầm từ 5 con dấu làng nghề trở lên để nhận ưu đãi 15% và quà tặng nghệ nhân.',
+      requirementLabel: '5 con dấu',
+      unlocked: totalStamps >= 5,
+      progressCurrent: Math.min(5, totalStamps),
+      progressTarget: 5,
+      rewardCode: totalStamps >= 5 ? 'DISAN15' : undefined,
+    },
+  ];
+
+  return { distinctCrafts, totalStamps, badges };
+}
+
+export const CRAFT_DELIVERY_LABELS: Record<
+  CraftDeliveryStatus,
+  { label: string; cls: string; stepIndex: number }
+> = {
+  none: { label: 'Mang về ngay tại xưởng', cls: 'text-ink-muted bg-parchment', stepIndex: 0 },
+  crafting: {
+    label: 'Đang phơi / nung hoàn thiện',
+    cls: 'text-warning-strong bg-warning-soft',
+    stepIndex: 1,
+  },
+  ready_pickup: {
+    label: 'Đã xong · Chờ nhận tại xưởng',
+    cls: 'text-info bg-info-soft',
+    stepIndex: 2,
+  },
+  shipped: {
+    label: 'Đã gửi vận chuyển về nhà',
+    cls: 'text-accent bg-accent-soft',
+    stepIndex: 3,
+  },
+  delivered: {
+    label: 'Khách đã nhận thành phẩm',
+    cls: 'text-success-strong bg-success-soft',
+    stepIndex: 4,
+  },
+};
+
+export const PAYMENT_STATUS_META: Record<
+  Booking['paymentStatus'],
+  { label: string; cls: string }
+> = {
+  unpaid: { label: 'Chưa thanh toán', cls: 'text-ink-muted bg-parchment' },
+  paid: { label: 'Đã thanh toán', cls: 'text-success-strong bg-success-soft' },
+  non_refundable: { label: 'Không hoàn tiền (0%)', cls: 'text-warning-strong bg-warning-soft' },
+  refund_pending: { label: 'Chờ hoàn tiền', cls: 'text-warning-strong bg-warning-soft' },
+  partially_refunded: { label: 'Đã hoàn một phần', cls: 'text-info bg-info-soft' },
+  refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
+  refund_failed: { label: 'Hoàn tiền thất bại', cls: 'text-danger bg-danger-soft' },
+  refund_rejected: { label: 'Từ chối hoàn tiền', cls: 'text-danger bg-danger-soft' },
+};
+
+export const CANCEL_REASON_META: Record<string, string> = {
+  customer: 'Khách hủy',
+  tour_deleted: 'Tour đã bị xóa',
+  tour_archived: 'Tour đã lưu trữ',
+  tour_suspended: 'Tour tạm đình chỉ',
+  provider_cancel: 'Hủy từ làng nghề',
+  user_deleted: 'Tài khoản đã xóa',
+};
+
+export const BOOKING_STATUS_META: Record<
+  Booking['status'],
+  { label: string; cls: string }
+> = {
+  pending: { label: 'Chờ thanh toán (giữ chỗ 15p)', cls: 'text-warning-strong bg-warning-soft' },
+  confirmed: { label: 'Đã xác nhận · Có mã QR', cls: 'text-info bg-info-soft' },
+  checked_in: { label: 'Đã check-in tại xưởng', cls: 'text-accent bg-accent-soft' },
+  completed: { label: 'Đã hoàn tất · Đã đóng dấu', cls: 'text-success-strong bg-success-soft' },
+  cancelled: { label: 'Đã hủy', cls: 'text-ink-muted bg-parchment' },
+  expired: { label: 'Hết hạn giữ chỗ', cls: 'text-danger bg-danger-soft' },
+  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-neutral bg-neutral-soft' },
+  refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
+};
+
+export function getBookableTourSlots(slots: TourSlot[], tourId: string): TourSlot[] {
+  return slots
+    .filter(
+      (s) =>
+        s.tourId === tourId &&
+        !s.isLocked &&
+        (!s.status || s.status === 'open' || s.status === 'full')
+    )
+    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+}
+
+export function getTourSlotSummary(tour: Tour): string {
+  const parts: string[] = [];
+  if (tour.groupDiscountMinGuests && tour.groupDiscountPercent) {
+    parts.push(
+      `Giảm ${tour.groupDiscountPercent}% nhóm từ ${tour.groupDiscountMinGuests} khách`
+    );
+  }
+  if (tour.addons && tour.addons.length > 0) {
+    parts.push(`${tour.addons.length} dịch vụ đi kèm`);
+  }
+  return parts.join(' · ');
+}
+
+export interface BrandIdentity {
+  title: 'Di Sản Sống';
+  subtitle: 'Làng nghề thủ công Việt Nam' | 'dành cho User' | 'dành cho Provider';
+  homePath: '/' | '/provider';
+  isProviderMode: boolean;
+}
+
+export function getBrandIdentityForRole(role?: UserRole | null): BrandIdentity {
+  if (role === 'provider') {
+    return {
+      title: 'Di Sản Sống',
+      subtitle: 'dành cho Provider',
+      homePath: '/provider',
+      isProviderMode: true,
+    };
+  }
+  if (role === 'customer') {
+    return {
+      title: 'Di Sản Sống',
+      subtitle: 'dành cho User',
+      homePath: '/',
+      isProviderMode: false,
+    };
+  }
+  return {
+    title: 'Di Sản Sống',
+    subtitle: 'Làng nghề thủ công Việt Nam',
+    homePath: '/',
+    isProviderMode: false,
+  };
+}
+
+export function getVisibleNavTags(role?: UserRole | null): string[] {
+  if (role === 'provider') {
+    return ['Provider', 'Trang làng nghề', 'Bảng xếp hạng'];
+  }
+  if (role === 'customer') {
+    return ['Trải nghiệm', 'Bảng xếp hạng', 'Hành trình', 'Hộ chiếu Di sản'];
+  }
+  return ['Trải nghiệm', 'Bảng xếp hạng'];
+}
+
+export function getVnDateString(offsetDays = 0): string {
+  const nowVnMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86400 * 1000;
+  return new Date(nowVnMs).toISOString().slice(0, 10);
+}

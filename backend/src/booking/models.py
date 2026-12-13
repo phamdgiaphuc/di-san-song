@@ -1,0 +1,121 @@
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.common.db import Base
+from src.common.time_utils import utc_now
+
+
+VOUCHER_CONSUMING_STATUSES = ("pending", "confirmed", "checked_in", "completed", "no_show")
+VOUCHER_CONSUMING_SQL = (
+    "voucher_code IS NOT NULL AND status IN ("
+    + ", ".join(f"'{s}'" for s in VOUCHER_CONSUMING_STATUSES)
+    + ")"
+)
+
+
+class Booking(Base):
+    __tablename__ = "bookings"
+    __table_args__ = (
+        CheckConstraint("guest_count > 0", name="ck_bookings_guests_pos"),
+        CheckConstraint("total_price >= 0", name="ck_bookings_price_nonneg"),
+        CheckConstraint("refund_amount >= 0", name="ck_bookings_refund_nonneg"),
+        UniqueConstraint("user_id", "idempotency_key", name="uq_booking_user_idem"),
+        # DISAN10/DISAN15 are single-use per user: race guard behind the application check.
+        # Cancelled / expired / refunded bookings release the voucher.
+        Index(
+            "uq_booking_user_voucher_active",
+            "user_id",
+            "voucher_code",
+            unique=True,
+            sqlite_where=text(VOUCHER_CONSUMING_SQL),
+            postgresql_where=text(VOUCHER_CONSUMING_SQL),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    code: Mapped[str] = mapped_column(String(24), unique=True, nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tour_sessions.id"), nullable=False, index=True
+    )
+    tour_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tours.id"), nullable=False
+    )
+    provider_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("providers.id"), nullable=False, index=True
+    )
+
+    visitor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    visitor_cccd: Mapped[str] = mapped_column(String(20), nullable=False)
+    visitor_phone: Mapped[str] = mapped_column(String(20), nullable=False)
+    visitor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False, index=True
+    )  # pending|confirmed|checked_in|completed|cancelled|expired|no_show|refunded
+    guest_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_price: Mapped[int] = mapped_column(Integer, nullable=False)  # whole VND
+    discount_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    voucher_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    selected_addons: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    companions: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    currency: Mapped[str] = mapped_column(String(3), default="VND", nullable=False)
+
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    hold_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+    checkin_jti: Mapped[str | None] = mapped_column(String(36), unique=True, nullable=True)
+    checkin_jti_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    artisan_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    reschedule_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    craft_status: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
+    craft_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    craft_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    cancelled_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    cancelled_by: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refund_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    special_requests: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )

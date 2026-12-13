@@ -1,0 +1,23 @@
+.aistudio/
+node_modules/
+dist/
+build/
+coverage/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+*.pem
+backend/uploads/
+.DS_Store
+*.log
+
+# generated production secrets
+.secrets/

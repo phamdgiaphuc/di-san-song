@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, Cambria, serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Light Theme — "Lụa Kem, Đỏ Son & Xanh Rêu" */
+  --color-canvas: #F7F1E5;
+  --color-cream: #EFE6D5;
+  --color-parchment: #E4D7C1;
+  --color-surface: #FFFDF9;
+  --color-surface-elevated: #FFFFFF;
+  --color-surface-muted: #F0E7D8;
+
+  --color-ink: #241B15;
+  --color-ink-body: #3F332A;
+  --color-ink-muted: #6B5C50;
+  --color-border-warm: #E6DBC9;
+  --color-border: #D7C7B0;
+  --color-border-strong: #C2AE92;
+
+  /* Primary Crimson / Burgundy */
+  --color-accent: #9E2A2B;
+  --color-accent-hover: #7D1E1F;
+  --color-burgundy: #7A1C1D;
+  --color-accent-soft: #F9E8E6;
+  --color-accent-border: #E5B8B5;
+
+  /* Secondary Moss Green */
+  --color-moss: #4A5D46;
+  --color-moss-hover: #3B4B38;
+  --color-moss-soft: #E9EFE7;
+  --color-moss-border: #BCCBBE;
+
+  /* Gold / Ochre */
+  --color-gold: #8F6314;
+  --color-gold-bright: #D8A242;
+  --color-gold-soft: #FBF2DC;
+  --color-gold-border: #E8CB8B;
+
+  /* Dark Vertical Sidebar & Lacquer Panels */
+  --color-sidebar: #23272E;
+  --color-sidebar-hover: #2E333C;
+  --color-night: #231A15;
+  --color-night-elevated: #2F241D;
+  --color-night-text: #E5DACB;
+  --color-night-accent: #E8B86A;
+
+  /* Semantic Status Roles (WCAG AA >= 4.5:1) */
+  --color-success: #2E6B47;
+  --color-success-soft: #E6F2EB;
+  --color-success-strong: #1F5436;
+  --color-success-hover: #18422A;
+  --color-success-border: #B3D7C1;
+
+  --color-warning: #875509;
+  --color-warning-soft: #FDF0D5;
+  --color-warning-strong: #9A5B06;
+  --color-warning-solid: #B45309;
+  --color-warning-border: #F2CC7C;
+
+  --color-danger: #9E2A1F;
+  --color-danger-soft: #FCE6E3;
+  --color-danger-strong: #B42318;
+  --color-danger-border: #F2B2AA;
+
+  --color-info: #1B4D7A;
+  --color-info-soft: #E3EEF8;
+  --color-info-border: #B6D3EE;
+
+  --color-neutral: #5C4F43;
+  --color-neutral-soft: #EDE6DA;
+  --color-teal: #0F6E66;
+  --color-teal-soft: #DAF5F1;
+
+  --shadow-soft: 0 1px 2px rgb(36 27 21 / 0.04), 0 6px 18px -6px rgb(36 27 21 / 0.07);
+  --shadow-card: 0 2px 6px rgb(36 27 21 / 0.05), 0 14px 30px -12px rgb(36 27 21 / 0.11);
+  --shadow-lift: 0 6px 14px rgb(36 27 21 / 0.08), 0 24px 48px -14px rgb(36 27 21 / 0.18);
+}
+
+/* Dark Theme — "Sơn Mài Đêm" */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #161210;
+  --color-cream: #1E1814;
+  --color-parchment: #2C231D;
+  --color-surface: #221B17;
+  --color-surface-elevated: #2B221D;
+  --color-surface-muted: #312721;
+
+  --color-ink: #F5ECE0;
+  --color-ink-body: #DDD0BE;
+  --color-ink-muted: #B6A491;
+  --color-border-warm: #3B3028;
+  --color-border: #4D3F34;
+  --color-border-strong: #665445;
+
+  --color-accent: #E06D65;
+  --color-accent-hover: #EA857E;
+  --color-burgundy: #9E2A2B;
+  --color-accent-soft: #3B201F;
+  --color-accent-border: #703A37;
+
+  --color-moss: #95B38E;
+  --color-moss-hover: #A8C4A1;
+  --color-moss-soft: #223020;
+  --color-moss-border: #425B3E;
+
+  --color-gold: #E8BC66;
+  --color-gold-bright: #F1CC80;
+  --color-gold-soft: #3B2E16;
+  --color-gold-border: #6D5424;
+
+  --color-sidebar: #1B1E24;
+  --color-sidebar-hover: #272B33;
+  --color-night: #120E0B;
+  --color-night-elevated: #1E1713;
+  --color-night-text: #DDD0BE;
+  --color-night-accent: #E8BC66;
+
+  --color-success: #86CFA1;
+  --color-success-soft: #1B3325;
+  --color-success-strong: #94D9AD;
+  --color-success-hover: #246842;
+  --color-success-border: #356046;
+
+  --color-warning: #F0BE59;
+  --color-warning-soft: #3D2E13;
+  --color-warning-strong: #F4C86E;
+  --color-warning-solid: #9A640C;
+  --color-warning-border: #735720;
+
+  --color-danger: #F49B91;
+  --color-danger-soft: #40201C;
+  --color-danger-strong: #F7ADA5;
+  --color-danger-border: #783A33;
+
+  --color-info: #93C4EC;
+  --color-info-soft: #1D3347;
+  --color-info-border: #355B7C;
+
+  --color-neutral: #C9B6A1;
+  --color-neutral-soft: #302821;
+  --color-teal: #6AD8C7;
+  --color-teal-soft: #193834;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.28), 0 6px 18px -4px rgb(0 0 0 / 0.38);
+  --shadow-card: 0 2px 6px rgb(0 0 0 / 0.32), 0 16px 32px -10px rgb(0 0 0 / 0.48);
+  --shadow-lift: 0 6px 14px rgb(0 0 0 / 0.38), 0 24px 48px -12px rgb(0 0 0 / 0.56);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:where(a, button, [role="tab"], summary):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+:where(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.paper-grain {
+  background-image:
+    radial-gradient(60rem 30rem at 88% -10%, color-mix(in srgb, var(--color-accent) 5%, transparent), transparent 60%),
+    radial-gradient(42rem 24rem at -10% 20%, color-mix(in srgb, var(--color-moss) 5%, transparent), transparent 60%);
+}
+
+.lattice {
+  background-image:
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%),
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
+}
+
+/* Data tables: theme-safe scannable treatment in both Light and Dark modes */
+main table thead th {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+main table tbody tr {
+  transition: background-color 140ms ease;
+}
+main table tbody tr:hover {
+  background-color: color-mix(in srgb, var(--color-surface-muted) 55%, transparent);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+.tab-enter { animation: rise-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.skeleton {
+  background: linear-gradient(90deg, var(--color-parchment) 25%, var(--color-cream) 50%, var(--color-parchment) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter, .skeleton { animation: none; }
+  * { transition-duration: 0.01ms !important; }
+}

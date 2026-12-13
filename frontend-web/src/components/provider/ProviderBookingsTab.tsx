@@ -1,0 +1,382 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { CheckCircle2, QrCode, Search, ShieldCheck, Stamp } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import type { Booking, CraftDeliveryStatus, Tour, TourSlot } from '../../types/domain';
+import { formatSlotDate, formatVND } from '../../utils/business';
+import {
+  BOOKING_STATUS_META,
+  CANCEL_REASON_META,
+  CRAFT_DELIVERY_LABELS,
+  PAYMENT_STATUS_META,
+} from '../../utils/workflow';
+import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
+import { QrCameraScannerButton } from './QrCameraScannerButton';
+import { SessionCheckInPanel } from './SessionCheckInPanel';
+
+type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending' | 'closed';
+
+export function ProviderBookingsTab({
+  bookings,
+  tours,
+  slots,
+}: {
+  bookings: Booking[];
+  tours: Tour[];
+  slots: TourSlot[];
+}) {
+  const { checkInBooking, stampBookingComplete, updateBookingCraftStatus } = useApp();
+  const [qrInput, setQrInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [busyAction, setBusyAction] = useState(false);
+  const busyActionRef = useRef(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleQrSubmit = async (rawValue: string, mode: 'checkin' | 'stamp') => {
+    if (busyActionRef.current) return;
+    const val = rawValue.trim();
+    if (!val) {
+      setFeedback({ ok: false, text: 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc dán token QR.' });
+      return;
+    }
+    busyActionRef.current = true;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      if (mode === 'checkin') {
+        const isJwt = val.split('.').length === 3;
+        const res = await checkInBooking(isJwt ? { token: val } : { code: val });
+        setFeedback({ ok: res.ok, text: res.message });
+      } else {
+        const res = await stampBookingComplete(val);
+        setFeedback({ ok: res.ok, text: res.message });
+      }
+    } finally {
+      busyActionRef.current = false;
+      setBusyAction(false);
+    }
+  };
+
+  const filtered = useMemo(() => {
+    return bookings.filter((b) => {
+      if (statusFilter === 'closed') {
+        if (
+          b.status !== 'cancelled' &&
+          b.status !== 'expired' &&
+          b.status !== 'refunded' &&
+          b.status !== 'no_show'
+        ) {
+          return false;
+        }
+      } else if (statusFilter !== 'all' && b.status !== statusFilter) {
+        return false;
+      }
+      if (!search.trim()) return true;
+      const q = search.trim().toLowerCase();
+      return (
+        b.code.toLowerCase().includes(q) ||
+        b.visitorName.toLowerCase().includes(q) ||
+        b.visitorPhone.includes(q)
+      );
+    });
+  }, [bookings, search, statusFilter]);
+
+  const tourMap = new Map(tours.map((t) => [t.id, t]));
+  const slotMap = new Map(slots.map((s) => [s.id, s]));
+
+  const filterPills: Array<{ id: StatusFilter; label: string }> = [
+    { id: 'all', label: 'Tất cả' },
+    { id: 'confirmed', label: 'Chờ Check-in' },
+    { id: 'checked_in', label: 'Đang tại xưởng' },
+    { id: 'completed', label: 'Hoàn tất' },
+    { id: 'pending', label: 'Chờ thanh toán' },
+    { id: 'closed', label: 'Đã đóng / Hủy' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Dark-Slate Headed QR Scanner & Verification Console */}
+      <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-card)]">
+        <div className="bg-sidebar text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-gold-bright shrink-0">
+              <QrCode className="w-5 h-5" />
+            </span>
+            <div>
+              <h2 className="font-display font-bold text-lg text-white">
+                Bàn đón khách &amp; Quét vé QR ES256
+              </h2>
+              <p className="text-xs text-white/75">
+                Quét camera trực tiếp hoặc dán token QR / mã đơn `DSS-XXXXXX` để xác thực vé 1 lần.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 font-mono text-[11px] text-gold-bright">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            ECDSA P-256
+          </span>
+        </div>
+
+        <div className="p-5 sm:p-6 space-y-4">
+          <QrCameraScannerButton
+            onDetected={(val) => {
+              setQrInput(val);
+              handleQrSubmit(val, 'checkin');
+            }}
+          />
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              value={qrInput}
+              onChange={(e) => setQrInput(e.target.value)}
+              placeholder="Dán token QR ES256 hoặc gõ mã đơn DSS-XXXXXX..."
+              className="flex-1 h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-xs text-ink focus:border-accent"
+            />
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => handleQrSubmit(qrInput, 'checkin')}
+              className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Xác nhận Check-in</span>
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => handleQrSubmit(qrInput, 'stamp')}
+              className="h-11 px-4 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <Stamp className="w-4 h-4" />
+              <span>Hoàn tất &amp; Đóng dấu</span>
+            </button>
+          </div>
+
+          {feedback && (
+            <div
+              role="status"
+              className={`px-4 py-2.5 rounded-xl text-xs font-semibold border ${
+                feedback.ok
+                  ? 'bg-success-soft border-success-border text-success-strong'
+                  : 'bg-danger-soft border-danger-border text-danger'
+              }`}
+            >
+              {feedback.text}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Session Quick Attendance */}
+      <SessionCheckInPanel
+        tours={tours}
+        slots={slots}
+        bookings={bookings}
+        busy={busyAction}
+        onCheckIn={async (id) => {
+          if (busyActionRef.current) return;
+          busyActionRef.current = true;
+          setBusyAction(true);
+          setFeedback(null);
+          try {
+            const b = bookings.find((x) => x.id === id);
+            const res = await checkInBooking({ code: b?.code || id });
+            setFeedback({ ok: res.ok, text: res.message });
+          } finally {
+            busyActionRef.current = false;
+            setBusyAction(false);
+          }
+        }}
+        onStamp={async (id) => {
+          if (busyActionRef.current) return;
+          busyActionRef.current = true;
+          setBusyAction(true);
+          setFeedback(null);
+          try {
+            const res = await stampBookingComplete(id);
+            setFeedback({ ok: res.ok, text: res.message });
+          } finally {
+            busyActionRef.current = false;
+            setBusyAction(false);
+          }
+        }}
+      />
+
+      {/* Workshop Bookings Directory */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display font-bold text-lg text-ink">
+              Danh sách đơn đặt của xưởng ({filtered.length})
+            </h3>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {filterPills.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setStatusFilter(p.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    statusFilter === p.id
+                      ? 'bg-accent text-white'
+                      : 'bg-surface-muted text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative w-full lg:w-72">
+            <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã đơn, tên khách, SĐT..."
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+            />
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-canvas py-10 text-center text-xs text-ink-muted">
+            Không có đơn đặt nào khớp với bộ lọc hiện tại.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filtered.map((bk) => {
+              const tour = tourMap.get(bk.tourId);
+              const slot = slotMap.get(bk.slotId);
+              const meta = BOOKING_STATUS_META[bk.status];
+              const payMeta = PAYMENT_STATUS_META[bk.paymentStatus];
+              const isClosed =
+                bk.status === 'cancelled' ||
+                bk.status === 'expired' ||
+                bk.status === 'refunded' ||
+                bk.status === 'no_show';
+              const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
+              const displaySlotText = slot
+                ? `${formatSlotDate(slot.date)} ${slot.startTime}`
+                : bk.slotDate && bk.slotStartTime
+                  ? `${formatSlotDate(bk.slotDate)} ${bk.slotStartTime}`
+                  : '';
+              return (
+                <div
+                  key={bk.id}
+                  className="rounded-2xl border border-border-warm bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-surface border border-border-warm font-mono text-xs font-bold text-ink">
+                        {bk.code}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${meta?.cls || ''}`}
+                      >
+                        {meta?.label || bk.status}
+                      </span>
+                      {isClosed && !(bk.status === 'refunded' && bk.paymentStatus === 'refunded') && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${payMeta?.cls || ''}`}
+                        >
+                          {payMeta?.label || bk.paymentStatus}
+                        </span>
+                      )}
+                      {bk.cancelledReason && (
+                        <span className="text-[11px] text-ink-muted">
+                          ({CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason})
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-ink">
+                      {displayTourTitle} · <span className="text-accent">{bk.visitorName}</span> ({bk.guests} khách)
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      SĐT: <span className="font-mono">{bk.visitorPhone}</span> · CCCD:{' '}
+                      <span className="font-mono">{bk.visitorCccd}</span>
+                      {displaySlotText ? ` · ${displaySlotText}` : ''} ·{' '}
+                      <span className="font-mono font-bold text-ink">
+                        {formatVND(bk.totalAmount)}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {bk.status === 'pending' && (
+                      <span className="text-xs font-medium text-warning-strong bg-warning-soft border border-warning-border px-3 py-1.5 rounded-xl">
+                        Chờ cổng thanh toán xác nhận
+                      </span>
+                    )}
+                    {bk.status === 'confirmed' && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => handleQrSubmit(bk.code, 'checkin')}
+                        className="px-3.5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Check-in ngay
+                      </button>
+                    )}
+                    {bk.status === 'checked_in' && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => handleQrSubmit(bk.id, 'stamp')}
+                        className="px-3.5 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Stamp className="w-3.5 h-3.5" />
+                        <span>Hoàn tất &amp; Đóng dấu</span>
+                      </button>
+                    )}
+                    {(bk.status === 'checked_in' || bk.status === 'completed') && (
+                      <select
+                        value={bk.craftStatus || 'none'}
+                        disabled={busyAction}
+                        onChange={async (e) => {
+                          if (busyActionRef.current) return;
+                          const next = e.target.value as CraftDeliveryStatus;
+                          busyActionRef.current = true;
+                          setBusyAction(true);
+                          setFeedback(null);
+                          try {
+                            await updateBookingCraftStatus(bk.id, next);
+                            setFeedback({ ok: true, text: `Đã cập nhật trạng thái thành phẩm cho ${bk.code}.` });
+                          } catch (err) {
+                            setFeedback({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Cập nhật trạng thái thành phẩm thất bại.',
+                            });
+                          } finally {
+                            busyActionRef.current = false;
+                            setBusyAction(false);
+                          }
+                        }}
+                        aria-label="Cập nhật thành phẩm"
+                        className="h-10 px-2.5 rounded-xl border border-border bg-surface text-xs text-ink cursor-pointer"
+                      >
+                        {Object.entries(CRAFT_DELIVERY_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Craft Return Queue */}
+      <CraftReturnQueuePanel
+        bookings={bookings}
+        tours={tours}
+        onUpdateCraftStatus={updateBookingCraftStatus}
+      />
+    </div>
+  );
+}
