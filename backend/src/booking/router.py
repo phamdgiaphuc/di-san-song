@@ -1,0 +1,267 @@
+import json
+import uuid
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy.orm import Session
+
+from src.auth.deps import (
+    AuthPrincipal,
+    require_customer,
+    require_provider,
+)
+from src.common.config import get_settings
+from src.common.db import get_db
+from src.common.errors import AppError
+from src.payment.adapter import get_payment_adapter
+from src.payment.models import Payment
+from src.security.checkin_qr import get_public_checkin_keys
+from src.tour.models import Provider
+
+from .models import Booking
+from .schemas import (
+    CheckInRequest,
+    CompleteBookingRequest,
+    CreateBookingRequest,
+    RescheduleRequest,
+    UpdateCraftStatusRequest,
+)
+from .service import (
+    cancel_booking_by_user,
+    create_booking,
+    handle_payment_webhook,
+    provider_checkin_booking,
+    provider_complete_booking,
+    provider_update_craft_status,
+    reschedule_booking_by_user,
+    serialize_booking,
+)
+
+router = APIRouter(tags=["Bookings & Check-in"])
+# Mounted by main_api ONLY when APP_ENV == "dev".
+dev_router = APIRouter(tags=["Dev only"])
+
+
+@router.get("/api/v1/bookings/me")
+def list_my_bookings(
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(Booking)
+        .filter(Booking.user_id == principal.user.id)
+        .order_by(Booking.created_at.desc())
+        .all()
+    )
+    return {
+        "bookings": [
+            serialize_booking(
+                db,
+                b,
+                include_checkin_token=(b.status == "confirmed"),
+                include_payment_url=(b.status == "pending"),
+            )
+            for b in rows
+        ]
+    }
+
+
+@router.get("/api/v1/bookings/{booking_id}")
+def get_booking_detail(
+    booking_id: str,
+    response: Response,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    booking = db.query(Booking).filter(Booking.id == booking_id).first()
+    if not booking:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
+    if booking.user_id != principal.user.id:
+        raise AppError(403, "NOT_OWNER", "Bạn không có quyền xem đơn của người khác.")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "booking": serialize_booking(
+            db,
+            booking,
+            include_checkin_token=True,
+            include_payment_url=True,
+        )
+    }
+
+
+@router.post("/api/v1/bookings", status_code=201)
+def post_booking(
+    body: CreateBookingRequest,
+    response: Response,
+    principal: AuthPrincipal = Depends(require_customer),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+):
+    idem = (idempotency_key or "").strip() or f"auto-{uuid.uuid4().hex}"
+    booking_out, is_replay = create_booking(
+        db,
+        user_id=principal.user.id,
+        idempotency_key=idem,
+        body=body,
+    )
+    if is_replay:
+        response.status_code = 200
+    return {"booking": booking_out, "idempotent_replay": is_replay}
+
+
+@router.post("/api/v1/bookings/{booking_id}/cancel")
+def post_cancel_booking(
+    booking_id: str,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    return cancel_booking_by_user(db, booking_id=booking_id, user_id=principal.user.id)
+
+
+@router.post("/api/v1/bookings/{booking_id}/reschedule")
+def post_reschedule_booking(
+    booking_id: str,
+    body: RescheduleRequest,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    return reschedule_booking_by_user(
+        db,
+        booking_id=booking_id,
+        user_id=principal.user.id,
+        new_slot_id=body.new_slot_id,
+    )
+
+
+@router.get("/api/v1/checkin/keys")
+def checkin_public_keys():
+    return get_public_checkin_keys()
+
+
+@router.get("/api/v1/provider/bookings")
+def provider_list_bookings(
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
+    db: Session = Depends(get_db),
+):
+    _, provider = ctx
+    rows = (
+        db.query(Booking)
+        .filter(Booking.provider_id == provider.id)
+        .order_by(Booking.created_at.desc())
+        .all()
+    )
+    return {"bookings": [serialize_booking(db, b) for b in rows]}
+
+
+@router.post("/api/v1/provider/checkin")
+def provider_checkin(
+    body: CheckInRequest,
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
+    db: Session = Depends(get_db),
+):
+    _, provider = ctx
+    return provider_checkin_booking(
+        db, provider=provider, token=body.token, code=body.code
+    )
+
+
+@router.post("/api/v1/provider/bookings/{booking_id_or_code}/complete")
+def provider_complete(
+    booking_id_or_code: str,
+    body: CompleteBookingRequest | None = None,
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
+    db: Session = Depends(get_db),
+):
+    _, provider = ctx
+    return provider_complete_booking(
+        db,
+        provider=provider,
+        booking_id_or_code=booking_id_or_code,
+        artisan_notes=body.artisan_notes if body else None,
+    )
+
+
+@router.patch("/api/v1/provider/bookings/{booking_id}/craft-status")
+def provider_craft_status(
+    booking_id: str,
+    body: UpdateCraftStatusRequest,
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
+    db: Session = Depends(get_db),
+):
+    _, provider = ctx
+    return provider_update_craft_status(
+        db,
+        provider=provider,
+        booking_id=booking_id,
+        craft_status=body.craft_status,
+        craft_note=body.craft_note,
+    )
+
+
+@router.post("/api/v1/payments/webhook")
+async def payment_webhook(
+    request: Request,
+    x_webhook_signature: str | None = Header(default=None, alias="X-Webhook-Signature"),
+    db: Session = Depends(get_db),
+):
+    raw_body = await request.body()
+    return handle_payment_webhook(
+        db,
+        signature=x_webhook_signature,
+        raw_body=raw_body,
+    )
+
+
+@dev_router.get("/api/v1/dev/mock-gateway/{order_ref}")
+def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if settings.APP_ENV == "production" or settings.PAYMENT_GATEWAY != "mock":
+        raise AppError(404, "NOT_FOUND", "Endpoint không khả dụng.")
+    payment = db.query(Payment).filter(Payment.order_ref == order_ref).first()
+    if not payment:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy giao dịch.")
+    booking = db.query(Booking).filter(Booking.id == payment.booking_id).first()
+    return {
+        "order_ref": payment.order_ref,
+        "amount": payment.amount,
+        "currency": payment.currency,
+        "payment_status": payment.status,
+        "booking_id": booking.id if booking else None,
+        "booking_code": booking.code if booking else None,
+        "booking_status": booking.status if booking else None,
+        "hold_expires_at": booking.hold_expires_at.isoformat() if booking else None,
+    }
+
+
+@dev_router.post("/api/v1/dev/mock-gateway/{order_ref}/complete")
+def complete_mock_gateway_order(
+    order_ref: str,
+    status: str = Query(default="PAID", pattern="^(PAID|FAILED)$"),
+    simulate_late: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    """Architecture §9.1 dev-only mock gateway route signing the webhook server-side."""
+    settings = get_settings()
+    if settings.APP_ENV == "production" or settings.PAYMENT_GATEWAY != "mock":
+        raise AppError(404, "NOT_FOUND", "Endpoint không khả dụng.")
+
+    payment = db.query(Payment).filter(Payment.order_ref == order_ref).first()
+    if not payment:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy giao dịch.")
+
+    payload = {
+        "order_ref": payment.order_ref,
+        "transaction_code": f"MOCKTXN-{uuid.uuid4().hex[:10].upper()}",
+        "amount": payment.amount,
+        "currency": payment.currency,
+        "status": status,
+        "event_type": f"payment.{status.lower()}",
+    }
+    raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    adapter = get_payment_adapter()
+    sig = adapter.sign_webhook_bytes(raw_body)
+    return handle_payment_webhook(
+        db,
+        signature=sig,
+        raw_body=raw_body,
+        simulate_late=simulate_late,
+    )

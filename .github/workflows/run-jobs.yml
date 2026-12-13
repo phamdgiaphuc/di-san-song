@@ -1,0 +1,23 @@
+# Scheduler for the serverless API (REPORT D4): releases expired holds, processes refunds.
+# Repo secrets required: API_URL (https://<api-domain>, no trailing slash) and JOBS_SECRET.
+# Caveats: GitHub cron is best-effort (minimum 5 min, often delayed) and only runs on the default
+# branch; scheduled workflows are paused after 60 days without repo activity in public repos.
+# For tighter timing use cron-job.org with the same request (see REPORT Mục 11).
+name: run-jobs
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: POST /internal/run-jobs
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
+        run: |
+          test -n "$API_URL" && test -n "$JOBS_SECRET" || { echo "set repo secrets API_URL and JOBS_SECRET"; exit 1; }
+          curl --silent --show-error --fail --max-time 90 -X POST \
+            -H "X-Jobs-Secret: $JOBS_SECRET" "$API_URL/internal/run-jobs"

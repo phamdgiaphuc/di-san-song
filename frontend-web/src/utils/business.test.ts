@@ -1,0 +1,260 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getRoleLandingRoute,
+  normalizeCccd,
+  normalizePhone,
+  validateCccd,
+  validatePhoneInput,
+} from './auth';
+import {
+  buildStatementCsv,
+  canReviewBooking,
+  computeProviderDashboardMetrics,
+  computeWeeklyScore,
+  formatVND,
+} from './business';
+import {
+  calculateBookingTotal,
+  canUserRescheduleOrCancel,
+  computePassportRewards,
+  computeProviderCashflow,
+  generateRecurringSlots,
+  getBookableTourSlots,
+  getBrandIdentityForRole,
+  getVisibleNavTags,
+} from './workflow';
+import type { Booking, PassportStamp, Review, Tour, TourSlot } from '../types/domain';
+
+test('auth normalization & validation helpers work for VN phones, emails, and 12-digit CCCD', () => {
+  assert.equal(normalizePhone('+84 901 234 567'), '0901234567');
+  assert.equal(normalizePhone('84987654321'), '0987654321');
+  assert.equal(validatePhoneInput('0901234567').valid, true);
+  assert.equal(validatePhoneInput('12345').valid, false);
+  assert.equal(normalizeCccd('001-201-012345'), '001201012345');
+  assert.equal(validateCccd('001201012345').valid, true);
+  assert.equal(validateCccd('123').valid, false);
+  assert.equal(getRoleLandingRoute('customer'), '/journey');
+  assert.equal(getRoleLandingRoute('provider'), '/provider');
+});
+
+test('Bug #4 fix: canUserRescheduleOrCancel parses VN UTC+7 slot time and uses PRD tiered refund (48h/24h/0h)', () => {
+  const booking: Booking = {
+    id: 'bk-1',
+    code: 'DSS-100001',
+    tourId: 't-1',
+    slotId: 's-1',
+    providerId: 'p-1',
+    visitorId: 'u-1',
+    visitorName: 'Minh Anh',
+    visitorCccd: '001201012345',
+    visitorPhone: '0901234567',
+    guests: 2,
+    totalAmount: 500000,
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    createdAt: '2026-12-01T00:00:00Z',
+    holdExpiresAt: '2026-12-01T00:15:00Z',
+  };
+
+  // Slot is 2026-12-10 09:00 VN (+07:00) == 2026-12-10 02:00 UTC
+  const slot: TourSlot = {
+    id: 's-1',
+    tourId: 't-1',
+    date: '2026-12-10',
+    startTime: '09:00',
+    capacity: 10,
+    bookedSeats: 2,
+  };
+
+  // 50 hours before 2026-12-10T02:00:00Z => >=48h => 100% refund
+  const t50 = new Date('2026-12-08T00:00:00Z');
+  const r50 = canUserRescheduleOrCancel(booking, slot, t50);
+  assert.equal(r50.canCancel, true);
+  assert.equal(r50.refundPercent, 100);
+
+  // 30 hours before => 24-48h => 50% refund
+  const t30 = new Date('2026-12-08T20:00:00Z');
+  const r30 = canUserRescheduleOrCancel(booking, slot, t30);
+  assert.equal(r30.canCancel, true);
+  assert.equal(r30.refundPercent, 50);
+
+  // 10 hours before => <24h => 0% refund, 1 free reschedule allowed
+  const t10 = new Date('2026-12-09T16:00:00Z');
+  const r10 = canUserRescheduleOrCancel(booking, slot, t10);
+  assert.equal(r10.canCancel, true);
+  assert.equal(r10.refundPercent, 0);
+  assert.equal(r10.canReschedule, true);
+
+  // Second reschedule <24h blocked
+  const r10Used = canUserRescheduleOrCancel({ ...booking, rescheduleCount: 1 }, slot, t10);
+  assert.equal(r10Used.canReschedule, false);
+
+  // Real default `now` works cleanly on far-future slot without hardcoded 2026-12-04
+  const futureSlot: TourSlot = {
+    id: 's-fut',
+    tourId: 't-1',
+    date: '2099-01-10',
+    startTime: '09:00',
+    capacity: 10,
+    bookedSeats: 1,
+  };
+  assert.equal(canUserRescheduleOrCancel(booking, futureSlot).refundPercent, 100);
+});
+
+test('calculateBookingTotal combines group discount, voucher discount, and addons accurately', () => {
+  const breakdown = calculateBookingTotal({
+    pricePerPerson: 250000,
+    guests: 4,
+    groupDiscountMinGuests: 4,
+    groupDiscountPercent: 10,
+    voucherDiscountPercent: 10,
+    selectedAddons: [{ id: 'a1', name: 'Nung men', price: 50000 }],
+  });
+  // base = 1,000,000 -> group 10% = 100,000 (900,000) -> voucher 10% = 90,000 (810,000) + 50,000 = 860,000
+  assert.equal(breakdown.baseSubtotal, 1000000);
+  assert.equal(breakdown.discountAmount, 190000);
+  assert.equal(breakdown.finalTotal, 860000);
+});
+
+test('computeProviderDashboardMetrics uses dynamic commissionRate & real monthly series (no fake T7-T11)', () => {
+  const tours: Tour[] = [
+    {
+      id: 't-1',
+      providerId: 'p-1',
+      title: 'Gốm Bát Tràng',
+      craft: 'Gốm',
+      durationMinutes: 120,
+      pricePerPerson: 200000,
+      maxCapacity: 10,
+      description: 'Test',
+      highlights: [],
+      status: 'published',
+      isActive: true,
+    },
+  ];
+  const slots: TourSlot[] = [
+    { id: 's-1', tourId: 't-1', date: '2026-12-20', startTime: '09:00', capacity: 10, bookedSeats: 5 },
+  ];
+  const bookings: Booking[] = [
+    {
+      id: 'b-1',
+      code: 'DSS-111111',
+      tourId: 't-1',
+      slotId: 's-1',
+      providerId: 'p-1',
+      visitorId: 'u-1',
+      visitorName: 'A',
+      visitorCccd: '001201012345',
+      visitorPhone: '0901234567',
+      guests: 2,
+      totalAmount: 1000000,
+      status: 'completed',
+      paymentStatus: 'paid',
+      createdAt: '2026-10-15T05:00:00Z',
+      paidAt: '2026-10-15T05:05:00Z',
+      holdExpiresAt: '2026-10-15T05:15:00Z',
+    },
+  ];
+  const reviews: Review[] = [];
+
+  const metrics = computeProviderDashboardMetrics('p-1', tours, slots, bookings, reviews, 12);
+  assert.equal(metrics.grossRevenue, 1000000);
+  assert.equal(metrics.platformFee, 120000);
+  assert.equal(metrics.netPayout, 880000);
+  // Only 1 real month present (T10), no fake T7-T11 points!
+  assert.equal(metrics.monthlySeries.length, 1);
+  assert.equal(metrics.monthlySeries[0].label, 'T10');
+  assert.equal(metrics.monthlySeries[0].gross, 1000000);
+
+  const csv = buildStatementCsv(metrics.statementRows, 12);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('Phí nền tảng 12%'));
+  assert.ok(csv.includes('Thực nhận 88%'));
+  assert.equal(canReviewBooking(bookings[0]), true);
+  assert.equal(computeWeeklyScore(50, 80), 68);
+  assert.ok(formatVND(250000).includes('250.000'));
+});
+
+test('generateRecurringSlots, computeProviderCashflow, computePassportRewards & brand separation', () => {
+  const existing: TourSlot[] = [
+    {
+      id: 's-ex',
+      tourId: 't-1',
+      date: '2026-12-06',
+      startTime: '09:00',
+      capacity: 15,
+      bookedSeats: 3,
+      isLocked: true,
+    },
+  ];
+  const created = generateRecurringSlots({
+    tourId: 't-1',
+    startDate: '2026-12-05',
+    endDate: '2026-12-13',
+    weekdays: [0, 6],
+    startTime: '09:00',
+    capacity: 12,
+    existingSlots: existing,
+  });
+  assert.equal(created.length, 3);
+  const bookable = getBookableTourSlots([...existing, ...created], 't-1');
+  assert.equal(bookable.length, 3);
+
+  const cashflow = computeProviderCashflow(
+    [
+      {
+        id: 'b1',
+        code: 'DSS-1',
+        tourId: 't-1',
+        slotId: 's-1',
+        providerId: 'p-1',
+        visitorId: 'u-1',
+        visitorName: 'A',
+        visitorCccd: '001201012345',
+        visitorPhone: '0901234567',
+        guests: 1,
+        totalAmount: 500000,
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        createdAt: '2026-12-04T00:00:00Z',
+        holdExpiresAt: '2026-12-04T00:15:00Z',
+      },
+      {
+        id: 'b2',
+        code: 'DSS-2',
+        tourId: 't-1',
+        slotId: 's-1',
+        providerId: 'p-1',
+        visitorId: 'u-1',
+        visitorName: 'B',
+        visitorCccd: '001201012346',
+        visitorPhone: '0901234568',
+        guests: 1,
+        totalAmount: 300000,
+        status: 'completed',
+        paymentStatus: 'paid',
+        createdAt: '2026-12-01T00:00:00Z',
+        holdExpiresAt: '2026-12-01T00:15:00Z',
+      },
+    ],
+    15
+  );
+  assert.equal(cashflow.escrowNet, 425000);
+  assert.equal(cashflow.releasableNet, 255000);
+
+  const stamps: PassportStamp[] = [
+    { id: '1', visitorId: 'u', providerId: 'p1', tourId: 't1', bookingId: 'b1', title: 'A', village: 'A', craft: 'Gốm', stampedAt: '2026-12-01' },
+    { id: '2', visitorId: 'u', providerId: 'p2', tourId: 't2', bookingId: 'b2', title: 'B', village: 'B', craft: 'Dệt', stampedAt: '2026-12-02' },
+    { id: '3', visitorId: 'u', providerId: 'p3', tourId: 't3', bookingId: 'b3', title: 'C', village: 'C', craft: 'Sơn mài', stampedAt: '2026-12-03' },
+  ];
+  const rewards = computePassportRewards(stamps);
+  assert.equal(rewards.distinctCrafts, 3);
+  assert.equal(rewards.badges[1].unlocked, true);
+  assert.equal(rewards.badges[1].rewardCode, 'DISAN10');
+
+  assert.equal(getBrandIdentityForRole('customer').subtitle, 'dành cho User');
+  assert.equal(getBrandIdentityForRole('provider').subtitle, 'dành cho Provider');
+  assert.equal(getVisibleNavTags('customer').includes('Hộ chiếu Di sản'), true);
+  assert.equal(getVisibleNavTags('provider').includes('Provider'), true);
+});

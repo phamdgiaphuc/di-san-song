@@ -1,0 +1,6 @@
+{
+  "name": "Di Sản Sống",
+  "description": "Nền tảng đặt suất trải nghiệm làng nghề truyền thống Việt Nam, thanh toán VietQR, check-in QR, Hộ chiếu Di sản và bảng điều khiển cho Làng nghề (Provider).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
