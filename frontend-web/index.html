@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Di Sản Sống — Trải nghiệm làng nghề & Hộ chiếu Di sản</title>
+    <title>Di Sản Sống — Trải nghiệm làng nghề & Hộ chiếu Di sản Việt Nam</title>
     <meta
       name="description"
-      content="Đặt suất trải nghiệm thật tại làng nghề truyền thống Việt Nam, thanh toán VietQR, check-in bằng mã QR và quản lý vận hành cho Làng nghề."
+      content="Đặt suất trải nghiệm thủ công tại 12 làng nghề truyền thống Việt Nam, thanh toán an toàn, check-in bằng mã QR ký số ES256 và sưu tầm ấn triện trong Hộ chiếu Di sản."
     />
     <meta property="og:title" content="Di Sản Sống — Trải nghiệm làng nghề & Hộ chiếu Di sản" />
     <meta
@@ -18,9 +18,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600;1,700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('dss_theme');
+          if (saved === 'dark' || saved === 'light') {
+            document.documentElement.dataset.theme = saved;
+          } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            document.documentElement.dataset.theme = 'dark';
+          } else {
+            document.documentElement.dataset.theme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

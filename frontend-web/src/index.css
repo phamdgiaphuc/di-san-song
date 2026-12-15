@@ -1,94 +1,130 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", Georgia, serif;
+  --font-display: "Playfair Display", Georgia, Cambria, serif;
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #fbf7ee;
-  --color-surface: #fffdf8;
-  --color-surface-muted: #f2eadc;
-  --color-ink: #2c221a;
-  --color-ink-muted: #6c5e52;
-  --color-border-warm: #e4dac9;
-  --color-border: #ddd1be;
-  --color-accent: #ad421e;
-  --color-accent-hover: #913415;
-  --color-accent-soft: #f9ebe4;
+  /* Light Theme — "Giấy Dó & Chu Sa" (Warm Dó Paper & Vermilion Cinnabar) */
+  --color-canvas: #faf5ec;
+  --color-surface: #fffdf9;
+  --color-surface-elevated: #ffffff;
+  --color-surface-muted: #f2e9da;
+  --color-ink: #231a13;
+  --color-ink-body: #3f3228;
+  --color-ink-muted: #6c5d50;
+  --color-border-warm: #e5dac7;
+  --color-border: #d8c9b2;
+  --color-border-strong: #c4b094;
 
-  /* Semantic status roles: text always sits on its own -soft ground at AA contrast. */
-  --color-success: #25613a;
-  --color-success-soft: #e6f1e7;
-  --color-success-strong: #166534;
-  --color-success-hover: #14532d;
-  --color-success-border: #bbf7d0;
-  --color-warning: #8a5a0b;
-  --color-warning-soft: #fbefd5;
-  --color-warning-strong: #b45309;
+  /* Vermilion Cinnabar (Ấn Chu Sa) & Gilded Ochre (Sơn Thếp) */
+  --color-accent: #b33c1c;
+  --color-accent-hover: #942e12;
+  --color-accent-soft: #faeae3;
+  --color-accent-border: #ebbfa9;
+  --color-gold: #9a6b16;
+  --color-gold-bright: #d49b35;
+  --color-gold-soft: #fbf1d8;
+  --color-gold-border: #e7cc8f;
+
+  /* Semantic Status Roles (WCAG AA >= 4.5:1 on -soft backgrounds) */
+  --color-success: #1f5f3a;
+  --color-success-soft: #e5f3ea;
+  --color-success-strong: #175130;
+  --color-success-hover: #124226;
+  --color-success-border: #b5dfc4;
+
+  --color-warning: #875509;
+  --color-warning-soft: #fdf0d5;
+  --color-warning-strong: #a16207;
   --color-warning-solid: #b45309;
-  --color-danger: #9b2c20;
-  --color-danger-soft: #fbe4e1;
+  --color-warning-border: #f3cc7a;
+
+  --color-danger: #9e2a1f;
+  --color-danger-soft: #fce6e3;
   --color-danger-strong: #b91c1c;
-  --color-danger-border: #fca5a5;
-  --color-info: #1f4e79;
-  --color-info-soft: #e3edf7;
-  --color-neutral: #5f5247;
-  --color-neutral-soft: #efe9df;
-  --color-teal: #0f766e;
-  --color-teal-soft: #ccfbf1;
+  --color-danger-border: #f3b2aa;
 
-  /* Always-dark panels (provider CTA, admin sidebar/login): never theme-inverted. */
-  --color-night: #2c221a;
-  --color-night-text: #d9cdbe;
-  --color-night-accent: #f2b48f;
-  --color-cream: #f7f0e3;
-  --color-parchment: #efe6d6;
-  --color-warning-border: #fcd34d;
+  --color-info: #1b4d7a;
+  --color-info-soft: #e3eef8;
+  --color-info-border: #b6d3ee;
 
-  /* Warm-tinted elevation: shadows use the ink hue, never pure black. */
-  --shadow-soft: 0 1px 2px rgb(44 34 26 / 0.05), 0 4px 12px -2px rgb(44 34 26 / 0.06);
-  --shadow-lift: 0 2px 4px rgb(44 34 26 / 0.05), 0 16px 32px -8px rgb(44 34 26 / 0.16);
-  --shadow-float: 0 24px 48px -16px rgb(120 52 24 / 0.35);
+  --color-neutral: #5c4f43;
+  --color-neutral-soft: #eee7dc;
+  --color-teal: #0f6e66;
+  --color-teal-soft: #daf5f1;
+
+  /* Always-Dark Lacquer Panels ("Sơn Then" — Provider Banner, Passport Cover, Ticket Header) */
+  --color-night: #1f1712;
+  --color-night-elevated: #2b2019;
+  --color-night-text: #dfd3c3;
+  --color-night-accent: #f0b27a;
+  --color-cream: #f6efe2;
+  --color-parchment: #ede3d1;
+
+  /* Warm Ink-Tinted Elevations */
+  --shadow-soft: 0 1px 2px rgb(35 26 19 / 0.04), 0 6px 16px -4px rgb(35 26 19 / 0.06);
+  --shadow-card: 0 2px 6px rgb(35 26 19 / 0.05), 0 14px 28px -10px rgb(35 26 19 / 0.1);
+  --shadow-lift: 0 4px 10px rgb(35 26 19 / 0.06), 0 22px 44px -12px rgb(35 26 19 / 0.18);
+  --shadow-float: 0 28px 56px -16px rgb(110 44 18 / 0.3);
 }
 
-/* Dark theme: same role tokens, warm-dark values. Every text/soft pair stays >= 4.5:1.
-   Unlayered on purpose so these win over the layered @theme defaults. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --color-canvas: #1d1611;
-    --color-surface: #2b2119;
-    --color-surface-muted: #3d2f22;
-    --color-ink: #f6eddd;
-    --color-ink-muted: #c8b294;
-    --color-border-warm: #54432f;
-    --color-border: #68543c;
-    --color-accent: #ec8a5c;
-    --color-accent-hover: #f49d74;
-    --color-accent-soft: #53301f;
-    --color-success: #93d3ab;
-    --color-success-soft: #21392a;
-    --color-success-strong: #2f7d52;
-    --color-success-hover: #256b44;
-    --color-success-border: #4a7a5c;
-    --color-warning: #edb84f;
-    --color-warning-soft: #4d3a14;
-    --color-warning-strong: #e0a83e;
-    --color-warning-solid: #8a5a0b;
-    --color-danger: #f29a8f;
-    --color-danger-soft: #4d241e;
-    --color-danger-strong: #c2493c;
-    --color-danger-border: #8a4a42;
-    --color-info: #93c2e8;
-    --color-info-soft: #22394f;
-    --color-neutral: #cdb59c;
-    --color-neutral-soft: #3a3128;
-    --color-teal: #5fd3c0;
-    --color-teal-soft: #1d3d38;
-    --color-cream: #3a2c1f;
-    --color-parchment: #463526;
-    --color-warning-border: #8a6a2a;
-  }
+/* Dark Theme — "Sơn Mài Đêm" (Ebony Lacquer & Terracotta Cinnabar) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #16110d;
+  --color-surface: #211a14;
+  --color-surface-elevated: #2a211a;
+  --color-surface-muted: #31261e;
+  --color-ink: #f6ede0;
+  --color-ink-body: #dfd0bc;
+  --color-ink-muted: #b8a38a;
+  --color-border-warm: #3d3025;
+  --color-border: #524031;
+  --color-border-strong: #6b5440;
+
+  --color-accent: #ea8357;
+  --color-accent-hover: #f39870;
+  --color-accent-soft: #43261a;
+  --color-accent-border: #7a432c;
+  --color-gold: #e7b95c;
+  --color-gold-bright: #f0c66f;
+  --color-gold-soft: #3d2f15;
+  --color-gold-border: #6e5423;
+
+  --color-success: #8ad4a6;
+  --color-success-soft: #1c3526;
+  --color-success-strong: #78cc98;
+  --color-success-hover: #246842;
+  --color-success-border: #366448;
+
+  --color-warning: #f0be59;
+  --color-warning-soft: #403012;
+  --color-warning-strong: #f4c86e;
+  --color-warning-solid: #9a640c;
+  --color-warning-border: #755820;
+
+  --color-danger: #f49b91;
+  --color-danger-soft: #43201c;
+  --color-danger-strong: #f7aba2;
+  --color-danger-border: #7c3b34;
+
+  --color-info: #93c4ec;
+  --color-info-soft: #1d3347;
+  --color-info-border: #355b7c;
+
+  --color-neutral: #cbb69e;
+  --color-neutral-soft: #332a22;
+  --color-teal: #6ad8c7;
+  --color-teal-soft: #193834;
+
+  --color-cream: #292018;
+  --color-parchment: #35291f;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.25), 0 6px 16px -4px rgb(0 0 0 / 0.35);
+  --shadow-card: 0 2px 6px rgb(0 0 0 / 0.3), 0 16px 32px -10px rgb(0 0 0 / 0.45);
+  --shadow-lift: 0 6px 14px rgb(0 0 0 / 0.35), 0 24px 48px -12px rgb(0 0 0 / 0.55);
+  --shadow-float: 0 28px 60px -16px rgb(0 0 0 / 0.65);
 }
 
 @layer base {
@@ -97,8 +133,8 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
-    color-scheme: light dark;
   }
 
   h1, h2, h3, .font-display {
@@ -106,8 +142,8 @@
   }
 
   ::selection {
-    background: #f0c9b8;
-    color: var(--color-ink);
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
   }
 }
 
@@ -115,55 +151,144 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Keyboard focus: one consistent, visible ring across links, buttons and fields. */
+/* Editorial Eyebrow Pill / Label */
+.eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent-border);
+}
+
+/* Consistent Keyboard Focus */
 :where(a, button, [role="tab"], summary):focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
   border-radius: 8px;
 }
 :where(input, select, textarea):focus {
+  outline: none;
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgb(173 66 30 / 0.16);
+  box-shadow: 0 0 0 3px rgb(179 60 28 / 0.15);
 }
 
-/* Subtle paper grain over the whole canvas; very low contrast so text is unaffected. */
+/* Subtle Dó Paper Ambient Atmosphere */
 .paper-grain {
   background-image:
-    radial-gradient(60rem 30rem at 85% -10%, rgb(173 66 30 / 0.08), transparent 60%),
-    radial-gradient(40rem 24rem at -10% 20%, rgb(201 123 43 / 0.07), transparent 60%);
+    radial-gradient(64rem 32rem at 88% -8%, rgb(179 60 28 / 0.08), transparent 62%),
+    radial-gradient(48rem 26rem at -8% 18%, rgb(197 139 42 / 0.07), transparent 60%),
+    radial-gradient(50rem 28rem at 50% 100%, rgb(179 60 28 / 0.04), transparent 65%);
 }
 
-/* Decorative lattice used behind hero (evokes woven bamboo / brocade). */
+/* Đông Dương Woven Bamboo / Brocade Lattice */
 .lattice {
   background-image:
-    linear-gradient(45deg, rgb(173 66 30 / 0.05) 25%, transparent 25%, transparent 75%, rgb(173 66 30 / 0.05) 75%),
-    linear-gradient(45deg, rgb(173 66 30 / 0.05) 25%, transparent 25%, transparent 75%, rgb(173 66 30 / 0.05) 75%);
-  background-size: 28px 28px;
-  background-position: 0 0, 14px 14px;
+    linear-gradient(45deg, rgb(179 60 28 / 0.045) 25%, transparent 25%, transparent 75%, rgb(179 60 28 / 0.045) 75%),
+    linear-gradient(45deg, rgb(179 60 28 / 0.045) 25%, transparent 25%, transparent 75%, rgb(179 60 28 / 0.045) 75%);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
 }
 
-/* Page + section entrance. Short, one-shot, disabled for reduced-motion users. */
+.lattice-light {
+  background-image:
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%),
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
+}
+
+/* Passport Guilloché Fine Grid */
+.passport-pattern {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgb(179 60 28 / 0.1) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+/* Perforated Boarding Ticket Divider */
+.ticket-divider {
+  position: relative;
+  border-top: 1.5px dashed var(--color-border);
+}
+.ticket-divider::before,
+.ticket-divider::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--color-canvas);
+  border: 1px solid var(--color-border-warm);
+}
+.ticket-divider::before {
+  left: -29px;
+}
+.ticket-divider::after {
+  right: -29px;
+}
+
+/* Page & Staggered Section Motion */
 @keyframes rise-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
-.page-enter { animation: rise-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.stagger > * { animation: rise-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
-.stagger > *:nth-child(4) { animation-delay: 180ms; }
-.stagger > *:nth-child(5) { animation-delay: 240ms; }
-.stagger > *:nth-child(6) { animation-delay: 300ms; }
 
-/* Mobile secondary nav links are text-only; give them a real 44px touch target. */
+@keyframes seal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(1.12) rotate(-10deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
+.page-enter {
+  animation: rise-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.seal-animate {
+  animation: seal-pop 480ms cubic-bezier(0.18, 0.89, 0.32, 1.15) both;
+}
+.stagger > * {
+  animation: rise-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stagger > *:nth-child(2) { animation-delay: 50ms; }
+.stagger > *:nth-child(3) { animation-delay: 100ms; }
+.stagger > *:nth-child(4) { animation-delay: 150ms; }
+.stagger > *:nth-child(5) { animation-delay: 200ms; }
+.stagger > *:nth-child(6) { animation-delay: 250ms; }
+
+/* Mobile touch targets & hidden scrollbar utility */
 .mobile-nav a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .page-enter, .stagger > * { animation: none; }
+  .page-enter, .seal-animate, .stagger > * { animation: none; }
   * { transition-duration: 0.01ms !important; }
 }

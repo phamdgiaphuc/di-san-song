@@ -322,7 +322,7 @@ export const CRAFT_DELIVERY_LABELS: Record<
   },
   ready_pickup: {
     label: 'Đã xong · Chờ nhận tại xưởng',
-    cls: 'text-[#1D4ED8] bg-[#DBEAFE]',
+    cls: 'text-info bg-info-soft',
     stepIndex: 2,
   },
   shipped: {
@@ -342,12 +342,12 @@ export const BOOKING_STATUS_META: Record<
   { label: string; cls: string }
 > = {
   pending: { label: 'Chờ thanh toán (giữ chỗ 15p)', cls: 'text-warning-strong bg-warning-soft' },
-  confirmed: { label: 'Đã xác nhận · Có mã QR', cls: 'text-[#1D4ED8] bg-[#DBEAFE]' },
+  confirmed: { label: 'Đã xác nhận · Có mã QR', cls: 'text-info bg-info-soft' },
   checked_in: { label: 'Đã check-in tại xưởng', cls: 'text-accent bg-accent-soft' },
   completed: { label: 'Đã hoàn tất · Đã đóng dấu', cls: 'text-success-strong bg-success-soft' },
   cancelled: { label: 'Đã hủy', cls: 'text-ink-muted bg-parchment' },
   expired: { label: 'Hết hạn giữ chỗ', cls: 'text-danger bg-danger-soft' },
-  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-ink-muted bg-[#E5E7EB]' },
+  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-neutral bg-neutral-soft' },
   refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
 };
 

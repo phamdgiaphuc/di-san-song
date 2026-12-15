@@ -1,11 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Archive, CheckCircle2, PauseCircle, RotateCcw, Search, XCircle } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { StatusPill } from '../ui';
+import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
+
+type TourFilter = 'all' | 'review' | 'published' | 'inactive';
 
 export function ToursModerationTab() {
   const { confirmAction } = useAdminAuth();
   const [tours, setTours] = useState<any[]>([]);
+  const [filter, setFilter] = useState<TourFilter>('all');
+  const [search, setSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -18,10 +23,38 @@ export function ToursModerationTab() {
     load();
   }, [load]);
 
+  const filtered = useMemo(() => {
+    return tours.filter((t) => {
+      if (
+        filter === 'review' &&
+        t.status !== 'pending_review' &&
+        t.status !== 'draft' &&
+        !t.has_pending_revision
+      ) {
+        return false;
+      }
+      if (filter === 'published' && t.status !== 'published') return false;
+      if (
+        filter === 'inactive' &&
+        t.status !== 'suspended' &&
+        t.status !== 'archived'
+      ) {
+        return false;
+      }
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.provider_name || '').toLowerCase().includes(q) ||
+        (t.craft || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tours, filter, search]);
+
   const handleRevision = async (tour: any, action: 'approve' | 'reject') => {
     const note = (notes[tour.id] || '').trim();
     if (action === 'reject' && !note) {
-      setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối bản sửa.' });
+      setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối bản sửa nội dung.' });
       return;
     }
     if (!(await confirmAction(`Duyệt bản sửa tour "${tour.title}" (${action})`))) return;
@@ -44,7 +77,7 @@ export function ToursModerationTab() {
   ) => {
     const note = notes[tour.id] || '';
     if (action === 'reject' && !note.trim()) {
-      setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối tour.' });
+      setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối xuất bản tour.' });
       return;
     }
     if (!(await confirmAction(`Kiểm duyệt tour "${tour.title}" (${action})`))) return;
@@ -54,122 +87,205 @@ export function ToursModerationTab() {
         method: 'PATCH',
         body: JSON.stringify({ action, notes: note.trim() || undefined }),
       });
-      setMsg({ ok: true, text: `Đã cập nhật tour "${tour.title}" (${action}).` });
+      setMsg({ ok: true, text: `Đã cập nhật trạng thái tour "${tour.title}" (${action}).` });
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
     }
   };
 
+  const filterTabs: Array<{ id: TourFilter; label: string }> = [
+    { id: 'all', label: `Tất cả (${tours.length})` },
+    {
+      id: 'review',
+      label: `Cần duyệt (${
+        tours.filter(
+          (x) =>
+            x.status === 'pending_review' ||
+            x.status === 'draft' ||
+            x.has_pending_revision
+        ).length
+      })`,
+    },
+    {
+      id: 'published',
+      label: `Đang mở (${tours.filter((x) => x.status === 'published').length})`,
+    },
+    {
+      id: 'inactive',
+      label: `Đình chỉ / Lưu trữ (${
+        tours.filter((x) => x.status === 'suspended' || x.status === 'archived').length
+      })`,
+    },
+  ];
+
   return (
     <div className="space-y-5">
-      <h2 className="font-display font-bold text-2xl text-ink">
-        Kiểm duyệt trải nghiệm
-      </h2>
+      <PageHeader
+        eyebrow="Chất lượng nội dung"
+        title="Kiểm duyệt trải nghiệm & Bản sửa"
+        description="Phê duyệt xuất bản tour mới, duyệt bản chỉnh sửa nội dung từ xưởng hoặc tạm đình chỉ khi cần."
+      />
 
-      {msg && (
-        <div
-          className={`px-4 py-2.5 rounded-lg text-xs border ${
-            msg.ok
-              ? 'bg-success-soft border-success-border text-success-strong'
-              : 'bg-danger-soft border-danger-border text-danger'
-          }`}
-        >
-          {msg.text}
+      {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
+
+      <div className="rounded-2xl border border-border-warm bg-surface p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
+        <div className="flex flex-wrap gap-1.5">
+          {filterTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setFilter(t.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                filter === t.id
+                  ? 'bg-accent text-white'
+                  : 'bg-surface-muted text-ink-muted hover:text-ink'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
-      )}
 
-      <div className="space-y-3">
-        {tours.map((t) => (
-          <div
-            key={t.id}
-            className="rounded-xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-display font-bold text-lg text-ink">{t.title}</span>
-                <StatusPill status={t.status} />
-              </div>
-              <p className="text-xs text-ink-muted">
-                {t.provider_name} · {t.craft} · {formatVND(t.price_per_person)} · {t.duration_minutes}p
-              </p>
-              {t.has_pending_revision && (
-                <div className="text-xs text-warning-strong bg-warning-soft rounded-lg px-3 py-2 space-y-1">
-                  <p className="font-semibold">Bản sửa chờ duyệt:</p>
-                  {Object.entries(t.pending_changes || {}).map(([k, v]) => (
-                    <p key={k} className="break-all">
-                      {k}: {typeof v === 'object' ? JSON.stringify(v) : String(v)}
-                    </p>
-                  ))}
-                  <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={() => handleRevision(t, 'approve')} className="h-11 px-3 rounded-lg bg-success-strong text-white font-medium cursor-pointer">
-                      Duyệt bản sửa
+        <div className="relative w-full md:w-64">
+          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm tên tour, xưởng, nghề..."
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+          />
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          title="Không có trải nghiệm nào khớp bộ lọc"
+          hint="Chọn nhóm trạng thái khác hoặc xóa từ khóa tìm kiếm."
+        />
+      ) : (
+        <div className="space-y-3.5">
+          {filtered.map((t) => (
+            <div
+              key={t.id}
+              className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] space-y-4"
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display font-bold text-lg text-ink">{t.title}</span>
+                    <StatusPill status={t.status} />
+                  </div>
+                  <p className="text-xs text-ink-muted">
+                    <strong className="text-ink-body">{t.provider_name}</strong> · Nghề {t.craft} ·{' '}
+                    <span className="font-mono font-semibold text-accent">
+                      {formatVND(t.price_per_person)}
+                    </span>{' '}
+                    · {t.duration_minutes} phút
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    value={notes[t.id] || ''}
+                    onChange={(e) => setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                    placeholder="Ghi chú kiểm duyệt / lý do..."
+                    className="h-10 px-3 rounded-xl border border-border text-xs bg-canvas text-ink min-w-[190px]"
+                  />
+
+                  {(t.status === 'pending_review' || t.status === 'draft') && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleModerate(t, 'publish')}
+                        className="h-10 px-3.5 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Duyệt xuất bản</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleModerate(t, 'reject')}
+                        className="h-10 px-3 rounded-xl border border-danger-border bg-danger-soft text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Từ chối</span>
+                      </button>
+                    </>
+                  )}
+
+                  {t.status === 'published' && (
+                    <button
+                      type="button"
+                      onClick={() => handleModerate(t, 'suspend')}
+                      className="h-10 px-3 rounded-xl bg-warning-solid text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <PauseCircle className="w-3.5 h-3.5" />
+                      <span>Tạm đình chỉ</span>
                     </button>
-                    <button type="button" onClick={() => handleRevision(t, 'reject')} className="h-11 px-3 rounded-lg border border-danger-border bg-danger-soft text-danger font-medium cursor-pointer">
+                  )}
+
+                  {t.status === 'suspended' && (
+                    <button
+                      type="button"
+                      onClick={() => handleModerate(t, 'reinstate')}
+                      className="h-10 px-3.5 rounded-xl bg-success-strong text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Khôi phục</span>
+                    </button>
+                  )}
+
+                  {t.status !== 'archived' && (
+                    <button
+                      type="button"
+                      onClick={() => handleModerate(t, 'archive')}
+                      className="h-10 px-3 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>Lưu trữ</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {t.has_pending_revision && (
+                <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-4 text-xs space-y-2.5">
+                  <p className="font-bold text-warning-strong">
+                    Đề xuất chỉnh sửa nội dung đang chờ duyệt:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] text-ink">
+                    {Object.entries(t.pending_changes || {}).map(([k, v]) => (
+                      <div key={k} className="p-2 rounded-lg bg-surface border border-border-warm break-all">
+                        <strong className="text-accent">{k}:</strong>{' '}
+                        {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleRevision(t, 'approve')}
+                      className="h-9 px-3.5 rounded-xl bg-success-strong text-white font-semibold cursor-pointer"
+                    >
+                      Chấp thuận bản sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRevision(t, 'reject')}
+                      className="h-9 px-3.5 rounded-xl border border-danger-border bg-danger-soft text-danger font-semibold cursor-pointer"
+                    >
                       Từ chối bản sửa
                     </button>
                   </div>
                 </div>
               )}
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={notes[t.id] || ''}
-                onChange={(e) => setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
-                placeholder="Ghi chú kiểm duyệt..."
-                className="h-11 px-2.5 rounded border border-border text-xs bg-canvas"
-              />
-              {(t.status === 'pending_review' || t.status === 'draft') && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleModerate(t, 'publish')}
-                    className="h-11 px-3 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
-                  >
-                    Duyệt xuất bản
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleModerate(t, 'reject')}
-                    className="h-11 px-3 rounded-lg border border-danger-border bg-danger-soft text-danger text-xs font-medium cursor-pointer"
-                  >
-                    Từ chối
-                  </button>
-                </>
-              )}
-              {t.status === 'published' && (
-                <button
-                  type="button"
-                  onClick={() => handleModerate(t, 'suspend')}
-                  className="h-11 px-3 rounded-lg bg-warning-solid text-white text-xs font-medium cursor-pointer"
-                >
-                  Tạm đình chỉ
-                </button>
-              )}
-              {t.status === 'suspended' && (
-                <button
-                  type="button"
-                  onClick={() => handleModerate(t, 'reinstate')}
-                  className="h-11 px-3 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
-                >
-                  Khôi phục
-                </button>
-              )}
-              {t.status !== 'archived' && (
-                <button
-                  type="button"
-                  onClick={() => handleModerate(t, 'archive')}
-                  className="h-11 px-3 rounded-lg border border-border text-xs text-ink-muted cursor-pointer"
-                >
-                  Lưu trữ
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

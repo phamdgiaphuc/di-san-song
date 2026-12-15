@@ -1,7 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Save, Settings } from 'lucide-react';
+import { RotateCcw, Save, Sliders } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import { AlertNotice, PageHeader } from '../ui';
+
+const CONFIG_META: Record<string, { label: string; hint: string; unit?: string }> = {
+  default_commission_rate: {
+    label: 'Tỷ lệ chiết khấu nền tảng mặc định',
+    hint: 'Áp dụng cho làng nghề mới khi chưa chỉ định mức chiết khấu riêng.',
+    unit: '%',
+  },
+  hold_minutes: {
+    label: 'Thời gian giữ chỗ nguyên tử',
+    hint: 'Số phút khóa chỗ cho đơn pending trước khi tự động nhả suất.',
+    unit: 'phút',
+  },
+  booking_hold_minutes: {
+    label: 'Thời gian giữ chỗ nguyên tử',
+    hint: 'Số phút khóa chỗ cho đơn pending trước khi tự động nhả suất.',
+    unit: 'phút',
+  },
+  refund_large_threshold_vnd: {
+    label: 'Ngưỡng hoàn tiền lớn cần Dual-Approval',
+    hint: 'Các khoản hoàn tiền từ mức này trở lên bắt buộc Dry-run HMAC & 2 Super Admin ký duyệt.',
+    unit: 'VND',
+  },
+};
 
 export function SystemConfigTab() {
   const { confirmAction } = useAdminAuth();
@@ -31,10 +55,10 @@ export function SystemConfigTab() {
     const raw = draftValues[key];
     const numVal = Number(raw);
     if (!Number.isFinite(numVal)) {
-      setMsg({ ok: false, text: 'Giá trị cấu hình phải là số hợp lệ.' });
+      setMsg({ ok: false, text: 'Giá trị cấu hình phải là một số hợp lệ.' });
       return;
     }
-    if (!(await confirmAction(`Cập nhật cấu hình hệ thống "${key}" = ${numVal}`))) return;
+    if (!(await confirmAction(`Cập nhật tham số hệ thống "${key}" = ${numVal}`))) return;
     await adminFetch('/api/v1/admin/config', {
       method: 'PATCH',
       body: JSON.stringify({
@@ -43,12 +67,15 @@ export function SystemConfigTab() {
         reason: `Cập nhật ${key} qua Admin Dashboard`,
       }),
     });
-    setMsg({ ok: true, text: `Đã cập nhật ${key} = ${numVal} (tạo version mới và ghi Audit Log).` });
+    setMsg({
+      ok: true,
+      text: `Đã lưu ${key} = ${numVal} (nâng phiên bản cấu hình và ghi nhận vào Audit Log).`,
+    });
     await load();
   };
 
   const handleSavePolicies = async () => {
-    if (!(await confirmAction('Cập nhật chính sách hoàn tiền'))) return;
+    if (!(await confirmAction('Cập nhật bảng bậc hoàn tiền khi hủy tour'))) return;
     try {
       await adminFetch('/api/v1/admin/refund-policies', {
         method: 'PUT',
@@ -60,7 +87,7 @@ export function SystemConfigTab() {
           })),
         }),
       });
-      setMsg({ ok: true, text: 'Đã cập nhật chính sách hoàn tiền.' });
+      setMsg({ ok: true, text: 'Đã cập nhật chính sách bậc hoàn tiền thành công.' });
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Cập nhật thất bại.' });
@@ -69,98 +96,134 @@ export function SystemConfigTab() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display font-bold text-2xl text-ink flex items-center gap-2">
-          <Settings className="w-5 h-5 text-accent" />
-          <span>Cấu hình hệ thống & chính sách hoàn tiền</span>
-        </h2>
-        <p className="text-xs text-ink-muted">
-          Không viết cứng tỷ lệ chiết khấu hay ngưỡng hoàn tiền trong code — mọi thông số được quản
-          lý theo phiên bản trong `system_config`.
-        </p>
+      <PageHeader
+        eyebrow="Tham số động có đánh phiên bản"
+        title="Cấu hình hệ thống & Chính sách hoàn tiền"
+        description="Toàn bộ tỷ lệ chiết khấu, thời gian giữ chỗ và ngưỡng Dual-Approval được lưu trong system_config có quản lý phiên bản."
+      />
+
+      {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
+
+      {/* Versioned System Parameters */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-6 space-y-4 shadow-[var(--shadow-soft)]">
+        <div className="flex items-center gap-2">
+          <Sliders className="w-5 h-5 text-accent" />
+          <h3 className="font-display font-bold text-lg text-ink">
+            Tham số vận hành (`system_config`)
+          </h3>
+        </div>
+
+        <div className="divide-y divide-border-warm/70">
+          {configs.map((c) => {
+            const meta = CONFIG_META[c.key];
+            const dirty = String(c.value) !== String(draftValues[c.key] ?? '');
+            return (
+              <div
+                key={c.key}
+                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-sm text-ink">
+                      {meta?.label || c.key}
+                    </p>
+                    <span className="px-2 py-0.2 rounded-md bg-surface-muted font-mono text-[11px] text-ink-muted">
+                      {c.key} · v{c.version}
+                    </span>
+                  </div>
+                  {meta?.hint && <p className="text-xs text-ink-muted">{meta.hint}</p>}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="relative">
+                    <input
+                      type="number"
+                      value={draftValues[c.key] ?? ''}
+                      onChange={(e) =>
+                        setDraftValues((prev) => ({ ...prev, [c.key]: e.target.value }))
+                      }
+                      className="w-40 h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs font-bold text-ink"
+                    />
+                    {meta?.unit && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px] text-ink-muted pointer-events-none">
+                        {meta.unit}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveConfig(c.key)}
+                    className={`h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      dirty
+                        ? 'bg-accent hover:bg-accent-hover text-white shadow-2xs'
+                        : 'border border-border bg-canvas text-ink hover:border-accent'
+                    }`}
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Lưu</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {msg && (
-        <div
-          className={`px-4 py-2.5 rounded-lg text-xs border ${
-            msg.ok
-              ? 'bg-success-soft border-success-border text-success-strong'
-              : 'bg-danger-soft border-danger-border text-danger'
-          }`}
-        >
-          {msg.text}
+      {/* Refund Policy Tiers */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-6 space-y-4 shadow-[var(--shadow-soft)]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="w-5 h-5 text-accent" />
+            <h3 className="font-display font-bold text-lg text-ink">
+              Bậc hoàn tiền theo thời điểm hủy (`refund_policies`)
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={handleSavePolicies}
+            className="h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Lưu bảng chính sách</span>
+          </button>
         </div>
-      )}
 
-      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-3">
-        <h3 className="font-display font-bold text-lg text-ink">
-          Tham số vận hành (`system_config`)
-        </h3>
-        <div className="divide-y divide-parchment">
-          {configs.map((c) => (
-            <div key={c.key} className="py-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-sm font-semibold text-ink">{c.key}</p>
-                <p className="text-[11px] text-ink-muted">Phiên bản v{c.version}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={draftValues[c.key] ?? ''}
-                  onChange={(e) =>
-                    setDraftValues((prev) => ({ ...prev, [c.key]: e.target.value }))
-                  }
-                  className="w-36 h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleSaveConfig(c.key)}
-                  className="h-11 px-3.5 rounded-lg bg-accent text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Lưu</span>
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-3">
-        <h3 className="font-display font-bold text-lg text-ink">
-          Bậc hoàn tiền khi hủy tour (`refund_policies`)
-        </h3>
-        <div className="space-y-2 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
           {policies.map((p) => (
             <div
               key={p.id}
-              className="p-3 rounded-lg bg-canvas border border-border-warm flex justify-between items-center"
+              className="p-4 rounded-2xl bg-canvas border border-border-warm flex flex-col justify-between gap-3"
             >
-              <span>
-                Trước giờ trải nghiệm <strong>≥ {p.hours_before} giờ</strong> — {p.description}
-              </span>
-              <span className="font-mono font-bold text-accent inline-flex items-center gap-1">
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  aria-label={`Tỷ lệ hoàn khi hủy trước ${p.hours_before} giờ`}
-                  value={p.refund_percent}
-                  onChange={(e) =>
-                    setPolicies((prev) =>
-                      prev.map((x) => (x.id === p.id ? { ...x, refund_percent: e.target.value } : x))
-                    )
-                  }
-                  className="w-20 h-11 px-2 rounded-lg bg-white border border-border text-right"
-                />
-                %
-              </span>
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent font-mono text-[11px] font-bold">
+                  Trước ≥ {p.hours_before} giờ
+                </span>
+                <p className="mt-2 text-ink-body font-medium leading-relaxed">{p.description}</p>
+              </div>
+              <div className="pt-2 border-t border-dashed border-border flex items-center justify-between">
+                <span className="text-ink-muted font-medium">Mức hoàn trả:</span>
+                <span className="font-mono font-bold text-accent inline-flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    aria-label={`Tỷ lệ hoàn khi hủy trước ${p.hours_before} giờ`}
+                    value={p.refund_percent}
+                    onChange={(e) =>
+                      setPolicies((prev) =>
+                        prev.map((x) =>
+                          x.id === p.id ? { ...x, refund_percent: e.target.value } : x
+                        )
+                      )
+                    }
+                    className="w-16 h-9 px-2 rounded-xl bg-surface border border-border text-right text-ink"
+                  />
+                  <span>%</span>
+                </span>
+              </div>
             </div>
           ))}
         </div>
-        <button type="button" onClick={handleSavePolicies} className="h-11 px-3.5 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer">
-          Lưu chính sách hoàn tiền
-        </button>
       </div>
     </div>
   );

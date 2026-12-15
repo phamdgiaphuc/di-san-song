@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarRange } from 'lucide-react';
+import { CalendarRange, X } from 'lucide-react';
 import type { Tour } from '../../types/domain';
 import { getVnDateString } from '../../utils/workflow';
 
@@ -58,37 +58,35 @@ export function RecurringSlotForm({
           capacity: Number(capacity) || 12,
         });
       }}
-      className="rounded-xl border border-accent/40 bg-surface p-6 space-y-4"
+      className="rounded-2xl border border-accent-border bg-accent-soft/35 p-5 space-y-4"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CalendarRange className="w-5 h-5 text-accent" />
-          <h2 className="font-display font-bold text-xl text-ink">
-            Mở lịch lặp định kỳ hàng loạt
-          </h2>
+          <h4 className="font-display font-bold text-lg text-ink">
+            Sinh tự động lịch mở xưởng hàng tuần
+          </h4>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-ink-muted hover:text-ink cursor-pointer"
+          aria-label="Đóng biểu mẫu lịch lặp"
+          className="w-8 h-8 rounded-lg border border-border bg-surface inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
         >
-          Đóng
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
         <div className="md:col-span-2">
-          <label
-            htmlFor="rec-tour"
-            className="block text-xs font-medium text-ink mb-1"
-          >
+          <label htmlFor="rec-tour" className="block text-xs font-semibold text-ink mb-1">
             Chọn trải nghiệm
           </label>
           <select
             id="rec-tour"
             value={tourId}
             onChange={(e) => setTourId(e.target.value)}
-            className="w-full h-11 px-3 rounded-lg bg-canvas border border-border text-sm"
+            className="w-full h-10 px-3 rounded-xl bg-surface border border-border text-xs text-ink"
           >
             {tours.map((t) => (
               <option key={t.id} value={t.id}>
@@ -99,10 +97,7 @@ export function RecurringSlotForm({
         </div>
 
         <div>
-          <label
-            htmlFor="rec-start"
-            className="block text-xs font-medium text-ink mb-1"
-          >
+          <label htmlFor="rec-start" className="block text-xs font-semibold text-ink mb-1">
             Từ ngày
           </label>
           <input
@@ -110,15 +105,12 @@ export function RecurringSlotForm({
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="w-full h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
+            className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
           />
         </div>
 
         <div>
-          <label
-            htmlFor="rec-end"
-            className="block text-xs font-medium text-ink mb-1"
-          >
+          <label htmlFor="rec-end" className="block text-xs font-semibold text-ink mb-1">
             Đến ngày
           </label>
           <input
@@ -126,15 +118,15 @@ export function RecurringSlotForm({
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className="w-full h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
+            className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-end">
         <div className="md:col-span-2">
-          <span className="block text-xs font-medium text-ink mb-1.5">
-            Lặp vào các thứ trong tuần
+          <span className="block text-xs font-semibold text-ink mb-1.5">
+            Các thứ mở cửa trong tuần
           </span>
           <div className="flex flex-wrap gap-1.5">
             {WEEKDAY_LABELS.map((d) => {
@@ -144,10 +136,10 @@ export function RecurringSlotForm({
                   key={d.val}
                   type="button"
                   onClick={() => toggleDay(d.val)}
-                  className={`px-3 min-h-11 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                  className={`px-3 min-h-10 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                     active
-                      ? 'border-accent bg-accent text-surface'
-                      : 'border-border bg-canvas text-ink'
+                      ? 'border-accent bg-accent text-white'
+                      : 'border-border bg-surface text-ink hover:border-accent'
                   }`}
                 >
                   {d.label}
@@ -158,10 +150,7 @@ export function RecurringSlotForm({
         </div>
 
         <div>
-          <label
-            htmlFor="rec-time"
-            className="block text-xs font-medium text-ink mb-1"
-          >
+          <label htmlFor="rec-time" className="block text-xs font-semibold text-ink mb-1">
             Giờ bắt đầu
           </label>
           <input
@@ -169,15 +158,12 @@ export function RecurringSlotForm({
             type="time"
             value={startTime}
             onChange={(e) => setStartTime(e.target.value)}
-            className="w-full h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
+            className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
           />
         </div>
 
         <div>
-          <label
-            htmlFor="rec-cap"
-            className="block text-xs font-medium text-ink mb-1"
-          >
+          <label htmlFor="rec-cap" className="block text-xs font-semibold text-ink mb-1">
             Số chỗ / suất
           </label>
           <input
@@ -187,23 +173,23 @@ export function RecurringSlotForm({
             max={50}
             value={capacity}
             onChange={(e) => setCapacity(Number(e.target.value))}
-            className="w-full h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
+            className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
           />
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
         <button
           type="submit"
           disabled={weekdays.length === 0}
-          className="px-5 min-h-11 py-2.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-surface text-xs font-medium cursor-pointer"
+          className="px-5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
         >
-          Tạo lịch suất tự động
+          Sinh lịch suất tự động
         </button>
         <button
           type="button"
           onClick={onClose}
-          className="px-4 min-h-11 py-2.5 rounded-lg border border-border text-xs font-medium text-ink cursor-pointer"
+          className="px-4 min-h-10 py-2 rounded-xl border border-border bg-surface text-xs font-medium text-ink cursor-pointer"
         >
           Hủy
         </button>

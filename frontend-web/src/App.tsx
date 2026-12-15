@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertCircle, ShieldAlert, X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
@@ -34,8 +34,14 @@ function RoleGuard({
   const { currentUser, loading } = useApp();
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-ink-muted">
-        Đang tải dữ liệu phiên...
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-4">
+        <div className="h-8 w-56 rounded-xl bg-surface-muted animate-pulse" />
+        <div className="h-44 rounded-2xl bg-surface-muted/80 animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+        </div>
       </div>
     );
   }
@@ -51,20 +57,29 @@ function RoleGuard({
   }
   if (!allowedRoles.includes(currentUser.role)) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold text-ink">
-          Không đúng vai trò truy cập
-        </h1>
-        <p className="mt-2 text-sm text-ink-muted">
-          Trang này chỉ dành cho vai trò {allowedRoles.join(' / ')}.
-        </p>
-        <button
-          type="button"
-          onClick={() => onNavigate(currentUser.role === 'provider' ? '/provider' : '/')}
-          className="mt-5 px-5 py-2.5 rounded-lg bg-accent text-surface text-sm font-medium cursor-pointer"
-        >
-          Về trang chính của bạn
-        </button>
+      <div className="max-w-lg mx-auto px-4 py-16">
+        <div className="rounded-2xl border border-border-warm bg-surface p-8 text-center shadow-[var(--shadow-card)]">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-warning-soft text-warning-strong flex items-center justify-center">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h1 className="mt-4 font-display text-2xl font-bold text-ink">
+            Khu vực dành cho vai trò khác
+          </h1>
+          <p className="mt-2 text-sm text-ink-muted leading-relaxed">
+            Trang này yêu cầu tài khoản{' '}
+            <strong className="text-ink">
+              {allowedRoles.includes('provider') ? 'Nghệ nhân / Làng nghề (Provider)' : 'Du khách (User)'}
+            </strong>
+            .
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate(currentUser.role === 'provider' ? '/provider' : '/')}
+            className="mt-6 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Về không gian chính của bạn
+          </button>
+        </div>
       </div>
     );
   }
@@ -77,6 +92,7 @@ function AppRouter() {
     () => window.location.pathname + window.location.search
   );
   const [errorDismissed, setErrorDismissed] = useState(false);
+
   useEffect(() => {
     setErrorDismissed(false);
   }, [error]);
@@ -171,12 +187,13 @@ function AppRouter() {
       <SiteHeader currentPath={pathname} onNavigate={navigate} />
       {error && !errorDismissed && (
         <div role="alert" className="border-b border-danger-border bg-danger-soft text-danger">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-1 flex items-center gap-2 sm:gap-3 text-sm">
-            <p className="flex-1 py-2">{error}</p>
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-2.5 text-xs sm:text-sm">
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <p className="flex-1 py-1.5 font-medium">{error}</p>
             <button
               type="button"
               onClick={() => refreshAll()}
-              className="min-h-11 px-3 font-semibold underline underline-offset-2 whitespace-nowrap cursor-pointer"
+              className="min-h-9 px-3 rounded-lg bg-danger/10 hover:bg-danger/20 font-semibold whitespace-nowrap cursor-pointer transition-colors"
             >
               Thử lại
             </button>
@@ -184,7 +201,7 @@ function AppRouter() {
               type="button"
               aria-label="Đóng thông báo lỗi"
               onClick={() => setErrorDismissed(true)}
-              className="w-11 h-11 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-9 h-9 inline-flex items-center justify-center shrink-0 rounded-lg hover:bg-danger/10 cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>

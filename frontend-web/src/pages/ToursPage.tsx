@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { CalendarCheck2, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
+import { getSlotRemaining } from '../utils/business';
+import { CraftGlyph } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
 
 const CATEGORIES: Array<'Tất cả' | CraftCategory> = [
   'Tất cả',
   ...CRAFT_CATEGORIES,
 ];
+
+type SortOption =
+  | 'default'
+  | 'price_asc'
+  | 'price_desc'
+  | 'duration_asc'
+  | 'rating_desc';
 
 export function ToursPage({
   initialQuery = '',
@@ -23,9 +32,8 @@ export function ToursPage({
   const [selectedCraft, setSelectedCraft] = useState<'Tất cả' | CraftCategory>(
     initialCraft
   );
-  const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc'>(
-    'default'
-  );
+  const [sortBy, setSortBy] = useState<SortOption>('default');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
 
   useEffect(() => {
     setSelectedCraft(initialCraft);
@@ -35,11 +43,49 @@ export function ToursPage({
     setQuery(initialQuery);
   }, [initialQuery]);
 
+  const activeTours = useMemo(
+    () => data.tours.filter((t) => t.isActive && t.status === 'published'),
+    [data.tours]
+  );
+
+  const openSeatsByTour = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of data.slots) {
+      if (s.isLocked || (s.status && s.status !== 'open')) continue;
+      map.set(s.tourId, (map.get(s.tourId) || 0) + getSlotRemaining(s));
+    }
+    return map;
+  }, [data.slots]);
+
+  const avgRatingByTour = useMemo(() => {
+    const sums = new Map<string, { total: number; count: number }>();
+    for (const r of data.reviews) {
+      const cur = sums.get(r.tourId) || { total: 0, count: 0 };
+      cur.total += r.rating;
+      cur.count += 1;
+      sums.set(r.tourId, cur);
+    }
+    const avg = new Map<string, number>();
+    sums.forEach((v, k) => avg.set(k, v.total / v.count));
+    return avg;
+  }, [data.reviews]);
+
+  const craftCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    counts.set('Tất cả', activeTours.length);
+    for (const c of CRAFT_CATEGORIES) {
+      counts.set(c, activeTours.filter((t) => t.craft === c).length);
+    }
+    return counts;
+  }, [activeTours]);
+
   const filteredTours = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = data.tours.filter((tour) => {
-      if (!tour.isActive) return false;
+    const list = activeTours.filter((tour) => {
       if (selectedCraft !== 'Tất cả' && tour.craft !== selectedCraft) {
+        return false;
+      }
+      if (onlyAvailable && (openSeatsByTour.get(tour.id) || 0) <= 0) {
         return false;
       }
       if (!q) return true;
@@ -58,68 +104,143 @@ export function ToursPage({
     if (sortBy === 'price_desc') {
       return [...list].sort((a, b) => b.pricePerPerson - a.pricePerPerson);
     }
+    if (sortBy === 'duration_asc') {
+      return [...list].sort((a, b) => a.durationMinutes - b.durationMinutes);
+    }
+    if (sortBy === 'rating_desc') {
+      return [...list].sort(
+        (a, b) => (avgRatingByTour.get(b.id) || 0) - (avgRatingByTour.get(a.id) || 0)
+      );
+    }
     return list;
-  }, [data.tours, data.providers, query, selectedCraft, sortBy]);
+  }, [
+    activeTours,
+    data.providers,
+    query,
+    selectedCraft,
+    onlyAvailable,
+    openSeatsByTour,
+    sortBy,
+    avgRatingByTour,
+  ]);
+
+  const hasFilters =
+    query.trim() !== '' || selectedCraft !== 'Tất cả' || onlyAvailable || sortBy !== 'default';
+
+  const resetFilters = () => {
+    setQuery('');
+    setSelectedCraft('Tất cả');
+    setOnlyAvailable(false);
+    setSortBy('default');
+  };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-border-warm">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase mb-2">
-            Khám phá làng nghề
-          </p>
-          <h1 className="font-display font-bold text-3xl sm:text-4xl text-ink text-balance">
-            Trải nghiệm làng nghề
-          </h1>
-          <p className="mt-2 text-sm text-ink-muted">
-            Chọn nghề thủ công yêu thích, đăng nhập tài khoản Khách để đặt suất,
-            check-in QR và tích lũy dấu ấn.
-          </p>
-        </div>
-        <p className="inline-flex self-start md:self-auto px-3 py-1.5 rounded-full bg-accent-soft text-sm font-medium text-accent tabular-nums">
-          {filteredTours.length} trải nghiệm
-        </p>
-      </div>
-
-      {/* Search & Sort Row */}
-      <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search
-            className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Tìm kiếm trải nghiệm"
-            placeholder="Tìm tên tour, làng nghề, địa điểm..."
-            className="h-11 w-full pl-9 pr-3 rounded-lg bg-surface border border-border text-sm text-ink shadow-[var(--shadow-soft)] focus:outline-none focus:border-accent"
-          />
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      {/* Page Header */}
+      <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] relative overflow-hidden">
+        <div className="absolute inset-0 lattice opacity-40 pointer-events-none" aria-hidden="true" />
+        <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <span className="eyebrow-pill">Danh mục trải nghiệm thực hành</span>
+            <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink text-balance">
+              Khám phá xưởng nghề truyền thống
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-ink-muted leading-relaxed">
+              Lọc theo 12 nhóm nghề thủ công, chọn khung giờ phù hợp để giữ chỗ miễn phí 15 phút và
+              tích lũy ấn triện vào Hộ chiếu Di sản.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-3.5 py-2 rounded-xl bg-accent-soft border border-accent-border text-sm font-semibold text-accent tabular-nums">
+              {filteredTours.length} / {activeTours.length} trải nghiệm
+            </span>
+          </div>
         </div>
 
-        <select
-          value={sortBy}
-          onChange={(e) =>
-            setSortBy(e.target.value as 'default' | 'price_asc' | 'price_desc')
-          }
-          aria-label="Sắp xếp trải nghiệm"
-          className="h-11 px-3 rounded-lg bg-surface border border-border text-sm text-ink shadow-[var(--shadow-soft)] focus:outline-none focus:border-accent"
-        >
-          <option value="default">Đề xuất</option>
-          <option value="price_asc">Giá thấp đến cao</option>
-          <option value="price_desc">Giá cao đến thấp</option>
-        </select>
+        {/* Search, Availability Toggle & Sort Controls */}
+        <div className="relative mt-6 pt-6 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-lg">
+            <Search
+              className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Tìm kiếm trải nghiệm"
+              placeholder="Tìm tên buổi học, làng nghề, nghệ nhân, địa điểm..."
+              className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa"
+                onClick={() => setQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable((v) => !v)}
+              aria-pressed={onlyAvailable}
+              className={`h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                onlyAvailable
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-border bg-canvas text-ink-body hover:border-accent'
+              }`}
+            >
+              <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
+              <span>Còn suất mở đặt</span>
+            </button>
+
+            <div className="relative inline-flex items-center">
+              <SlidersHorizontal
+                className="w-3.5 h-3.5 text-ink-muted absolute left-3 pointer-events-none"
+                aria-hidden="true"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                aria-label="Sắp xếp trải nghiệm"
+                className="h-11 pl-8 pr-4 rounded-xl bg-canvas border border-border text-xs font-medium text-ink focus:border-accent cursor-pointer"
+              >
+                <option value="default">Sắp xếp: Đề xuất</option>
+                <option value="price_asc">Giá: Thấp đến cao</option>
+                <option value="price_desc">Giá: Cao đến thấp</option>
+                <option value="duration_asc">Thời lượng: Ngắn đến dài</option>
+                <option value="rating_desc">Đánh giá cao nhất</option>
+              </select>
+            </div>
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-11 px-3 rounded-xl border border-border-warm bg-surface-muted/70 hover:bg-surface-muted text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Đặt lại</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* All 12 Craft Village Category Filter Tabs */}
       <div
         role="tablist"
         aria-label="Lọc theo tất cả các loại làng nghề"
-        className="mt-4 flex flex-wrap items-center gap-1.5 p-1.5 bg-surface-muted rounded-xl"
+        className="mt-5 flex flex-wrap items-center gap-1.5 p-2 bg-surface border border-border-warm rounded-2xl shadow-[var(--shadow-soft)]"
       >
         {CATEGORIES.map((cat) => {
           const active = selectedCraft === cat;
+          const cnt = craftCounts.get(cat) || 0;
           return (
             <button
               key={cat}
@@ -127,36 +248,51 @@ export function ToursPage({
               role="tab"
               aria-selected={active}
               onClick={() => setSelectedCraft(cat)}
-              className={`inline-flex items-center justify-center min-h-11 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'bg-accent text-surface shadow-sm'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface/70'
+                  ? 'bg-accent text-white font-semibold shadow-xs'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-muted/80'
               }`}
             >
-              {cat}
+              {cat !== 'Tất cả' && (
+                <CraftGlyph
+                  craft={cat}
+                  className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-accent/80'}`}
+                />
+              )}
+              <span>{cat}</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
+                  active
+                    ? 'bg-white/20 text-white'
+                    : cnt > 0
+                      ? 'bg-surface-muted text-ink-body'
+                      : 'text-ink-muted/60'
+                }`}
+              >
+                {cnt}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Grid */}
+      {/* Results Grid */}
       {filteredTours.length === 0 ? (
-        <div className="mt-12 rounded-xl border border-border-warm bg-surface p-10 text-center">
-          <p className="font-display text-lg font-semibold text-ink">
-            Không tìm thấy trải nghiệm phù hợp
+        <div className="mt-10 rounded-2xl border border-dashed border-border bg-surface p-12 text-center shadow-[var(--shadow-soft)]">
+          <p className="font-display text-xl font-bold text-ink">
+            Không tìm thấy trải nghiệm khớp bộ lọc
           </p>
-          <p className="mt-1.5 text-sm text-ink-muted">
-            Thử đổi từ khóa tìm kiếm hoặc chọn lại danh mục làng nghề khác.
+          <p className="mt-2 text-sm text-ink-muted max-w-md mx-auto">
+            Hãy thử bỏ lọc &ldquo;Còn suất mở đặt&rdquo;, đổi từ khóa tìm kiếm hoặc khám phá một
+            nhóm nghề truyền thống khác.
           </p>
           <button
             type="button"
-            onClick={() => {
-              setQuery('');
-              setSelectedCraft('Tất cả');
-            }}
-            className="mt-4 px-4 py-2 rounded-lg bg-accent text-surface text-sm font-medium hover:bg-accent-hover transition-colors cursor-pointer"
+            onClick={resetFilters}
+            className="mt-5 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors cursor-pointer"
           >
-            Xem tất cả trải nghiệm
+            Xem tất cả trải nghiệm đang mở
           </button>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Calendar, ChevronRight, Lock, QrCode, ShieldCheck, Sparkles, Timer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
@@ -9,21 +9,41 @@ import { BookingForm } from '../components/tour/BookingForm';
 import { TourInfoColumn } from '../components/tour/TourInfoColumn';
 
 function SlotPreview({ slots }: { slots: TourSlot[] }) {
-  if (slots.length === 0) return <p className="text-xs text-ink-muted">Chưa có suất nào được mở.</p>;
+  if (slots.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+        Xưởng đang cập nhật lịch suất học mới.
+      </div>
+    );
+  }
   return (
-    <div className="text-left space-y-1.5">
-      <p className="text-sm font-medium text-ink">Khung giờ (Giờ Việt Nam UTC+7)</p>
-      <ul className="max-h-48 overflow-y-auto space-y-1.5">
-        {slots.map((s) => (
-          <li key={s.id} className="px-3.5 py-2 rounded-xl border border-border-warm bg-canvas flex justify-between text-xs">
-            <span className="font-semibold text-ink">
-              {formatSlotDate(s.date)} · {s.startTime}
-            </span>
-            <span className="font-mono text-ink-muted">
-              {s.isLocked || s.status !== 'open' ? 'Đã đóng' : `Còn ${getSlotRemaining(s)} chỗ`}
-            </span>
-          </li>
-        ))}
+    <div className="text-left space-y-2">
+      <p className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+        <Calendar className="w-3.5 h-3.5 text-accent" />
+        <span>Lịch suất sắp tới (Giờ Việt Nam UTC+7)</span>
+      </p>
+      <ul className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+        {slots.map((s) => {
+          const rem = getSlotRemaining(s);
+          const closed = s.isLocked || (s.status && s.status !== 'open') || rem <= 0;
+          return (
+            <li
+              key={s.id}
+              className="px-3.5 py-2.5 rounded-xl border border-border-warm bg-canvas flex items-center justify-between text-xs"
+            >
+              <span className="font-semibold text-ink">
+                {formatSlotDate(s.date)} · {s.startTime}
+              </span>
+              <span
+                className={`font-mono font-medium ${
+                  closed ? 'text-ink-muted' : 'text-success-strong'
+                }`}
+              >
+                {closed ? 'Đã kín / Khóa' : `Còn ${rem} chỗ`}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -90,17 +110,22 @@ export function TourDetailPage({
 
   if (!tour || !provider) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold text-ink">
-          Không tìm thấy trải nghiệm
-        </h1>
-        <button
-          type="button"
-          onClick={() => onNavigate('/tours')}
-          className="mt-4 px-5 py-2.5 rounded-lg bg-accent text-surface text-sm font-medium cursor-pointer"
-        >
-          Quay lại danh sách
-        </button>
+      <div className="max-w-xl mx-auto px-4 py-16 text-center">
+        <div className="rounded-2xl border border-border-warm bg-surface p-8 shadow-[var(--shadow-card)]">
+          <h1 className="font-display text-2xl font-bold text-ink">
+            Không tìm thấy trải nghiệm
+          </h1>
+          <p className="mt-2 text-sm text-ink-muted">
+            Trải nghiệm này có thể đã kết thúc đợt mở lịch hoặc đang được cập nhật nội dung.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/tours')}
+            className="mt-5 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold cursor-pointer"
+          >
+            Quay lại danh sách trải nghiệm
+          </button>
+        </div>
       </div>
     );
   }
@@ -167,66 +192,144 @@ export function TourDetailPage({
   const avgRating =
     tourReviews.length > 0
       ? (tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length).toFixed(1)
-      : null;
+      : '';
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      <button
-        type="button"
-        onClick={() => onNavigate('/tours')}
-        className="inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink mb-6 cursor-pointer"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Tất cả trải nghiệm</span>
-      </button>
+      {/* Editorial Breadcrumb */}
+      <nav aria-label="Đường dẫn" className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted mb-6">
+        <button
+          type="button"
+          onClick={() => onNavigate('/tours')}
+          className="inline-flex items-center gap-1 font-medium text-ink-body hover:text-accent cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Trải nghiệm</span>
+        </button>
+        <ChevronRight className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(tour.craft)}`)}
+          className="hover:text-accent cursor-pointer"
+        >
+          {tour.craft}
+        </button>
+        <ChevronRight className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
+        <span className="text-ink font-medium truncate max-w-[260px]">{tour.title}</span>
+      </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* Left Column */}
-        <TourInfoColumn tour={tour} provider={provider} onNavigate={onNavigate} avgRating={avgRating} tourReviews={tourReviews} />
+        {/* Left Column: Visual Story, Artisan Card, Highlights, Policies & Verified Reviews */}
+        <TourInfoColumn
+          tour={tour}
+          provider={provider}
+          onNavigate={onNavigate}
+          avgRating={avgRating}
+          tourReviews={tourReviews}
+        />
 
-        {/* Right Column: Booking Panel */}
+        {/* Right Column: Sticky Booking Studio */}
         <div className="lg:col-span-5">
-          <div className="sticky top-22 rounded-2xl border border-border-warm bg-surface p-6">
-            <div className="flex items-baseline justify-between pb-4 border-b border-parchment">
+          <div className="sticky top-24 rounded-3xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-card)]">
+            {/* Price & Group Discount Header */}
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border-warm">
               <div>
-                <p className="text-xs text-ink-muted">Giá trải nghiệm</p>
-                <p className="font-display font-bold text-2xl text-ink tabular-nums">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                  Học phí trọn gói
+                </p>
+                <p className="mt-1 font-display font-bold text-2xl sm:text-3xl text-ink tabular-nums">
                   {formatVND(tour.pricePerPerson)}
-                  <span className="text-sm font-normal text-ink-muted"> / khách</span>
+                  <span className="text-sm font-sans font-normal text-ink-muted"> / khách</span>
                 </p>
               </div>
-              {tour.groupDiscountMinGuests && tour.groupDiscountPercent && (
-                <span className="px-2.5 py-1 rounded-full bg-success-soft text-success-strong text-xs font-medium">
+              {tour.groupDiscountMinGuests && tour.groupDiscountPercent ? (
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gold-soft border border-gold-border text-gold text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
                   Nhóm {tour.groupDiscountMinGuests}+ giảm {tour.groupDiscountPercent}%
                 </span>
-              )}
+              ) : null}
             </div>
 
             {activeBooking ? (
-              <ActiveBookingCard activeBooking={activeBooking} onNavigate={onNavigate} setActiveBookingId={setActiveBookingId} />
+              <ActiveBookingCard
+                activeBooking={activeBooking}
+                onNavigate={onNavigate}
+                setActiveBookingId={setActiveBookingId}
+              />
             ) : !currentUser ? (
-              <div className="mt-5 text-center space-y-3 py-4">
+              <div className="mt-5 space-y-4">
                 <SlotPreview slots={slots} />
-                <p className="text-sm text-ink-muted">
-                  Vui lòng đăng nhập tài khoản Khách (User) để đặt suất và giữ chỗ 15 phút.
-                </p>
+                <div className="rounded-2xl bg-cream border border-border-warm p-4 text-xs text-ink-body space-y-2">
+                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-accent" />
+                    <span>Đăng nhập để giữ chỗ ngay 15 phút</span>
+                  </p>
+                  <p className="text-ink-muted leading-relaxed">
+                    Vé QR ký số ES256 và con dấu Hộ chiếu Di sản được cấp định danh theo tài khoản
+                    Du khách của bạn.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
                     onNavigate(`/auth?redirect=${encodeURIComponent(`/tours/${tour.id}`)}`)
                   }
-                  className="w-full h-11 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-xs transition-all cursor-pointer"
                 >
-                  Đăng nhập để đặt chỗ
+                  Đăng nhập để đặt suất
                 </button>
               </div>
             ) : currentUser.role !== 'customer' ? (
-              <div className="mt-5 rounded-xl bg-warning-soft p-4 text-xs text-warning">
-                Bạn đang đăng nhập với vai trò Làng nghề (Provider). Hãy dùng tài khoản Khách (User) để đặt suất trải nghiệm.
+              <div className="mt-5 rounded-2xl border border-warning-border bg-warning-soft p-4 text-xs text-warning-strong leading-relaxed">
+                Bạn đang ở chế độ <strong>Nghệ nhân / Làng nghề (Provider)</strong>. Vui lòng đăng
+                nhập bằng tài khoản <strong>Du khách (User)</strong> để đặt suất trải nghiệm và
+                nhận ấn triện Hộ chiếu Di sản.
               </div>
             ) : (
-              <BookingForm handleSubmit={handleSubmit} slots={slots} selectedSlotId={selectedSlotId} setSelectedSlotId={setSelectedSlotId} setGuests={setGuests} guests={guests} slotRemaining={slotRemaining} tour={tour} selectedAddonIds={selectedAddonIds} toggleAddon={toggleAddon} voucherCode={voucherCode} setVoucherCode={setVoucherCode} unlockedVouchers={unlockedVouchers} visitorName={visitorName} setVisitorName={setVisitorName} visitorPhone={visitorPhone} setVisitorPhone={setVisitorPhone} visitorCccd={visitorCccd} setVisitorCccd={setVisitorCccd} setCompanions={setCompanions} companions={companions} priceBreakdown={priceBreakdown} errorMsg={errorMsg} submitting={submitting} selectedSlot={selectedSlot} />
+              <BookingForm
+                handleSubmit={handleSubmit}
+                slots={slots}
+                selectedSlotId={selectedSlotId}
+                setSelectedSlotId={setSelectedSlotId}
+                setGuests={setGuests}
+                guests={guests}
+                slotRemaining={slotRemaining}
+                tour={tour}
+                selectedAddonIds={selectedAddonIds}
+                toggleAddon={toggleAddon}
+                voucherCode={voucherCode}
+                setVoucherCode={setVoucherCode}
+                unlockedVouchers={unlockedVouchers}
+                visitorName={visitorName}
+                setVisitorName={setVisitorName}
+                visitorPhone={visitorPhone}
+                setVisitorPhone={setVisitorPhone}
+                visitorCccd={visitorCccd}
+                setVisitorCccd={setVisitorCccd}
+                setCompanions={setCompanions}
+                companions={companions}
+                priceBreakdown={priceBreakdown}
+                errorMsg={errorMsg}
+                submitting={submitting}
+                selectedSlot={selectedSlot}
+              />
             )}
+
+            {/* Micro Trust Footer inside Booking Card */}
+            <div className="mt-5 pt-4 border-t border-dashed border-border-warm grid grid-cols-3 gap-2 text-center text-[11px] text-ink-muted">
+              <div className="flex flex-col items-center gap-1">
+                <Timer className="w-3.5 h-3.5 text-accent" />
+                <span>Giữ chỗ 15p</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-accent" />
+                <span>Hoàn 100% ≥48h</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <QrCode className="w-3.5 h-3.5 text-accent" />
+                <span>Vé QR ES256</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

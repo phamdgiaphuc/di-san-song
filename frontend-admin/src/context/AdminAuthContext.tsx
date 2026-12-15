@@ -65,6 +65,18 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     restoreSession();
   }, [restoreSession]);
 
+  useEffect(() => {
+    if (!confirmPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        confirmPrompt.resolve(false);
+        setConfirmPrompt(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmPrompt]);
+
   const login = async (email: string, password: string) => {
     try {
       const res = await adminFetch('/api/v1/admin/login', {
@@ -121,18 +133,18 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       {confirmPrompt && adminUser && (
-        <div className="fixed inset-0 z-50 bg-night/55 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Xác nhận thao tác"
-            className="tab-enter w-full max-w-md rounded-2xl bg-surface border border-border-warm p-6 space-y-4 shadow-[var(--shadow-lift)]"
+            aria-label="Xác nhận thao tác quản trị"
+            className="tab-enter w-full max-w-md rounded-3xl bg-surface border border-border-warm overflow-hidden shadow-[var(--shadow-lift)]"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-accent">
-                <ShieldCheck className="w-5 h-5" />
-                <h3 className="font-display font-bold text-lg text-ink">
-                  Xác nhận thao tác
+            <div className="bg-night text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#F0C66F]" />
+                <h3 className="font-display font-bold text-base text-white">
+                  Xác nhận thao tác có ghi Audit Log
                 </h3>
               </div>
               <button
@@ -141,38 +153,45 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
                   confirmPrompt.resolve(false);
                   setConfirmPrompt(null);
                 }}
-                aria-label="Đóng"
-                className="p-1 text-ink-muted hover:text-ink cursor-pointer"
+                aria-label="Đóng hộp thoại"
+                className="p-1 text-night-text hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-ink-muted">
-              Đây là thao tác nhạy cảm. Xác nhận để thực hiện:{' '}
-              <strong className="text-ink">{confirmPrompt.title}</strong>
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  confirmPrompt.resolve(false);
-                  setConfirmPrompt(null);
-                }}
-                className="px-4 min-h-11 py-2 rounded-lg border border-border text-xs cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                autoFocus
-                onClick={() => {
-                  confirmPrompt.resolve(true);
-                  setConfirmPrompt(null);
-                }}
-                className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
-              >
-                Xác nhận thực thi
-              </button>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 text-xs text-ink-body space-y-1">
+                <p className="text-ink-muted">Hành động chuẩn bị thực thi:</p>
+                <p className="font-semibold text-sm text-ink">{confirmPrompt.title}</p>
+              </div>
+              <p className="text-[11px] text-ink-muted leading-relaxed">
+                Thao tác này sẽ được băm nối chuỗi SHA-256 bất biến vào bảng `audit_logs` dưới định
+                danh <strong className="font-mono text-ink">{adminUser.email}</strong>.
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    confirmPrompt.resolve(false);
+                    setConfirmPrompt(null);
+                  }}
+                  className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => {
+                    confirmPrompt.resolve(true);
+                    setConfirmPrompt(null);
+                  }}
+                  className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-2xs cursor-pointer"
+                >
+                  Xác nhận thực thi
+                </button>
+              </div>
             </div>
           </div>
         </div>

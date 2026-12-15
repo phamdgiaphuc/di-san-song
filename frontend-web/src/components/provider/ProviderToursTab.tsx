@@ -1,18 +1,19 @@
 import React, { useState } from 'react';
-import { Calendar, Lock, Plus, Send, Unlock, Upload } from 'lucide-react';
+import { Calendar, Eye, EyeOff, Lock, Pencil, Plus, Send, Unlock, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory, type Tour, type TourSlot } from '../../types/domain';
 import { formatDuration, formatSlotDate, formatVND } from '../../utils/business';
 import { parseTourHighlights } from '../../utils/tourHelpers';
 import { getVnDateString } from '../../utils/workflow';
+import { CraftImage } from '../HeritageVisuals';
 import { RecurringSlotForm } from './RecurringSlotForm';
 
 const TOUR_STATUS_BADGE: Record<Tour['status'], { label: string; cls: string }> = {
   draft: { label: 'Bản nháp', cls: 'bg-parchment text-ink-muted' },
-  pending_review: { label: 'Chờ Admin duyệt', cls: 'bg-warning-soft text-warning-strong' },
+  pending_review: { label: 'Chờ Hội đồng duyệt', cls: 'bg-warning-soft text-warning-strong' },
   published: { label: 'Đang phát hành', cls: 'bg-success-soft text-success-strong' },
-  suspended: { label: 'Đang tạm đình chỉ', cls: 'bg-danger-soft text-danger' },
-  archived: { label: 'Đã lưu trữ', cls: 'bg-[#E5E7EB] text-[#4B5563]' },
+  suspended: { label: 'Tạm đình chỉ', cls: 'bg-danger-soft text-danger' },
+  archived: { label: 'Đã lưu trữ', cls: 'bg-neutral-soft text-neutral' },
 };
 
 export function ProviderToursTab({
@@ -49,7 +50,7 @@ export function ProviderToursTab({
   const [tourError, setTourError] = useState<string | null>(null);
 
   const [slotTourId, setSlotTourId] = useState(tours[0]?.id || '');
-  const [slotDate, setSlotDate] = useState(() => getVnDateString(1)); // Tomorrow VN time!
+  const [slotDate, setSlotDate] = useState(() => getVnDateString(1));
   const [slotTime, setSlotTime] = useState('09:00');
   const [slotCapacity, setSlotCapacity] = useState(12);
   const [showRecurring, setShowRecurring] = useState(false);
@@ -105,7 +106,6 @@ export function ProviderToursTab({
     const parsedDuration = Number(duration);
     const parsedCapacity = Number(capacity);
 
-    // Fix Review.md: strictly reject invalid price rather than silently defaulting to 200,000!
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || !Number.isInteger(parsedPrice)) {
       setTourError('Giá trải nghiệm phải là số nguyên dương (VND), lớn hơn 0.');
       return;
@@ -162,249 +162,361 @@ export function ProviderToursTab({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display font-bold text-xl text-ink">
-          Danh sách trải nghiệm ({tours.length})
-        </h2>
+        <div>
+          <h2 className="font-display font-bold text-xl text-ink">
+            Danh mục trải nghiệm tại xưởng ({tours.length})
+          </h2>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Thiết kế nội dung buổi thực hành và gửi Hội đồng kiểm duyệt xuất bản.
+          </p>
+        </div>
         <button
           type="button"
           onClick={startCreate}
-          className="px-4 min-h-11 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-4 min-h-11 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Tạo trải nghiệm mới</span>
+          <span>Thiết kế trải nghiệm mới</span>
         </button>
       </div>
 
+      {/* Tour Authoring Form */}
       {showTourForm && (
         <form
           onSubmit={handleSaveTour}
-          className="rounded-xl border border-accent bg-surface p-5 space-y-4"
+          className="rounded-3xl border border-accent bg-surface p-6 space-y-4 shadow-[var(--shadow-card)]"
         >
-          <h3 className="font-display font-bold text-lg text-ink">
-            {editingTourId ? 'Chỉnh sửa trải nghiệm' : 'Thêm trải nghiệm mới'}
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Tên trải nghiệm..."
-              className="sm:col-span-2 h-11 px-3 rounded-lg bg-canvas border border-border text-sm"
-            />
-            <select
-              value={craft}
-              onChange={(e) => setCraft(e.target.value as CraftCategory)}
-              className="h-11 px-3 rounded-lg bg-canvas border border-border text-sm"
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-border-warm">
+            <h3 className="font-display font-bold text-lg text-ink">
+              {editingTourId ? 'Chỉnh sửa nội dung trải nghiệm' : 'Thêm trải nghiệm thủ công mới'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowTourForm(false)}
+              className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
             >
-              {CRAFT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={1000}
-              step={1000}
-              required
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder="Giá / khách (VND)"
-              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
-            />
-            <input
-              type="number"
-              min={15}
-              required
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              placeholder="Thời lượng (phút)"
-              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
-            />
-            <input
-              type="number"
-              min={1}
-              required
-              value={capacity}
-              onChange={(e) => setCapacity(e.target.value)}
-              placeholder="Sức chứa tối đa"
-              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
-            />
-            <textarea
-              rows={3}
-              required
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              placeholder="Mô tả chi tiết buổi trải nghiệm..."
-              className="sm:col-span-2 p-3 rounded-lg bg-canvas border border-border text-sm"
-            />
-            <textarea
-              rows={2}
-              value={highlightsText}
-              onChange={(e) => setHighlightsText(e.target.value)}
-              placeholder="Điểm nổi bật (mỗi dòng 1 ý)"
-              className="sm:col-span-2 p-3 rounded-lg bg-canvas border border-border text-xs"
-            />
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 px-3.5 min-h-11 py-2 rounded-lg border border-border bg-canvas text-xs font-medium cursor-pointer">
+              Đóng
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Tên buổi trải nghiệm *
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="VD: Tự tay chuốt bình gốm men lam cổ truyền"
+                className="w-full h-11 px-3.5 rounded-xl bg-canvas border border-border text-sm text-ink"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Nhóm nghề *
+              </label>
+              <select
+                value={craft}
+                onChange={(e) => setCraft(e.target.value as CraftCategory)}
+                className="w-full h-11 px-3 rounded-xl bg-canvas border border-border text-sm text-ink"
+              >
+                {CRAFT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Học phí / khách (VND) *
+              </label>
+              <input
+                type="number"
+                min={1000}
+                step={1000}
+                required
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="250000"
+                className="w-full h-11 px-3 rounded-xl bg-canvas border border-border font-mono text-sm text-ink"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Thời lượng (phút) *
+              </label>
+              <input
+                type="number"
+                min={15}
+                required
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                placeholder="120"
+                className="w-full h-11 px-3 rounded-xl bg-canvas border border-border font-mono text-sm text-ink"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Sĩ số tối đa / suất *
+              </label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={capacity}
+                onChange={(e) => setCapacity(e.target.value)}
+                placeholder="12"
+                className="w-full h-11 px-3 rounded-xl bg-canvas border border-border font-mono text-sm text-ink"
+              />
+            </div>
+
+            <div className="flex items-end">
+              <label className="w-full h-11 inline-flex items-center justify-center gap-2 px-3 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink cursor-pointer">
                 <Upload className="w-4 h-4 text-accent" />
-                <span>{uploading ? 'Đang tải ảnh lên server...' : 'Tải ảnh lên server (/uploads)'}</span>
+                <span>{uploading ? 'Đang tải ảnh...' : 'Tải ảnh đại diện'}</span>
                 <input type="file" accept="image/*" onChange={handleImageFile} className="hidden" />
               </label>
-              {imageUrl && (
-                <span className="font-mono text-xs text-success-strong truncate max-w-xs">
-                  Ảnh: {imageUrl}
-                </span>
-              )}
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Mô tả chi tiết câu chuyện &amp; hoạt động *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={desc}
+                onChange={(e) => setDesc(e.target.value)}
+                placeholder="Giới thiệu quy trình thực hành cùng nghệ nhân..."
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-sm text-ink"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-semibold text-ink mb-1">
+                Điểm nổi bật (mỗi dòng 1 hoạt động chính)
+              </label>
+              <textarea
+                rows={3}
+                value={highlightsText}
+                onChange={(e) => setHighlightsText(e.target.value)}
+                placeholder="Nghệ nhân hướng dẫn 1-1 trên bàn xoay&#10;Tặng 1 sản phẩm nung men mang về"
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+              />
+            </div>
+
+            <div className="rounded-2xl overflow-hidden border border-border-warm bg-parchment aspect-[4/3]">
+              <CraftImage src={imageUrl} alt={title || craft} craft={craft} className="w-full h-full object-cover" />
             </div>
           </div>
 
           {tourError && (
-            <p role="alert" className="text-xs text-danger-strong bg-danger-soft px-3 py-2 rounded-lg">
+            <p
+              role="alert"
+              className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+            >
               {tourError}
             </p>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2.5 pt-1">
             <button
               type="submit"
-              className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
+              className="px-5 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
             >
               Lưu trải nghiệm
             </button>
             <button
               type="button"
               onClick={() => setShowTourForm(false)}
-              className="px-4 min-h-11 py-2 rounded-lg border border-border text-xs text-ink-muted cursor-pointer"
+              className="px-4 min-h-11 py-2.5 rounded-xl border border-border text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
             >
-              Hủy
+              Hủy bỏ
             </button>
           </div>
         </form>
       )}
 
+      {/* Tours Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {tours.map((t) => {
           const badge = TOUR_STATUS_BADGE[t.status];
           return (
             <div
               key={t.id}
-              className="rounded-xl border border-border-warm bg-surface p-5 space-y-3"
+              className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)] flex flex-col"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.cls}`}>
-                    {badge.label}
-                  </span>
-                  {!t.isActive && (
-                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-soft text-danger">
-                      Đang ẩn khỏi trang khách
+              <div className="flex gap-4 p-4 sm:p-5">
+                <div className="w-24 h-24 rounded-xl overflow-hidden border border-border-warm bg-parchment shrink-0">
+                  <CraftImage
+                    src={t.imageUrl}
+                    alt={t.title}
+                    craft={t.craft}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.cls}`}>
+                      {badge.label}
                     </span>
-                  )}
-                  {t.hasPendingRevision && (
-                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft text-warning-strong">
-                      Bản sửa chờ duyệt
-                    </span>
-                  )}
-                  <h3 className="mt-1.5 font-display font-bold text-lg text-ink">
+                    {!t.isActive && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-danger-soft text-danger">
+                        Đang ẩn
+                      </span>
+                    )}
+                    {t.hasPendingRevision && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft text-warning-strong">
+                        Bản sửa chờ duyệt
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="mt-1.5 font-display font-bold text-lg text-ink leading-snug line-clamp-2">
                     {t.title}
                   </h3>
-                  <p className="text-xs text-ink-muted">
-                    {t.craft} · {formatDuration(t.durationMinutes)} · {formatVND(t.pricePerPerson)}
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {t.craft} · {formatDuration(t.durationMinutes)} · Tối đa {t.maxCapacity} khách ·{' '}
+                    <strong className="font-mono text-accent">{formatVND(t.pricePerPerson)}</strong>
                   </p>
                 </div>
-                <div className="flex gap-2">
+              </div>
+
+              {t.reviewNotes && (
+                <div className="mx-5 mb-3 text-xs text-warning-strong bg-warning-soft border border-warning-border px-3 py-2 rounded-xl">
+                  Ghi chú kiểm duyệt: {t.reviewNotes}
+                </div>
+              )}
+
+              <div className="mt-auto px-5 py-3 bg-cream/60 border-t border-border-warm flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => startEdit(t)}
-                    className="px-2.5 min-h-11 py-1 rounded border border-border text-xs cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent text-xs font-medium text-ink cursor-pointer"
                   >
-                    Sửa
+                    <Pencil className="w-3 h-3 text-accent" />
+                    <span>Chỉnh sửa</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleTourActive(t.id)}
-                    className="px-2.5 min-h-11 py-1 rounded border border-border text-xs cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent text-xs font-medium text-ink cursor-pointer"
                   >
-                    {t.isActive ? 'Ẩn tour' : 'Hiện lại'}
+                    {t.isActive ? (
+                      <>
+                        <EyeOff className="w-3 h-3" /> Ẩn tạm
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3 h-3 text-success" /> Hiện lại
+                      </>
+                    )}
                   </button>
                 </div>
+
+                {t.status === 'draft' && currentProvider?.verificationStatus === 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => submitTourForReview(t.id)}
+                    className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Gửi duyệt xuất bản</span>
+                  </button>
+                )}
               </div>
-              {t.reviewNotes && (
-                <p className="text-xs text-warning-strong bg-warning-soft px-3 py-1.5 rounded-lg">
-                  Ghi chú kiểm duyệt: {t.reviewNotes}
-                </p>
-              )}
-              {t.status === 'draft' && currentProvider?.verificationStatus === 'approved' && (
-                <button
-                  type="button"
-                  onClick={() => submitTourForReview(t.id)}
-                  className="inline-flex items-center gap-1.5 px-3 min-h-11 py-1.5 rounded-lg bg-accent text-white text-xs cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Gửi Admin duyệt xuất bản</span>
-                </button>
-              )}
             </div>
           );
         })}
       </div>
 
-      {/* Slots Management */}
-      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-4">
+      {/* Slots Schedule Management */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-soft)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-accent" />
-            <span>Quản lý khung giờ (Suất trải nghiệm)</span>
-          </h3>
+          <div>
+            <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
+              <Calendar className="w-5 h-5 text-accent" />
+              <span>Quản lý lịch mở xưởng ({slots.length} suất)</span>
+            </h3>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Mở từng suất lẻ hoặc sinh tự động lịch lặp hàng tuần theo múi giờ Việt Nam (UTC+7).
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => setShowRecurring((v) => !v)}
-            className="text-xs font-medium text-accent underline cursor-pointer"
+            className="px-3.5 py-2 rounded-xl border border-accent-border bg-accent-soft text-xs font-semibold text-accent hover:bg-accent hover:text-white transition-colors cursor-pointer"
           >
             {showRecurring ? 'Đóng lịch định kỳ' : '+ Tạo lịch lặp theo tuần'}
           </button>
         </div>
 
-        <form onSubmit={handleCreateSlot} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-          <select
-            value={slotTourId || tours[0]?.id || ''}
-            onChange={(e) => setSlotTourId(e.target.value)}
-            className="sm:col-span-2 h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
-          >
-            {tours.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-          <input
-            type="date"
-            value={slotDate}
-            onChange={(e) => setSlotDate(e.target.value)}
-            className="h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
-          />
-          <input
-            type="time"
-            value={slotTime}
-            onChange={(e) => setSlotTime(e.target.value)}
-            className="h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
-          />
-          <div className="flex gap-2">
+        <form onSubmit={handleCreateSlot} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-4 rounded-2xl bg-canvas border border-border-warm">
+          <div className="sm:col-span-5">
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Trải nghiệm
+            </label>
+            <select
+              value={slotTourId || tours[0]?.id || ''}
+              onChange={(e) => setSlotTourId(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl bg-surface border border-border text-xs text-ink"
+            >
+              {tours.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-3">
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Ngày mở suất
+            </label>
             <input
-              type="number"
-              min={1}
-              max={100}
-              value={slotCapacity}
-              onChange={(e) => setSlotCapacity(Number(e.target.value) || 1)}
-              className="w-16 h-11 px-2 rounded-lg bg-canvas border border-border font-mono text-xs"
+              type="date"
+              value={slotDate}
+              onChange={(e) => setSlotDate(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
             />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Giờ bắt đầu
+            </label>
+            <input
+              type="time"
+              value={slotTime}
+              onChange={(e) => setSlotTime(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
+            />
+          </div>
+          <div className="sm:col-span-2 flex gap-2">
+            <div className="w-16">
+              <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+                Số chỗ
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={slotCapacity}
+                onChange={(e) => setSlotCapacity(Number(e.target.value) || 1)}
+                className="w-full h-10 px-2 rounded-xl bg-surface border border-border font-mono text-xs text-ink text-center"
+              />
+            </div>
             <button
               type="submit"
-              className="flex-1 h-11 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
+              className="flex-1 h-10 self-end rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
             >
-              Mở suất
+              Mở
             </button>
           </div>
         </form>
@@ -426,44 +538,74 @@ export function ProviderToursTab({
         )}
 
         {slotError && (
-          <p role="alert" className="text-xs text-danger-strong bg-danger-soft px-3 py-2 rounded-lg">
+          <p
+            role="alert"
+            className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+          >
             {slotError}
           </p>
         )}
 
-        <div className="divide-y divide-parchment text-xs">
+        <div className="divide-y divide-border-warm/70 text-xs">
           {slots.map((s) => {
             const tour = tours.find((t) => t.id === s.tourId);
+            const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
             return (
-              <div key={s.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-semibold text-ink">{tour?.title}</span>
-                  <span className="text-ink-muted ml-2">
-                    {formatSlotDate(s.date)} · {s.startTime} · Đã đặt {s.bookedSeats}/{s.capacity}
-                  </span>
+              <div
+                key={s.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-ink">{tour?.title}</span>
+                    {s.isLocked && (
+                      <span className="px-2 py-0.2 rounded-full bg-warning-soft text-warning-strong text-[10px] font-bold">
+                        Tạm khóa
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-ink-muted">
+                    <span className="font-mono">
+                      {formatSlotDate(s.date)} · {s.startTime}
+                    </span>
+                    <span className="font-mono font-semibold text-ink">
+                      Đã đặt {s.bookedSeats}/{s.capacity}
+                    </span>
+                    <div className="w-20 h-1.5 rounded-full bg-surface-muted overflow-hidden hidden sm:block">
+                      <div
+                        className="h-full rounded-full bg-accent"
+                        style={{ width: `${fillPct}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => updateSlotCapacity(s.id, -1)}
-                    className="px-2 min-h-11 py-1 rounded border border-border cursor-pointer"
+                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent font-mono cursor-pointer"
                   >
                     -1 chỗ
                   </button>
                   <button
                     type="button"
                     onClick={() => updateSlotCapacity(s.id, 1)}
-                    className="px-2 min-h-11 py-1 rounded border border-border cursor-pointer"
+                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent font-mono cursor-pointer"
                   >
                     +1 chỗ
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleSlotLocked(s.id)}
-                    className="inline-flex items-center gap-1 px-2.5 min-h-11 py-1 rounded border border-border cursor-pointer"
+                    className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                      s.isLocked
+                        ? 'border-success-border bg-success-soft text-success-strong'
+                        : 'border-border bg-canvas text-ink hover:border-accent'
+                    }`}
                   >
-                    {s.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    <span>{s.isLocked ? 'Mở khóa' : 'Khóa suất'}</span>
+                    {s.isLocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                    <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
                   </button>
                 </div>
               </div>

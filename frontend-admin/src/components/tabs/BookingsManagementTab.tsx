@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Clock, RefreshCw, Search } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { StatusPill } from '../ui';
+import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
 
 export function BookingsManagementTab() {
   const { confirmAction } = useAdminAuth();
   const [bookings, setBookings] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [search, setSearch] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -20,8 +21,21 @@ export function BookingsManagementTab() {
     load();
   }, [load]);
 
+  const filteredBookings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return bookings;
+    return bookings.filter(
+      (b) =>
+        (b.code || '').toLowerCase().includes(q) ||
+        (b.visitor_name || '').toLowerCase().includes(q) ||
+        (b.visitor_phone || '').toLowerCase().includes(q) ||
+        (b.tour_title || '').toLowerCase().includes(q) ||
+        (b.provider_name || '').toLowerCase().includes(q)
+    );
+  }, [bookings, search]);
+
   const handleConfirmPayment = async (booking: any) => {
-    if (!(await confirmAction(`Xác nhận thanh toán đơn ${booking.code}`))) return;
+    if (!(await confirmAction(`Xác nhận thanh toán thủ công đơn ${booking.code}`))) return;
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/bookings/${booking.id}/confirm-payment`, {
@@ -48,29 +62,52 @@ export function BookingsManagementTab() {
     const res = await adminFetch('/api/v1/admin/jobs/run', { method: 'POST' });
     setMsg({
       ok: true,
-      text: `Đã chạy job định kỳ: ${res.expired_holds} đơn hết hạn giữ chỗ, ${res.refunds_processed} hoàn tiền đã xử lý.`,
+      text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds} đơn quá hạn giữ chỗ 15p, xử lý ${res.refunds_processed} hoàn tiền.`,
     });
     await load();
   };
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display font-bold text-2xl text-ink">
-            Đơn đặt & Thanh toán
-          </h2>
-          <p className="mt-1 text-sm text-ink-muted max-w-2xl">
-            Chỉ Super Admin mới có quyền xác nhận thanh toán thủ công (ghi Audit Log).
-          </p>
+      <PageHeader
+        eyebrow="Tài chính & Đặt chỗ"
+        title="Đơn đặt & Đối soát thanh toán"
+        description="Xác nhận thanh toán chuyển khoản thủ công (chỉ dành cho Super Admin, tự động ghi Audit Log)."
+        actions={
+          <button
+            type="button"
+            onClick={handleRunSweeper}
+            className="h-10 px-3.5 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-accent" />
+            <span>Quét giữ chỗ hết hạn</span>
+          </button>
+        }
+      />
+
+      {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
+
+      {/* Search & Status Filter Toolbar */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm mã DSS-XXXXXX, khách hàng, SĐT, tour..."
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+          />
         </div>
+
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-11 px-3 rounded-lg bg-surface border border-border text-xs"
+            aria-label="Lọc trạng thái đơn"
+            className="h-10 px-3 rounded-xl bg-canvas border border-border text-xs font-medium text-ink cursor-pointer"
           >
-            <option value="">Tất cả trạng thái</option>
+            <option value="">Tất cả trạng thái ({bookings.length})</option>
             <option value="pending">Chờ thanh toán</option>
             <option value="confirmed">Đã xác nhận</option>
             <option value="checked_in">Đã check-in</option>
@@ -79,90 +116,74 @@ export function BookingsManagementTab() {
             <option value="cancelled">Đã hủy</option>
             <option value="refunded">Đã hoàn tiền</option>
           </select>
-          <button
-            type="button"
-            onClick={handleRunSweeper}
-            className="h-11 px-3.5 rounded-lg border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-accent" />
-            <span>Quét giữ chỗ hết hạn</span>
-          </button>
         </div>
       </div>
 
-      {msg && (
-        <div
-          className={`px-4 py-2.5 rounded-lg text-xs border ${
-            msg.ok
-              ? 'bg-success-soft border-success-border text-success-strong'
-              : 'bg-danger-soft border-danger-border text-danger'
-          }`}
-        >
-          {msg.text}
+      {filteredBookings.length === 0 ? (
+        <EmptyState
+          title="Không có đơn đặt nào khớp bộ lọc"
+          hint="Thử đổi trạng thái lọc hoặc xóa từ khóa tìm kiếm."
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-cream border-b border-border-warm text-ink-muted">
+                <th className="py-3.5 px-4">Mã đơn</th>
+                <th className="py-3.5 px-4">Khách hàng</th>
+                <th className="py-3.5 px-4">Trải nghiệm / Làng nghề</th>
+                <th className="py-3.5 px-4 text-right">Tổng tiền</th>
+                <th className="py-3.5 px-4">Trạng thái</th>
+                <th className="py-3.5 px-4 text-right">Thao tác đối soát</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-warm/70">
+              {filteredBookings.map((b) => (
+                <tr key={b.id}>
+                  <td className="py-3.5 px-4 font-mono font-bold text-ink whitespace-nowrap">
+                    {b.code}
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <p className="font-semibold text-ink">{b.visitor_name}</p>
+                    <p className="text-[11px] text-ink-muted font-mono mt-0.5">
+                      {b.visitor_phone} · {b.guests} khách
+                    </p>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <p className="font-medium text-ink">{b.tour_title}</p>
+                    <p className="text-[11px] text-ink-muted mt-0.5">{b.provider_name}</p>
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono font-bold text-ink tabular-nums whitespace-nowrap">
+                    {formatVND(b.total_price ?? b.total_amount)}
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusPill status={b.status} />
+                      <StatusPill status={b.payment_status} />
+                    </div>
+                  </td>
+                  <td className="py-3.5 px-4 text-right">
+                    {b.status === 'pending' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmPayment(b)}
+                        className="px-3.5 min-h-9 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Xác nhận đã thu</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+                        <Clock className="w-3 h-3" /> Đã xử lý
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-
-      <div className="overflow-x-auto rounded-xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-cream border-b border-border-warm text-ink-muted">
-              <th className="py-3 px-4">Mã đơn</th>
-              <th className="py-3 px-4">Khách hàng</th>
-              <th className="py-3 px-4">Tour / Làng nghề</th>
-              <th className="py-3 px-4 text-right">Tổng tiền</th>
-              <th className="py-3 px-4">Trạng thái</th>
-              <th className="py-3 px-4 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-parchment">
-            {bookings.map((b) => (
-              <tr key={b.id}>
-                <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">{b.code}</td>
-                <td className="py-3 px-4">
-                  <p className="font-medium text-ink">{b.visitor_name}</p>
-                  <p className="text-[11px] text-ink-muted font-mono">
-                    {b.visitor_phone} · {b.guests} khách
-                  </p>
-                </td>
-                <td className="py-3 px-4">
-                  <p className="font-medium">{b.tour_title}</p>
-                  <p className="text-[11px] text-ink-muted">{b.provider_name}</p>
-                </td>
-                <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
-                  {formatVND(b.total_price ?? b.total_amount)}
-                </td>
-                <td className="py-3 px-4">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusPill status={b.status} />
-                    <StatusPill status={b.payment_status} />
-                  </div>
-                </td>
-                <td className="py-3 px-4 text-right">
-                  {b.status === 'pending' ? (
-                    <button
-                      type="button"
-                      onClick={() => handleConfirmPayment(b)}
-                      className="px-3 min-h-11 py-1.5 rounded-lg bg-success-strong hover:bg-success-hover text-white text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Xác nhận thanh toán</span>
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
-                      <Clock className="w-3 h-3" /> Đã xử lý
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {bookings.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-ink-muted">
-            Không có đơn nào khớp bộ lọc hiện tại.
-          </p>
-        )}
-      </div>
     </div>
   );
 }

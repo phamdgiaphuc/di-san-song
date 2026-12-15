@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download } from 'lucide-react';
+import { Building2, Download, Receipt } from 'lucide-react';
 import type { Provider } from '../../types/domain';
 import {
   buildStatementCsv,
@@ -27,59 +27,99 @@ export function ProviderStatementTab({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-border-warm bg-surface p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display font-bold text-xl text-ink">
-            Sao kê đối soát & Thanh toán làng nghề
+      {/* Financial Header & Bank Payout Info */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h2 className="font-display font-bold text-xl text-ink flex items-center gap-2">
+            <Receipt className="w-5 h-5 text-accent" />
+            <span>Sao kê đối soát &amp; Giải ngân làng nghề</span>
           </h2>
-          <p className="text-xs text-ink-muted mt-1">
-            Tài khoản nhận: {provider.bankName} · {provider.bankAccount} ({provider.bankOwner}) ·
-            Chiết khấu nền tảng theo cấu hình: <strong className="font-mono">{provider.commissionRate}%</strong>
+          <p className="text-xs text-ink-muted inline-flex flex-wrap items-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-accent" />
+            <span>
+              Tài khoản thụ hưởng: <strong className="text-ink">{provider.bankName}</strong> ·{' '}
+              <span className="font-mono text-ink">{provider.bankAccount}</span> ({provider.bankOwner})
+              · Phí nền tảng <strong className="font-mono text-accent">{provider.commissionRate}%</strong>
+            </span>
           </p>
         </div>
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-4 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs shrink-0 cursor-pointer"
         >
           <Download className="w-4 h-4" />
-          <span>Xuất CSV (UTF-8)</span>
+          <span>Tải bảng sao kê CSV (UTF-8)</span>
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border-warm bg-surface">
+      {/* Summary Totals */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)]">
+          <p className="text-xs font-semibold text-ink-muted">Tổng thu gộp (Đã thanh toán)</p>
+          <p className="mt-2 font-mono font-bold text-2xl text-ink tabular-nums">
+            {formatVND(metrics.grossRevenue)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)]">
+          <p className="text-xs font-semibold text-ink-muted">
+            Phí vận hành nền tảng ({provider.commissionRate}%)
+          </p>
+          <p className="mt-2 font-mono font-bold text-2xl text-danger tabular-nums">
+            -{formatVND(metrics.platformFee)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-success-border bg-success-soft/65 p-5 shadow-[var(--shadow-soft)]">
+          <p className="text-xs font-semibold text-success-strong">
+            Thực nhận về xưởng ({100 - provider.commissionRate}%)
+          </p>
+          <p className="mt-2 font-mono font-bold text-2xl text-success-strong tabular-nums">
+            {formatVND(metrics.netPayout)}
+          </p>
+        </div>
+      </div>
+
+      {/* Statement Ledger Table */}
+      <div className="overflow-x-auto rounded-2xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-cream border-b border-border-warm text-ink-muted">
-              <th className="py-3 px-4">Mã đơn</th>
-              <th className="py-3 px-4">Ngày</th>
-              <th className="py-3 px-4">Trải nghiệm</th>
-              <th className="py-3 px-4">Khách hàng</th>
-              <th className="py-3 px-4 text-right">Tổng thu</th>
-              <th className="py-3 px-4 text-right">Phí ({provider.commissionRate}%)</th>
-              <th className="py-3 px-4 text-right">Thực nhận</th>
+            <tr className="bg-cream border-b border-border-warm text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              <th className="py-3.5 px-4">Mã đơn</th>
+              <th className="py-3.5 px-4">Ngày</th>
+              <th className="py-3.5 px-4">Trải nghiệm</th>
+              <th className="py-3.5 px-4">Khách hàng</th>
+              <th className="py-3.5 px-4 text-right">Tổng thu</th>
+              <th className="py-3.5 px-4 text-right">Phí ({provider.commissionRate}%)</th>
+              <th className="py-3.5 px-4 text-right">Thực nhận</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-parchment">
+          <tbody className="divide-y divide-border-warm/70">
             {metrics.statementRows.map((row) => (
-              <tr key={row.bookingId}>
-                <td className="py-3 px-4 font-mono font-semibold">{row.bookingCode}</td>
-                <td className="py-3 px-4 font-mono text-ink-muted">{row.date}</td>
-                <td className="py-3 px-4">{row.tourTitle}</td>
-                <td className="py-3 px-4">
-                  {row.visitorName} ({row.guests})
+              <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
+                <td className="py-3.5 px-4 font-mono font-bold text-ink">{row.bookingCode}</td>
+                <td className="py-3.5 px-4 font-mono text-ink-muted">{row.date}</td>
+                <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
+                <td className="py-3.5 px-4 text-ink-body">
+                  {row.visitorName} ({row.guests} khách)
                 </td>
-                <td className="py-3 px-4 text-right font-mono">{formatVND(row.grossAmount)}</td>
-                <td className="py-3 px-4 text-right font-mono text-danger-strong">
+                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink">
+                  {formatVND(row.grossAmount)}
+                </td>
+                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger">
                   -{formatVND(row.platformFee)}
                 </td>
-                <td className="py-3 px-4 text-right font-mono font-semibold text-success-strong">
+                <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong">
                   {formatVND(row.netPayout)}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {metrics.statementRows.length === 0 && (
+          <p className="py-12 text-center text-sm text-ink-muted">
+            Chưa phát sinh giao dịch đã thanh toán trong kỳ đối soát.
+          </p>
+        )}
       </div>
     </div>
   );

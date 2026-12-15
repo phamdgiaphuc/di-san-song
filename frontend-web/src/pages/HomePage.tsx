@@ -1,37 +1,76 @@
 import React, { useState } from 'react';
-import { ArrowRight, QrCode, Search, ShieldCheck, Stamp, Ticket, Wallet } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  Compass,
+  MapPin,
+  QrCode,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Stamp,
+  Star,
+  Store,
+  Ticket,
+  Timer,
+  Wallet,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
-import { CraftImage, HeritageStampSeal } from '../components/HeritageVisuals';
+import {
+  CraftGlyph,
+  CraftImage,
+  HeritageStampSeal,
+  SUBTITLE_BY_CRAFT,
+} from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_pottery_wheel_1796378784366.jpg';
 
-// Soft medal tones for the top 3 (text always says the rank, colour is only reinforcement).
-const MEDAL_TONE = [
-  'bg-[#F6E7B8] text-[#6F5000]',
-  'bg-[#E7E5E0] text-[#47433D]',
-  'bg-[#F0D5C0] text-[#7A3E17]',
+const PODIUM_STYLES = [
+  {
+    badge: 'bg-gold-soft text-gold border border-gold-border',
+    ring: 'border-gold-border/80',
+    label: 'Quán quân Tuần #1',
+  },
+  {
+    badge: 'bg-neutral-soft text-ink border border-border',
+    ring: 'border-border-warm',
+    label: 'Á quân Tuần #2',
+  },
+  {
+    badge: 'bg-accent-soft text-accent border border-accent-border',
+    ring: 'border-border-warm',
+    label: 'Hạng #3 Tuần này',
+  },
 ];
 
 function SectionHeading({
   eyebrow,
   title,
+  subtitle,
   action,
 }: {
   eyebrow: string;
   title: string;
+  subtitle?: string;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 mb-8">
-      <div>
-        <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 mb-8 sm:mb-10">
+      <div className="max-w-2xl">
+        <p className="text-xs font-bold tracking-[0.15em] text-accent uppercase">
           {eyebrow}
         </p>
-        <h2 className="mt-2 font-display font-bold text-2xl sm:text-3xl text-ink text-balance">
+        <h2 className="mt-2 font-display font-bold text-2xl sm:text-3xl lg:text-[34px] text-ink leading-tight text-balance">
           {title}
         </h2>
+        {subtitle && (
+          <p className="mt-2 text-sm sm:text-base text-ink-muted leading-relaxed">
+            {subtitle}
+          </p>
+        )}
       </div>
       {action}
     </div>
@@ -39,7 +78,7 @@ function SectionHeading({
 }
 
 export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
-  const { data } = useApp();
+  const { data, currentUser } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
 
   const publishedTours = data.tours.filter((t) => t.isActive && t.status === 'published');
@@ -48,10 +87,30 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const countByCraft = (craft: string) => publishedTours.filter((t) => t.craft === craft).length;
 
   const stats = [
-    { value: publishedTours.length, label: 'Trải nghiệm đang mở' },
-    { value: data.providers.length, label: 'Làng nghề đã xác minh' },
-    { value: CRAFT_CATEGORIES.length, label: 'Loại nghề truyền thống' },
-    { value: '15 phút', label: 'Giữ chỗ miễn phí' },
+    {
+      icon: Compass,
+      value: publishedTours.length,
+      label: 'Trải nghiệm đang mở',
+      sub: 'Đặt trực tiếp với xưởng',
+    },
+    {
+      icon: Store,
+      value: data.providers.length,
+      label: 'Làng nghề đã xác minh',
+      sub: 'Kiểm duyệt bởi Hội đồng',
+    },
+    {
+      icon: Sparkles,
+      value: CRAFT_CATEGORIES.length,
+      label: 'Di sản nghề thủ công',
+      sub: 'Trải dài Bắc · Trung · Nam',
+    },
+    {
+      icon: Timer,
+      value: '15 phút',
+      label: 'Giữ chỗ nguyên tử',
+      sub: 'Không lo trùng hay hết suất',
+    },
   ];
 
   const handleSearch = (e: React.FormEvent) => {
@@ -62,72 +121,86 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
 
   return (
     <div>
-      {/* Hero */}
+      {/* Editorial Hero Spread */}
       <section className="relative overflow-hidden border-b border-border-warm">
-        <div className="absolute inset-0 lattice opacity-60 [mask-image:linear-gradient(to_bottom_left,black,transparent_60%)]" aria-hidden="true" />
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 lg:pt-20 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+        <div
+          className="absolute inset-0 lattice opacity-65 [mask-image:radial-gradient(ellipse_at_top_right,black,transparent_72%)] pointer-events-none"
+          aria-hidden="true"
+        />
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-16 lg:pt-18 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
+          {/* Left Editorial Column */}
           <div className="lg:col-span-6">
-            <p className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-accent-soft text-xs font-semibold tracking-[0.12em] text-accent uppercase">
-              <span className="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true" />
-              {CRAFT_CATEGORIES.length} làng nghề truyền thống Việt Nam
-            </p>
-            <h1 className="mt-6 font-display font-bold text-4xl sm:text-5xl lg:text-[58px] text-ink leading-[1.08] tracking-tight text-balance">
-              Chạm tay vào nghề,{' '}
-              <span className="italic font-semibold text-accent">mang về một con dấu.</span>
+            <span className="eyebrow-pill">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" aria-hidden="true" />
+              Ấn bản Di sản · {CRAFT_CATEGORIES.length} Nghề Thủ Công Việt Nam
+            </span>
+
+            <h1 className="mt-6 font-display font-bold text-4xl sm:text-5xl lg:text-[56px] text-ink leading-[1.1] tracking-tight text-balance">
+              Chạm tay vào đất &amp; lụa,{' '}
+              <span className="italic font-semibold text-accent">
+                mang về một ấn triện.
+              </span>
             </h1>
-            <p className="mt-6 text-base sm:text-lg text-ink-muted leading-relaxed max-w-xl">
-              Đặt suất trải nghiệm tại làng nghề, thanh toán an toàn, quét mã QR để
-              check-in và nhận con dấu trong Hộ chiếu Di sản.
+
+            <p className="mt-5 text-base sm:text-lg text-ink-body leading-relaxed max-w-xl">
+              Đặt suất học nghề trực tiếp cùng nghệ nhân bản địa, giữ chỗ miễn phí 15 phút,
+              check-in bằng mã QR ký số ES256 và sưu tầm dấu mộc trong{' '}
+              <strong className="font-semibold text-ink">Hộ chiếu Di sản</strong>.
             </p>
 
+            {/* Elevated Search Studio Bar */}
             <form
               onSubmit={handleSearch}
               role="search"
-              className="mt-8 flex items-center gap-2 max-w-xl p-1.5 rounded-xl bg-surface border border-border shadow-[var(--shadow-soft)] focus-within:border-accent focus-within:shadow-[0_0_0_3px_rgb(173_66_30/0.16)] transition-shadow"
+              className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-xl p-2 rounded-2xl bg-surface border border-border shadow-[var(--shadow-card)] focus-within:border-accent transition-all"
             >
-              <div className="relative flex-1">
+              <div className="relative flex-1 flex items-center">
                 <Search
-                  className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-accent ml-3.5 shrink-0 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Tìm trải nghiệm"
-                  placeholder="Tìm theo tên, nghề hoặc địa điểm"
-                  className="w-full h-11 pl-10 pr-2 bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none border-0 shadow-none focus:shadow-none focus:border-0"
+                  aria-label="Tìm trải nghiệm làng nghề"
+                  placeholder="Tìm Bát Tràng, dệt lụa Vạn Phúc, nón lá..."
+                  className="w-full h-11 pl-3 pr-2 bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none border-0 shadow-none focus:shadow-none focus:border-0"
                 />
               </div>
               <button
                 type="submit"
-                className="h-11 px-6 rounded-lg bg-accent hover:bg-accent-hover text-surface text-sm font-medium transition-[background-color,transform] duration-200 ease-out active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-11 px-6 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-all duration-200 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Tìm
+                <span>Khám phá</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-              <span>Gợi ý:</span>
+            {/* Curated Craft Quick Chips */}
+            <div className="mt-5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              <span className="font-semibold text-ink mr-1">Nghề nổi bật:</span>
               {['Gốm', 'Dệt', 'Nón lá', 'Tò he'].map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(c)}`)}
-                  className="inline-flex items-center min-h-11 px-3.5 py-1 rounded-full border border-border bg-surface/70 hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full border border-border bg-surface hover:border-accent hover:bg-accent-soft hover:text-accent font-medium transition-colors cursor-pointer"
                 >
-                  {c}
+                  <CraftGlyph craft={c} className="w-3.5 h-3.5 text-accent" />
+                  <span>{c}</span>
                 </button>
               ))}
             </div>
           </div>
 
+          {/* Right Framed Artwork & Tactile Overlays */}
           <div className="lg:col-span-6 relative">
             <div
-              className="absolute -top-4 -right-4 w-full h-full rounded-3xl bg-accent-soft hidden sm:block"
+              className="absolute -top-3 -right-3 sm:-top-5 sm:-right-5 w-full h-full rounded-[28px] bg-accent-soft/80 border border-accent-border/50 hidden sm:block"
               aria-hidden="true"
             />
-            <div className="relative rounded-3xl overflow-hidden border border-border-warm bg-parchment aspect-[4/3] shadow-[var(--shadow-float)]">
+            <div className="relative rounded-[26px] overflow-hidden border border-border-warm bg-parchment aspect-[4/3] shadow-[var(--shadow-float)]">
               <CraftImage
                 src={HERO_IMAGE_PATH}
                 alt="Nghệ nhân và du khách cùng chuốt gốm trên bàn xoay tại làng nghề Bát Tràng"
@@ -135,47 +208,133 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                 className="w-full h-full object-cover"
               />
               <div
-                className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-ink/45 to-transparent"
+                className="absolute inset-0 ring-1 ring-inset ring-white/15 pointer-events-none"
                 aria-hidden="true"
               />
+              <div
+                className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/70 via-black/25 to-transparent"
+                aria-hidden="true"
+              />
+              <div className="absolute bottom-4 left-5 right-5 sm:right-56 text-white">
+                <p className="text-[11px] font-mono uppercase tracking-widest text-[#F0B27A]">
+                  Xưởng thực hành thủ công
+                </p>
+                <p className="font-display font-semibold text-base sm:text-lg leading-snug mt-0.5">
+                  Bàn xoay gốm vuốt tay Bát Tràng · Gia Lâm, Hà Nội
+                </p>
+              </div>
             </div>
-            <div className="hidden sm:block absolute -bottom-6 -left-6">
-              <HeritageStampSeal title="Bát Tràng" location="Hà Nội" size="md" />
+
+            {/* Hand-Pressed Vermilion Heritage Seal */}
+            <div className="hidden sm:block absolute -top-6 -left-6 seal-animate">
+              <HeritageStampSeal title="Bát Tràng" location="Hà Nội" size="md" tilted />
             </div>
-            <div className="hidden sm:flex absolute bottom-5 right-5 items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-surface/95 backdrop-blur-sm shadow-[var(--shadow-lift)]">
-              <span className="w-8 h-8 rounded-lg bg-accent-soft text-accent flex items-center justify-center" aria-hidden="true">
-                <QrCode className="w-4 h-4" />
+
+            {/* Floating ES256 Ticket Verification Card */}
+            <div className="hidden sm:flex absolute -bottom-5 right-4 items-center gap-3 px-4 py-3 rounded-2xl bg-surface border border-border-warm shadow-[var(--shadow-lift)]">
+              <span
+                className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <QrCode className="w-5 h-5" />
               </span>
-              <span className="leading-tight">
-                <span className="block text-xs font-semibold text-ink">Check-in bằng QR</span>
-                <span className="block text-[11px] text-ink-muted">Ký số, dùng một lần</span>
-              </span>
+              <div className="leading-tight">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-ink">
+                  Vé QR Check-in ES256
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                </span>
+                <span className="block text-[11px] text-ink-muted mt-0.5">
+                  Ký số bất đối xứng · Quét 1 lần tại xưởng
+                </span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Stats */}
-      <section className="border-b border-border-warm bg-surface/70">
-        <dl className="max-w-6xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-2 lg:grid-cols-4 gap-y-5 gap-x-6 stagger">
-          {stats.map((s) => (
-            <div key={s.label} className="lg:px-6 lg:first:pl-0 lg:border-l lg:first:border-l-0 border-border-warm">
-              <dt className="sr-only">{s.label}</dt>
-              <dd className="font-display font-bold text-2xl sm:text-3xl text-ink tabular-nums">
-                {s.value}
-              </dd>
-              <p className="mt-0.5 text-xs sm:text-sm text-ink-muted" aria-hidden="true">
-                {s.label}
-              </p>
-            </div>
-          ))}
+      {/* Metrics Ledger */}
+      <section className="border-b border-border-warm bg-surface/80">
+        <dl className="max-w-6xl mx-auto px-4 sm:px-6 py-7 grid grid-cols-2 lg:grid-cols-4 gap-6 stagger">
+          {stats.map((s) => {
+            const Icon = s.icon;
+            return (
+              <div
+                key={s.label}
+                className="flex items-start gap-3.5 lg:px-5 lg:first:pl-0 lg:border-l lg:first:border-l-0 border-border-warm"
+              >
+                <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0 mt-0.5">
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <dt className="sr-only">{s.label}</dt>
+                  <dd className="font-display font-bold text-2xl sm:text-3xl text-ink tabular-nums leading-none">
+                    {s.value}
+                  </dd>
+                  <p className="mt-1.5 text-xs sm:text-sm font-semibold text-ink">
+                    {s.label}
+                  </p>
+                  <p className="text-[11px] text-ink-muted mt-0.5">{s.sub}</p>
+                </div>
+              </div>
+            );
+          })}
         </dl>
       </section>
 
-      {/* Crafts */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14 border-b border-border-warm">
-        <SectionHeading eyebrow="Khám phá" title="Chọn một nghề để bắt đầu" />
-        <div className="flex flex-wrap gap-2.5">
+      {/* Featured Experiences */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16 border-b border-border-warm">
+        <SectionHeading
+          eyebrow="Đang mở lịch đón khách"
+          title="Trải nghiệm thủ công tiêu biểu"
+          subtitle="Mỗi buổi học được dẫn dắt trực tiếp bởi nghệ nhân tại xưởng, giới hạn sĩ số để đảm bảo chất lượng hướng dẫn."
+          action={
+            <a
+              href="/tours"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/tours');
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-surface hover:border-accent text-sm font-semibold text-accent transition-colors group"
+            >
+              <span>Xem tất cả trải nghiệm</span>
+              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+            </a>
+          }
+        />
+
+        {activeTours.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
+            <p className="font-display font-semibold text-lg text-ink">
+              Chưa có trải nghiệm nào đang mở lịch
+            </p>
+            <p className="mt-1.5 text-sm text-ink-muted">
+              Các làng nghề sẽ cập nhật suất học mới tại đây trong thời gian sớm nhất.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
+            {activeTours.map((tour) => (
+              <TourCard
+                key={tour.id}
+                tour={tour}
+                provider={data.providers.find((p) => p.id === tour.providerId)}
+                reviews={data.reviews}
+                slots={data.slots}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 12 Craft Villages Interactive Directory */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16 border-b border-border-warm">
+        <SectionHeading
+          eyebrow="Bản đồ di sản sống"
+          title="12 nghề thủ công truyền thống"
+          subtitle="Chọn một chất liệu truyền thống bạn muốn tự tay chế tác để lọc ngay các xưởng đang mở suất."
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
           {CRAFT_CATEGORIES.map((craft) => {
             const n = countByCraft(craft);
             return (
@@ -183,66 +342,100 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                 key={craft}
                 type="button"
                 onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                className="group inline-flex items-center gap-2 min-h-11 pl-4 pr-2.5 py-2 rounded-full border border-border bg-surface hover:border-accent hover:bg-accent-soft hover:-translate-y-0.5 text-sm font-medium text-ink transition-[transform,border-color,background-color] duration-200 ease-out whitespace-nowrap shrink-0 cursor-pointer"
+                className="group text-left rounded-2xl border border-border-warm bg-surface hover:border-accent hover:shadow-[var(--shadow-card)] p-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between gap-3"
               >
-                {craft}
-                <span
-                  className={`min-w-6 px-1.5 py-0.5 rounded-full text-[11px] tabular-nums text-center ${
-                    n > 0
-                      ? 'bg-accent-soft text-accent group-hover:bg-surface'
-                      : 'bg-neutral-soft text-ink-muted'
-                  }`}
-                  aria-label={`${n} trải nghiệm`}
-                >
-                  {n}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                      n > 0
+                        ? 'bg-accent-soft text-accent group-hover:bg-accent group-hover:text-white'
+                        : 'bg-surface-muted text-ink-muted group-hover:text-accent'
+                    }`}
+                  >
+                    <CraftGlyph craft={craft} className="w-4 h-4" />
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                      n > 0
+                        ? 'bg-success-soft text-success-strong'
+                        : 'bg-neutral-soft text-ink-muted'
+                    }`}
+                  >
+                    {n > 0 ? `${n} tour` : 'Sắp mở'}
+                  </span>
+                </div>
+                <div>
+                  <p className="font-display font-bold text-base text-ink group-hover:text-accent transition-colors">
+                    {craft}
+                  </p>
+                  <p className="text-xs text-ink-muted mt-0.5 line-clamp-1">
+                    {SUBTITLE_BY_CRAFT[craft] || 'Làng nghề Việt Nam'}
+                  </p>
+                </div>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* How it works */}
+      {/* 4-Step Operational & Cultural Flow */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16 border-b border-border-warm">
-        <SectionHeading eyebrow="Cách hoạt động" title="Từ lúc đặt đến lúc nhận dấu" />
-        <ol className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <SectionHeading
+          eyebrow="Quy trình khép kín"
+          title="Từ lúc giữ chỗ đến khi đóng ấn Hộ chiếu"
+          subtitle="Thiết kế minh bạch, bảo vệ quyền lợi cả du khách lẫn nghệ nhân làng nghề ở từng bước."
+        />
+        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             {
               icon: Ticket,
-              title: 'Giữ chỗ 15 phút',
-              desc: 'Chọn khung giờ và giữ chỗ trong hệ thống. Quá 15 phút chưa thanh toán, chỗ tự động được nhả.',
+              badge: 'Nguyên tử · 15p',
+              title: 'Chọn suất & giữ chỗ',
+              desc: 'Khóa chỗ tức thì trong 15 phút để bạn yên tâm thanh toán. Hết hạn chưa thanh toán, chỗ tự nhả về xưởng.',
             },
             {
               icon: Wallet,
-              title: 'Thanh toán & nhận QR',
-              desc: 'Thanh toán qua cổng thanh toán để nhận mã QR check-in được ký số, chỉ dùng được một lần.',
+              badge: 'HMAC-SHA256',
+              title: 'Thanh toán xác thực',
+              desc: 'Cổng thanh toán đối soát tự động bằng chữ ký số, phát hành ngay vé điện tử kèm chính sách hoàn hủy rõ ràng.',
             },
             {
               icon: ShieldCheck,
-              title: 'Nghệ nhân quét QR',
-              desc: 'Làng nghề quét mã tại xưởng để xác nhận bạn đã tham gia đúng buổi đã đặt.',
+              badge: 'ECDSA P-256',
+              title: 'Check-in QR tại xưởng',
+              desc: 'Nghệ nhân quét mã QR ES256 dùng duy nhất 1 lần để đón khách và kích hoạt theo dõi thành phẩm nung/sơn.',
             },
             {
               icon: Stamp,
-              title: 'Nhận con dấu Di sản',
-              desc: 'Hoàn thành buổi học để nhận con dấu vào Hộ chiếu và mở khóa mã ưu đãi DISAN10/15.',
+              badge: 'DISAN10 · DISAN15',
+              title: 'Nhận ấn triện Di sản',
+              desc: 'Hoàn tất buổi học để nhận con dấu định danh vào Hộ chiếu Di sản và mở khóa ưu đãi tới 15%.',
             },
           ].map((item, i) => {
             const Icon = item.icon;
             return (
               <li
                 key={item.title}
-                className="relative rounded-2xl bg-surface border border-border-warm p-6 shadow-[var(--shadow-soft)]"
+                className="relative rounded-2xl bg-surface border border-border-warm p-6 shadow-[var(--shadow-soft)] flex flex-col"
               >
-                <div className="flex items-center justify-between">
-                  <span className="w-11 h-11 rounded-xl bg-accent-soft text-accent flex items-center justify-center" aria-hidden="true">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="w-11 h-11 rounded-xl bg-accent-soft text-accent flex items-center justify-center"
+                    aria-hidden="true"
+                  >
                     <Icon className="w-5 h-5" />
                   </span>
-                  <span className="font-display font-bold text-3xl text-[#E9D8C4] tabular-nums" aria-hidden="true">
+                  <span
+                    className="font-display font-extrabold text-3xl text-border tabular-nums select-none"
+                    aria-hidden="true"
+                  >
                     0{i + 1}
                   </span>
                 </div>
-                <h3 className="mt-5 font-display font-semibold text-lg text-ink">
+                <span className="mt-4 inline-flex w-fit px-2 py-0.5 rounded-md bg-surface-muted font-mono text-[10px] font-semibold text-ink-muted">
+                  {item.badge}
+                </span>
+                <h3 className="mt-2.5 font-display font-bold text-lg text-ink">
                   <span className="sr-only">Bước {i + 1}: </span>
                   {item.title}
                 </h3>
@@ -253,56 +446,13 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         </ol>
       </section>
 
-      {/* Tours */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16 border-b border-border-warm">
-        <SectionHeading
-          eyebrow="Đang mở đặt chỗ"
-          title="Trải nghiệm nổi bật"
-          action={
-            <a
-              href="/tours"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate('/tours');
-              }}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover group"
-            >
-              <span>Xem tất cả</span>
-              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-            </a>
-          }
-        />
-        {activeTours.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
-            <p className="font-display font-semibold text-lg text-ink">
-              Chưa có trải nghiệm nào đang mở
-            </p>
-            <p className="mt-1 text-sm text-ink-muted">
-              Các làng nghề sẽ mở suất mới tại đây. Xem thêm những nghề đang chờ mở lịch.
-            </p>
-          </div>
-        ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
-          {activeTours.map((tour) => (
-            <TourCard
-              key={tour.id}
-              tour={tour}
-              provider={data.providers.find((p) => p.id === tour.providerId)}
-              reviews={data.reviews}
-              slots={data.slots}
-              onNavigate={onNavigate}
-            />
-          ))}
-        </div>
-        )}
-      </section>
-
-      {/* Leaderboard */}
+      {/* Weekly Leaderboard Podium */}
       {leaderboard.length > 0 && (
         <section className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
           <SectionHeading
-            eyebrow="Bảng xếp hạng tuần"
-            title="Làng nghề được yêu thích"
+            eyebrow="Bảng vàng tuần này"
+            title="Làng nghề được yêu thích nhất"
+            subtitle="Xếp hạng minh bạch theo công thức 40% tương tác cộng đồng + 60% chất lượng trải nghiệm thực tế."
             action={
               <a
                 href="/leaderboard"
@@ -310,73 +460,144 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   e.preventDefault();
                   onNavigate('/leaderboard');
                 }}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover group"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:text-accent-hover group"
               >
-                <span>Bảng xếp hạng đầy đủ</span>
+                <span>Xem toàn bộ bảng xếp hạng</span>
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             }
           />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {leaderboard.map((entry, i) => (
-              <a
-                key={entry.provider.id}
-                href={`/providers/${entry.provider.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigate(`/providers/${entry.provider.id}`);
-                }}
-                className="group rounded-2xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-soft)] hover:border-[#D9C7AC] hover:-translate-y-1 hover:shadow-[var(--shadow-lift)] transition-[transform,border-color,box-shadow] duration-300 ease-out"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span
-                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tabular-nums ${
-                      MEDAL_TONE[i] ?? MEDAL_TONE[2]
-                    }`}
-                  >
-                    Hạng #{entry.rank}
-                  </span>
-                  <span className="text-xs font-mono font-semibold text-ink-muted tabular-nums">
-                    {entry.weeklyScore.toFixed(1)} điểm
-                  </span>
-                </div>
-                <h3 className="mt-4 font-display font-bold text-xl text-ink group-hover:text-accent transition-colors">
-                  {entry.provider.name}
-                </h3>
-                <p className="mt-1 text-sm text-ink-muted">{entry.provider.address}</p>
-              </a>
-            ))}
+            {leaderboard.map((entry, i) => {
+              const style = PODIUM_STYLES[i] || PODIUM_STYLES[2];
+              return (
+                <a
+                  key={entry.provider.id}
+                  href={`/providers/${entry.provider.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(`/providers/${entry.provider.id}`);
+                  }}
+                  className={`group rounded-2xl border ${style.ring} bg-surface p-6 shadow-[var(--shadow-soft)] hover:-translate-y-1 hover:shadow-[var(--shadow-lift)] transition-all duration-300 flex flex-col justify-between`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${style.badge}`}
+                      >
+                        {i === 0 && <Award className="w-3.5 h-3.5" aria-hidden="true" />}
+                        {style.label}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-surface-muted text-xs font-medium text-ink-muted">
+                        {entry.provider.craft}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-4 font-display font-bold text-xl text-ink group-hover:text-accent transition-colors">
+                      {entry.provider.name}
+                    </h3>
+                    <p className="mt-1 text-xs font-medium text-ink-body">
+                      {entry.provider.artisanName}
+                    </p>
+                    <p className="mt-1.5 text-xs text-ink-muted inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-accent/80 shrink-0" />
+                      <span>{entry.provider.address}</span>
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-dashed border-border-warm flex items-end justify-between gap-2">
+                    <div className="text-xs text-ink-muted space-y-0.5">
+                      <span className="inline-flex items-center gap-1 font-medium text-ink">
+                        <Star className="w-3.5 h-3.5 fill-[#E5A034] text-[#E5A034]" />
+                        {entry.avgRating || '5.0'} ({entry.reviewCount} đánh giá)
+                      </span>
+                      <p className="font-mono text-[11px]">
+                        Social {entry.socialScore.toFixed(0)} · Exp {entry.experienceScore.toFixed(0)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">
+                        Điểm tuần
+                      </p>
+                      <p className="font-mono font-bold text-2xl text-accent tabular-nums leading-none mt-0.5">
+                        {entry.weeklyScore.toFixed(1)}
+                      </p>
+                    </div>
+                  </div>
+                </a>
+              );
+            })}
           </div>
         </section>
       )}
 
-      {/* Provider CTA */}
+      {/* Lacquer Night Provider CTA */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-4">
-        <div className="relative overflow-hidden rounded-3xl bg-night px-6 sm:px-12 py-12 sm:py-14 flex flex-col md:flex-row md:items-center justify-between gap-8">
-          <div className="absolute inset-0 lattice opacity-20" aria-hidden="true" />
-          <div className="relative max-w-xl">
-            <p className="text-xs font-semibold tracking-[0.14em] text-night-accent uppercase">
-              Dành cho nghệ nhân
-            </p>
-            <h2 className="mt-3 font-display font-bold text-2xl sm:text-3xl text-white text-balance">
-              Đưa nghề của bạn đến với du khách
+        <div className="relative overflow-hidden rounded-3xl bg-night border border-white/10 px-6 sm:px-12 py-12 sm:py-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-[var(--shadow-lift)]">
+          <div className="absolute inset-0 lattice-light opacity-70 pointer-events-none" aria-hidden="true" />
+          <div
+            className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-accent/25 blur-3xl pointer-events-none"
+            aria-hidden="true"
+          />
+
+          <div className="relative max-w-2xl">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
+              Dành cho Nghệ nhân &amp; Xưởng thủ công
+            </span>
+            <h2 className="mt-4 font-display font-bold text-2xl sm:text-3xl lg:text-4xl text-white text-balance leading-tight">
+              Đưa xưởng nghề truyền thống của bạn đón khách bốn phương
             </h2>
             <p className="mt-3 text-sm sm:text-base text-night-text leading-relaxed">
-              Mở suất trải nghiệm, nhận đặt chỗ, check-in bằng QR và đối soát doanh thu trong
-              một bảng điều khiển duy nhất.
+              Mở lịch học linh hoạt hoặc lặp định kỳ theo tuần, điểm danh khách bằng camera quét QR,
+              quản lý hàng đợi nung/giao thành phẩm và xuất sao kê đối soát minh bạch.
             </p>
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-night-text">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                Không phí khởi tạo xưởng
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                Điểm danh QR 1 chạm tại chỗ
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                Sao kê CSV rõ ràng từng đơn
+              </span>
+            </div>
           </div>
-          <a
-            href="/auth?tab=signup&role=provider"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('/auth?tab=signup&role=provider');
-            }}
-            className="relative inline-flex items-center justify-center gap-2 h-12 px-7 rounded-lg bg-white hover:bg-night-text text-night text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
-            Đăng ký Làng nghề
-            <ArrowRight className="w-4 h-4" />
-          </a>
+
+          <div className="relative flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
+            <a
+              href={currentUser?.role === 'provider' ? '/provider' : '/auth?tab=signup&role=provider'}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate(
+                  currentUser?.role === 'provider' ? '/provider' : '/auth?tab=signup&role=provider'
+                );
+              }}
+              className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-md transition-all whitespace-nowrap"
+            >
+              <span>
+                {currentUser?.role === 'provider'
+                  ? 'Mở Bảng điều khiển Xưởng'
+                  : 'Đăng ký đối tác Làng nghề'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            {currentUser?.role !== 'provider' && (
+              <a
+                href="/auth?role=provider"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('/auth?role=provider');
+                }}
+                className="inline-flex items-center justify-center h-11 px-6 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-white text-xs font-medium transition-colors whitespace-nowrap"
+              >
+                Đã có tài khoản Provider? Đăng nhập
+              </a>
+            )}
+          </div>
         </div>
       </section>
     </div>

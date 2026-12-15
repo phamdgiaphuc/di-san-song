@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, CameraOff } from 'lucide-react';
 
 export function QrCameraScannerButton({
   onDetected,
@@ -34,7 +34,7 @@ export function QrCameraScannerButton({
       !navigator.mediaDevices?.getUserMedia
     ) {
       setCamMessage(
-        'Thiết bị hiện tại chưa hỗ trợ truy cập camera. Vui lòng nhập mã DSS-XXXX hoặc chọn khách trong danh sách bên dưới.'
+        'Thiết bị hiện tại chưa hỗ trợ truy cập camera. Vui lòng nhập mã DSS-XXXXXX hoặc chọn khách trong danh sách bên dưới.'
       );
       return;
     }
@@ -61,7 +61,7 @@ export function QrCameraScannerButton({
 
       if (!DetectorCtor) {
         setCamMessage(
-          'Camera đã bật. Trình duyệt chưa hỗ trợ giải mã QR tự động, hãy đối chiếu mã DSS-XXXX trên màn hình khách.'
+          'Camera đã bật. Trình duyệt chưa hỗ trợ giải mã QR tự động, vui lòng đối chiếu mã DSS-XXXXXX trên màn hình khách.'
         );
         return;
       }
@@ -87,51 +87,52 @@ export function QrCameraScannerButton({
       setTimeout(tick, 500);
     } catch {
       setCamMessage(
-        'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể điểm danh nhanh theo phiên hoặc nhập mã DSS-XXXX.'
+        'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể điểm danh nhanh theo ca học hoặc nhập mã DSS-XXXXXX.'
       );
     }
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         {!scanning ? (
           <button
             type="button"
             onClick={startScan}
-            className="inline-flex items-center gap-1.5 px-3 min-h-11 py-1.5 rounded-lg border border-border bg-canvas hover:border-accent text-xs font-medium text-ink cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink transition-colors cursor-pointer"
           >
-            <Camera className="w-3.5 h-3.5 text-accent" />
-            <span>Mở camera quét QR</span>
+            <Camera className="w-4 h-4 text-accent" />
+            <span>Bật Camera quét vé QR khách hàng</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={stopCamera}
-            className="inline-flex items-center gap-1.5 px-3 min-h-11 py-1.5 rounded-lg border border-danger-strong/40 bg-danger-soft text-xs font-medium text-danger-strong cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 min-h-10 py-2 rounded-xl border border-danger-border bg-danger-soft text-xs font-semibold text-danger cursor-pointer"
           >
-            <span>Tắt camera</span>
+            <CameraOff className="w-4 h-4" />
+            <span>Tắt Camera</span>
           </button>
         )}
       </div>
 
       {scanning && (
-        <div className="rounded-xl overflow-hidden border border-border-warm bg-[#1C1611] max-w-xs">
+        <div className="relative rounded-2xl overflow-hidden border-2 border-accent bg-night max-w-sm shadow-[var(--shadow-card)]">
           <video
             ref={videoRef}
             muted
             playsInline
             className="w-full aspect-video object-cover"
           />
+          <div className="absolute inset-4 border border-dashed border-[#F0C66F]/80 rounded-xl pointer-events-none" />
         </div>
       )}
 
       {camMessage && (
-        <p className="text-xs text-ink-muted bg-canvas border border-border-warm px-3 py-2 rounded-lg">
+        <p className="text-xs text-ink-muted bg-canvas border border-border-warm px-3.5 py-2.5 rounded-xl">
           {camMessage}
         </p>
       )}
     </div>
   );
 }
-

@@ -1,16 +1,15 @@
-import React from 'react';
-import { CreditCard, ExternalLink } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, ShieldCheck } from 'lucide-react';
 import { formatVND } from '../../utils/business';
 import { BOOKING_STATUS_META } from '../../utils/workflow';
 import { QrCodeSvg } from '../HeritageVisuals';
-
 import { HoldCountdown } from './HoldCountdown';
 import type { Booking } from '../../types/domain';
 
 interface ActiveBookingCardProps {
   activeBooking: Booking;
   onNavigate: (to: string) => void;
-  setActiveBookingId: React.Dispatch<React.SetStateAction<string>>;
+  setActiveBookingId: React.Dispatch<React.SetStateAction<string | null>>;
 }
 
 export function ActiveBookingCard({
@@ -18,92 +17,124 @@ export function ActiveBookingCard({
   onNavigate,
   setActiveBookingId,
 }: ActiveBookingCardProps) {
-  return (
-<div className="mt-5 space-y-4">
-  <div className="flex items-center justify-between">
-    <span className="font-mono text-sm font-bold text-ink">
-      {activeBooking.code}
-    </span>
-    <span
-      className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-        BOOKING_STATUS_META[activeBooking.status]?.cls || ''
-      }`}
-    >
-      {BOOKING_STATUS_META[activeBooking.status]?.label || activeBooking.status}
-    </span>
-  </div>
+  const [copied, setCopied] = useState(false);
 
-  {activeBooking.status === 'pending' && (
-    <div className="rounded-xl border border-warning-border bg-warning-soft p-4 space-y-3 text-sm">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-warning font-medium">Thời gian giữ chỗ còn lại:</span>
-        <HoldCountdown expiresAt={activeBooking.holdExpiresAt} />
-      </div>
-      <p className="text-xs text-ink-muted leading-relaxed">
-        Theo quy định bảo mật, khách hàng không tự xác nhận thanh toán. Vui lòng thanh
-        toán qua cổng thanh toán bên dưới (hoặc chờ Super Admin đối soát chuyển khoản).
-      </p>
-      <div className="flex flex-col items-center gap-2 py-2 bg-white rounded-lg border border-border-warm">
-        <QrCodeSvg
-          value={`VIETQR:${activeBooking.orderRef || activeBooking.code}:${activeBooking.totalAmount}`}
-          size={140}
-        />
-        <span className="font-mono text-xs text-ink">
-          {formatVND(activeBooking.totalAmount)} · Nội dung: {activeBooking.code}
-        </span>
-      </div>
-      {activeBooking.paymentUrl && activeBooking.orderRef ? (
+  const copyCode = () => {
+    navigator.clipboard?.writeText(activeBooking.code).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div className="mt-5 space-y-4">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() =>
-            onNavigate(`/dev/mock-pay?order_ref=${encodeURIComponent(activeBooking.orderRef!)}`)
-          }
-          className="w-full h-11 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+          onClick={copyCode}
+          title="Sao chép mã đơn"
+          className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-ink hover:text-accent cursor-pointer"
         >
-          <CreditCard className="w-4 h-4" />
-          <span>Thanh toán qua Cổng thanh toán (Dev)</span>
-          <ExternalLink className="w-3.5 h-3.5" />
+          <span>{activeBooking.code}</span>
+          {copied ? (
+            <Check className="w-3.5 h-3.5 text-success" />
+          ) : (
+            <Copy className="w-3.5 h-3.5 text-ink-muted" />
+          )}
         </button>
-      ) : (
-        <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-lg px-3 py-2">
-          Sau khi chuyển khoản đúng số tiền và nội dung{' '}
-          <strong className="font-mono text-ink">{activeBooking.code}</strong>, hệ thống
-          hoặc Super Admin sẽ xác nhận thanh toán và cấp mã QR Check-in cho bạn.
-        </p>
-      )}
-    </div>
-  )}
-
-  {activeBooking.status === 'confirmed' && activeBooking.checkinToken && (
-    <div className="rounded-xl border border-success-border bg-success-soft p-4 text-center space-y-3">
-      <p className="text-sm font-semibold text-success-strong">
-        Đã xác nhận thanh toán · Xuất trình mã QR khi đến xưởng
-      </p>
-      <div className="flex justify-center">
-        <QrCodeSvg value={activeBooking.checkinToken} size={168} />
+        <span
+          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+            BOOKING_STATUS_META[activeBooking.status]?.cls || ''
+          }`}
+        >
+          {BOOKING_STATUS_META[activeBooking.status]?.label || activeBooking.status}
+        </span>
       </div>
-      <p className="font-mono text-xs text-ink-muted">
-        Mã đơn: {activeBooking.code} (QR ký số ES256 dùng 1 lần)
-      </p>
-    </div>
-  )}
 
-  <div className="flex gap-2">
-    <button
-      type="button"
-      onClick={() => onNavigate('/journey')}
-      className="flex-1 h-10 rounded-lg border border-border bg-canvas text-sm font-medium text-ink cursor-pointer"
-    >
-      Xem Hành trình
-    </button>
-    <button
-      type="button"
-      onClick={() => setActiveBookingId(null)}
-      className="px-4 h-10 rounded-lg border border-border text-xs text-ink-muted cursor-pointer"
-    >
-      Đặt suất khác
-    </button>
-  </div>
-</div>
+      {activeBooking.status === 'pending' && (
+        <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-4 space-y-3.5 text-sm">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-warning-strong font-semibold">
+              Thời gian giữ chỗ còn lại:
+            </span>
+            <HoldCountdown expiresAt={activeBooking.holdExpiresAt} />
+          </div>
+
+          <div className="flex flex-col items-center gap-2 py-3.5 px-3 bg-surface rounded-xl border border-border-warm">
+            <QrCodeSvg
+              value={`VIETQR:${activeBooking.orderRef || activeBooking.code}:${activeBooking.totalAmount}`}
+              size={144}
+            />
+            <div className="text-center">
+              <p className="font-mono font-bold text-sm text-accent">
+                {formatVND(activeBooking.totalAmount)}
+              </p>
+              <p className="font-mono text-[11px] text-ink-muted mt-0.5">
+                Nội dung CK: <strong className="text-ink">{activeBooking.code}</strong>
+              </p>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-ink-body leading-relaxed">
+            Để đảm bảo an toàn, vé QR check-in chỉ được phát hành tự động sau khi cổng thanh
+            toán xác thực webhook chữ ký số (hoặc Super Admin đối soát).
+          </p>
+
+          {activeBooking.paymentUrl && activeBooking.orderRef ? (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate(
+                  `/dev/mock-pay?order_ref=${encodeURIComponent(activeBooking.orderRef!)}`
+                )
+              }
+              className="w-full h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Mở Cổng thanh toán xác thực</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-xl px-3 py-2.5">
+              Sau khi chuyển khoản đúng nội dung{' '}
+              <strong className="font-mono text-ink">{activeBooking.code}</strong>, hệ thống
+              sẽ xác nhận và cấp mã QR Check-in trong mục Hành trình.
+            </p>
+          )}
+        </div>
+      )}
+
+      {activeBooking.status === 'confirmed' && activeBooking.checkinToken && (
+        <div className="rounded-2xl border border-success-border bg-success-soft p-5 text-center space-y-3">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-success-strong uppercase tracking-wider">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Vé điện tử đã phát hành</span>
+          </div>
+          <div className="flex justify-center">
+            <QrCodeSvg value={activeBooking.checkinToken} size={168} />
+          </div>
+          <p className="font-mono text-xs text-ink-body inline-flex items-center justify-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-success" />
+            <span>{activeBooking.code} · Ký số ES256 dùng 1 lần</span>
+          </p>
+        </div>
+      )}
+
+      <div className="flex gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() => onNavigate('/journey')}
+          className="flex-1 h-10 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink transition-colors cursor-pointer"
+        >
+          Quản lý trong Hành trình
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveBookingId(null)}
+          className="px-3.5 h-10 rounded-xl border border-border-warm text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+        >
+          Đặt thêm
+        </button>
+      </div>
+    </div>
   );
 }
