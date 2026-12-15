@@ -27,7 +27,16 @@ export function MockPayPage({
         });
         if (active) setInfo(res);
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : 'Không tải được giao dịch.');
+        if (active) {
+          const isNotFound = err && typeof err === 'object' && 'status' in err && (err as { status: number }).status === 404;
+          setError(
+            isNotFound
+              ? 'Cổng thanh toán giả lập chỉ hoạt động ở môi trường phát triển (APP_ENV=dev). Trên Staging/Production, vui lòng chuyển khoản và chờ Super Admin xác nhận thanh toán.'
+              : err instanceof Error
+                ? err.message
+                : 'Không tải được giao dịch.'
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -67,7 +76,7 @@ export function MockPayPage({
       <div className="rounded-2xl border border-border-warm bg-surface p-6 sm:p-8">
         <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-accent">
           <ShieldCheck className="w-4 h-4" />
-          <span>Cổng thanh toán giả lập (Dev / Staging)</span>
+          <span>Cổng thanh toán giả lập (Chỉ dành cho môi trường Dev)</span>
         </div>
         <h1 className="mt-2 font-display font-bold text-2xl text-ink">
           Xác nhận giao dịch VietQR / Gateway

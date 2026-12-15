@@ -115,15 +115,22 @@ export async function apiFetch<T = any>(
 
   if (!res.ok) {
     let errBody: any = {};
+    let rawText = '';
     try {
-      errBody = await res.json();
+      rawText = await res.text();
+      errBody = rawText ? JSON.parse(rawText) : {};
     } catch {
       errBody = {};
     }
+    const isMissingDeployment =
+      res.status === 404 && rawText.includes('DEPLOYMENT_NOT_FOUND');
     throw new ApiError(
       res.status,
-      errBody.code || 'INTERNAL_ERROR',
-      errBody.message || `Yêu cầu thất bại (${res.status}).`,
+      errBody.code || (isMissingDeployment ? 'API_DEPLOYMENT_NOT_FOUND' : 'INTERNAL_ERROR'),
+      errBody.message ||
+        (isMissingDeployment
+          ? 'Không tìm thấy máy chủ Backend API (Vercel DEPLOYMENT_NOT_FOUND). Vui lòng kiểm tra domain API trong frontend-web/vercel.json.'
+          : `Yêu cầu thất bại (${res.status}).`),
       errBody.details || {}
     );
   }

@@ -205,7 +205,7 @@ export function JourneyPage({
 
                 {/* Actions */}
                 <div className="mt-4 pt-4 border-t border-parchment flex flex-wrap items-center gap-2.5">
-                  {bk.status === 'pending' && bk.orderRef && (
+                  {bk.status === 'pending' && bk.paymentUrl && bk.orderRef && (
                     <button
                       type="button"
                       onClick={() =>
@@ -214,7 +214,7 @@ export function JourneyPage({
                       className="px-4 min-h-11 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Thanh toán qua Cổng thanh toán</span>
+                      <span>Thanh toán qua Cổng thanh toán (Dev)</span>
                       <ExternalLink className="w-3 h-3" />
                     </button>
                   )}

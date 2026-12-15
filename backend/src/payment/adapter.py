@@ -11,7 +11,7 @@ from src.common.config import get_settings
 
 @dataclass
 class CreatePaymentResult:
-    payment_url: str
+    payment_url: str | None
     gateway_ref: str | None = None
 
 
@@ -47,7 +47,11 @@ class MockPaymentAdapter:
         expires_at: datetime,
     ) -> CreatePaymentResult:
         settings = get_settings()
-        payment_url = f"{settings.PUBLIC_WEB_URL}/dev/mock-pay?order_ref={order_ref}"
+        payment_url = (
+            f"{settings.PUBLIC_WEB_URL}/dev/mock-pay?order_ref={order_ref}"
+            if settings.APP_ENV == "dev"
+            else None
+        )
         return CreatePaymentResult(payment_url=payment_url, gateway_ref=f"MOCK-{order_ref}")
 
     def sign_webhook_bytes(self, raw_body: bytes) -> str:

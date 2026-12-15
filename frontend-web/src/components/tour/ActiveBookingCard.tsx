@@ -52,7 +52,7 @@ export function ActiveBookingCard({
           {formatVND(activeBooking.totalAmount)} · Nội dung: {activeBooking.code}
         </span>
       </div>
-      {activeBooking.orderRef && (
+      {activeBooking.paymentUrl && activeBooking.orderRef ? (
         <button
           type="button"
           onClick={() =>
@@ -61,9 +61,15 @@ export function ActiveBookingCard({
           className="w-full h-11 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <CreditCard className="w-4 h-4" />
-          <span>Thanh toán qua Cổng thanh toán</span>
+          <span>Thanh toán qua Cổng thanh toán (Dev)</span>
           <ExternalLink className="w-3.5 h-3.5" />
         </button>
+      ) : (
+        <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-lg px-3 py-2">
+          Sau khi chuyển khoản đúng số tiền và nội dung{' '}
+          <strong className="font-mono text-ink">{activeBooking.code}</strong>, hệ thống
+          hoặc Super Admin sẽ xác nhận thanh toán và cấp mã QR Check-in cho bạn.
+        </p>
       )}
     </div>
   )}

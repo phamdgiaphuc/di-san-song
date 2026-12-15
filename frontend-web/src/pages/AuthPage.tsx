@@ -230,9 +230,10 @@ export function AuthPage({
               </button>
             </form>
 
+            {import.meta.env.DEV && (
             <div className="pt-4 border-t border-parchment">
               <p className="text-xs font-medium text-ink-muted mb-2.5">
-                Dùng thử nhanh với tài khoản mẫu:
+                Dùng thử nhanh với tài khoản mẫu (môi trường Dev):
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
@@ -276,6 +277,7 @@ export function AuthPage({
                 </a>.
               </p>
             </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSignupSubmit} className="space-y-4">
