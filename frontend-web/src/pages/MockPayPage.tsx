@@ -64,53 +64,53 @@ export function MockPayPage({
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-12">
-      <div className="rounded-2xl border border-[#E4DAC9] bg-[#FFFDF8] p-6 sm:p-8">
-        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-[#AD421E]">
+      <div className="rounded-2xl border border-border-warm bg-surface p-6 sm:p-8">
+        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-accent">
           <ShieldCheck className="w-4 h-4" />
           <span>Cổng thanh toán giả lập (Dev / Staging)</span>
         </div>
-        <h1 className="mt-2 font-display font-bold text-2xl text-[#2C221A]">
+        <h1 className="mt-2 font-display font-bold text-2xl text-ink">
           Xác nhận giao dịch VietQR / Gateway
         </h1>
-        <p className="mt-2 text-sm text-[#6C5E52]">
+        <p className="mt-2 text-sm text-ink-muted">
           Trang này giả lập callback webhook được ký HMAC-SHA256 từ phía server
           (`MOCK_GATEWAY_SECRET`), không để lộ khóa bí mật ra trình duyệt.
         </p>
 
         {loading ? (
-          <p className="mt-6 text-sm text-[#6C5E52]">Đang tải thông tin giao dịch...</p>
+          <p className="mt-6 text-sm text-ink-muted">Đang tải thông tin giao dịch...</p>
         ) : error ? (
-          <p className="mt-6 text-sm text-[#B91C1C] bg-[#FEE2E2] p-3 rounded-lg">{error}</p>
+          <p className="mt-6 text-sm text-danger-strong bg-danger-soft p-3 rounded-lg">{error}</p>
         ) : info ? (
           <div className="mt-6 space-y-4">
-            <div className="rounded-xl bg-[#FBF7EE] border border-[#E4DAC9] p-4 space-y-2 text-sm">
+            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-[#6C5E52]">Mã giao dịch (order_ref)</span>
-                <span className="font-mono font-semibold text-[#2C221A]">{info.order_ref}</span>
+                <span className="text-ink-muted">Mã giao dịch (order_ref)</span>
+                <span className="font-mono font-semibold text-ink">{info.order_ref}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6C5E52]">Mã đơn đặt suất</span>
-                <span className="font-mono font-semibold text-[#2C221A]">{info.booking_code}</span>
+                <span className="text-ink-muted">Mã đơn đặt suất</span>
+                <span className="font-mono font-semibold text-ink">{info.booking_code}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6C5E52]">Số tiền thanh toán</span>
-                <span className="font-mono font-bold text-[#AD421E] text-base">
+                <span className="text-ink-muted">Số tiền thanh toán</span>
+                <span className="font-mono font-bold text-accent text-base">
                   {formatVND(info.amount)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6C5E52]">Trạng thái đơn hiện tại</span>
-                <span className="font-mono text-[#2C221A]">{info.booking_status}</span>
+                <span className="text-ink-muted">Trạng thái đơn hiện tại</span>
+                <span className="font-mono text-ink">{info.booking_status}</span>
               </div>
             </div>
 
             {resultMsg ? (
-              <div className="rounded-xl border border-[#BBF7D0] bg-[#DCFCE7] p-4 text-sm text-[#166534] space-y-3">
+              <div className="rounded-xl border border-success-border bg-success-soft p-4 text-sm text-success-strong space-y-3">
                 <p>{resultMsg}</p>
                 <button
                   type="button"
                   onClick={() => onNavigate('/journey')}
-                  className="px-4 py-2 rounded-lg bg-[#166534] text-white text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
                 >
                   Xem đơn trong Hành trình của tôi
                 </button>
@@ -121,7 +121,7 @@ export function MockPayPage({
                   type="button"
                   disabled={busy}
                   onClick={() => triggerOutcome('PAID', false)}
-                  className="w-full h-11 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-lg bg-success-strong hover:bg-success-hover text-white text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Thanh toán thành công (Webhook PAID)</span>
@@ -130,7 +130,7 @@ export function MockPayPage({
                   type="button"
                   disabled={busy}
                   onClick={() => triggerOutcome('PAID', true)}
-                  className="w-full h-11 rounded-lg border border-[#B45309] bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-lg border border-warning-strong bg-warning-soft hover:bg-warning/20 text-warning text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Clock className="w-4 h-4" />
                   <span>Giả lập thanh toán trễ sau 15 phút (Tạo Refund)</span>
@@ -139,7 +139,7 @@ export function MockPayPage({
                   type="button"
                   disabled={busy}
                   onClick={() => triggerOutcome('FAILED', false)}
-                  className="w-full h-11 rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B] text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 rounded-lg border border-danger-border bg-danger-soft hover:bg-danger-border text-danger text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <XCircle className="w-4 h-4" />
                   <span>Giả lập giao dịch thất bại (FAILED)</span>

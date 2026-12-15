@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.admin.router import dev_router as admin_dev_router
 from src.admin.router import router as admin_router
 from src.common.config import get_settings
 from src.common.db import SessionLocal, init_db
@@ -24,7 +23,7 @@ def create_admin_app() -> FastAPI:
     app = FastAPI(
         title="Di Sản Sống — Admin API",
         version="1.0.0",
-        description="Isolated Admin Application Layer (:8001) with IP allowlist, MFA TOTP, 30-min single session, integrated Super Admin + Analyst.",
+        description="Isolated Admin Application Layer (:8001) with IP allowlist and single active session, integrated Super Admin + Analyst. Runs only on the owner's machine.",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -36,8 +35,6 @@ def create_admin_app() -> FastAPI:
     )
     register_exception_handlers(app)
     app.include_router(admin_router)
-    if settings.APP_ENV == "dev":
-        app.include_router(admin_dev_router)
 
     @app.get("/health")
     def health():

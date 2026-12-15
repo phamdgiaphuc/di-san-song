@@ -5,7 +5,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { StatusPill } from '../ui';
 
 export function ProvidersModerationTab() {
-  const { requestMfaCode } = useAdminAuth();
+  const { confirmAction } = useAdminAuth();
   const [providers, setProviders] = useState<any[]>([]);
   const [commissionInputs, setCommissionInputs] = useState<Record<string, number>>({});
   const [notesInputs, setNotesInputs] = useState<Record<string, string>>({});
@@ -26,15 +26,13 @@ export function ProvidersModerationTab() {
       setMsg({ ok: false, text: 'Vui lòng nhập lý do từ chối hồ sơ.' });
       return;
     }
-    const mfa = await requestMfaCode(
+    if (!(await confirmAction(
       `${action === 'approve' ? 'Duyệt' : 'Từ chối'} làng nghề ${p.business_name}`
-    );
-    if (!mfa) return;
+    ))) return;
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/providers/${p.id}/verify`, {
         method: 'PATCH',
-        mfaToken: mfa,
         body: JSON.stringify({
           action,
           notes: notes.trim() || undefined,
@@ -51,10 +49,10 @@ export function ProvidersModerationTab() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="font-display font-bold text-2xl text-[#2C221A]">
+        <h2 className="font-display font-bold text-2xl text-ink">
           Duyệt hồ sơ Làng nghề
         </h2>
-        <p className="mt-1 text-sm text-[#6C5E52]">
+        <p className="mt-1 text-sm text-ink-muted">
           Nhà cung cấp mới đăng ký ở trạng thái pending và điểm khởi tạo 0/0 cho đến khi được duyệt.
         </p>
       </div>
@@ -63,8 +61,8 @@ export function ProvidersModerationTab() {
         <div
           className={`px-4 py-2.5 rounded-lg text-xs border ${
             msg.ok
-              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-              : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+              ? 'bg-success-soft border-success-border text-success-strong'
+              : 'bg-danger-soft border-danger-border text-danger'
           }`}
         >
           {msg.text}
@@ -75,22 +73,22 @@ export function ProvidersModerationTab() {
         {providers.map((p) => (
           <div
             key={p.id}
-            className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            className="rounded-xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
           >
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="font-display font-bold text-lg text-[#2C221A]">
+                <span className="font-display font-bold text-lg text-ink">
                   {p.business_name}
                 </span>
                 <StatusPill status={p.verification_status} />
               </div>
-              <p className="text-xs text-[#6C5E52]">
+              <p className="text-xs text-ink-muted">
                 {p.artisan_name} · Nghề: {p.craft} · {p.address} · SĐT: {p.phone}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs text-[#6C5E52] flex items-center gap-1">
+              <label className="text-xs text-ink-muted flex items-center gap-1">
                 <span>Chiết khấu %:</span>
                 <input
                   type="number"
@@ -103,7 +101,7 @@ export function ProvidersModerationTab() {
                       [p.id]: Number(e.target.value),
                     }))
                   }
-                  className="w-16 h-8 px-2 rounded border border-[#DDD1BE] font-mono text-xs bg-[#FBF7EE]"
+                  className="w-16 h-11 px-2 rounded border border-border font-mono text-xs bg-canvas"
                 />
               </label>
               <input
@@ -113,12 +111,12 @@ export function ProvidersModerationTab() {
                   setNotesInputs((prev) => ({ ...prev, [p.id]: e.target.value }))
                 }
                 placeholder="Ghi chú duyệt / lý do từ chối..."
-                className="h-8 px-2.5 rounded border border-[#DDD1BE] text-xs bg-[#FBF7EE]"
+                className="h-11 px-2.5 rounded border border-border text-xs bg-canvas"
               />
               <button
                 type="button"
                 onClick={() => handleVerify(p, 'approve')}
-                className="h-8 px-3 rounded-lg bg-[#166534] text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                className="h-11 px-3 rounded-lg bg-success-strong text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Duyệt</span>
@@ -126,7 +124,7 @@ export function ProvidersModerationTab() {
               <button
                 type="button"
                 onClick={() => handleVerify(p, 'reject')}
-                className="h-8 px-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                className="h-11 px-3 rounded-lg border border-danger-border bg-danger-soft text-danger text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
               >
                 <XCircle className="w-3.5 h-3.5" />
                 <span>Từ chối</span>

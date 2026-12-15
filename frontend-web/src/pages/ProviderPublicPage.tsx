@@ -26,13 +26,13 @@ export function ProviderPublicPage({
   if (!provider) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#2C221A]">
+        <h1 className="font-display text-2xl font-bold text-ink">
           Không tìm thấy làng nghề
         </h1>
         <button
           type="button"
           onClick={() => onNavigate('/leaderboard')}
-          className="mt-4 px-5 py-2.5 rounded-lg bg-[#AD421E] text-[#FFFDF8] text-sm cursor-pointer"
+          className="mt-4 px-5 min-h-11 py-2.5 rounded-lg bg-accent text-surface text-sm cursor-pointer"
         >
           Về bảng xếp hạng
         </button>
@@ -62,24 +62,24 @@ export function ProviderPublicPage({
       <button
         type="button"
         onClick={() => onNavigate('/leaderboard')}
-        className="inline-flex items-center gap-1.5 text-sm text-[#6C5E52] hover:text-[#2C221A] mb-6 cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink mb-6 cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Bảng xếp hạng làng nghề</span>
       </button>
 
-      <div className="rounded-2xl border border-[#E4DAC9] bg-[#FFFDF8] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="rounded-2xl border border-border-warm bg-surface p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold tracking-[0.14em] text-[#AD421E] uppercase">
+          <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">
             Làng nghề {provider.craft} · Hạng #{entry?.rank || 1}
           </p>
-          <h1 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-[#2C221A]">
+          <h1 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-ink">
             {provider.name}
           </h1>
-          <p className="mt-1 text-sm font-medium text-[#2C221A]">
+          <p className="mt-1 text-sm font-medium text-ink">
             {provider.artisanName}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6C5E52]">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5" />
               {provider.address}
@@ -105,13 +105,13 @@ export function ProviderPublicPage({
                   key={action}
                   type="button"
                   onClick={() => interact(action, label)}
-                  className="px-3.5 py-1.5 rounded-lg border border-[#DDD1BE] bg-[#FBF7EE] hover:border-[#AD421E] text-xs font-medium cursor-pointer"
+                  className="px-3.5 min-h-11 py-1.5 rounded-lg border border-border bg-canvas hover:border-accent text-xs font-medium cursor-pointer"
                 >
                   {text}
                 </button>
               ))}
               {interactMsg && (
-                <span role="status" className="text-xs text-[#166534]">
+                <span role="status" className="text-xs text-success-strong">
                   {interactMsg}
                 </span>
               )}
@@ -126,11 +126,11 @@ export function ProviderPublicPage({
             size="lg"
           />
           <div className="text-right">
-            <p className="text-xs text-[#6C5E52]">Điểm tuần</p>
-            <p className="font-mono font-bold text-3xl text-[#AD421E] tabular-nums">
+            <p className="text-xs text-ink-muted">Điểm tuần</p>
+            <p className="font-mono font-bold text-3xl text-accent tabular-nums">
               {entry?.weeklyScore.toFixed(1)}
             </p>
-            <p className="text-xs text-[#6C5E52] mt-1 tabular-nums">
+            <p className="text-xs text-ink-muted mt-1 tabular-nums">
               {entry?.reviewCount || 0} đánh giá xác thực
             </p>
           </div>
@@ -138,7 +138,7 @@ export function ProviderPublicPage({
       </div>
 
       <section className="mt-12">
-        <h2 className="font-display font-bold text-2xl text-[#2C221A] mb-6">
+        <h2 className="font-display font-bold text-2xl text-ink mb-6">
           Trải nghiệm đang mở tại {provider.name}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -155,18 +155,18 @@ export function ProviderPublicPage({
         </div>
       </section>
 
-      <section className="mt-12 pt-8 border-t border-[#E4DAC9]">
-        <h2 className="font-display font-bold text-2xl text-[#2C221A] mb-5">
+      <section className="mt-12 pt-8 border-t border-border-warm">
+        <h2 className="font-display font-bold text-2xl text-ink mb-5">
           Đánh giá từ khách đã tham gia ({providerReviews.length})
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {providerReviews.map((rev) => (
             <div
               key={rev.id}
-              className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5"
+              className="rounded-xl border border-border-warm bg-surface p-5"
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-[#2C221A]">
+                <span className="font-semibold text-sm text-ink">
                   {rev.visitorName}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
@@ -178,8 +178,8 @@ export function ProviderPublicPage({
                 {rev.comment}
               </p>
               {rev.providerReply && (
-                <div className="mt-3 pt-3 border-t border-[#EFE6D6] text-xs text-[#6C5E52]">
-                  <span className="font-semibold text-[#AD421E]">
+                <div className="mt-3 pt-3 border-t border-parchment text-xs text-ink-muted">
+                  <span className="font-semibold text-accent">
                     {provider.name} trả lời:{' '}
                   </span>
                   {rev.providerReply}

@@ -3,11 +3,7 @@ from sqlalchemy import text
 
 from src.auth.models import Role
 from tests.conftest import (
-    CONTENT_MGR_SECRET,
-    SUPER_ADMIN_1_SECRET,
-    SUPER_ADMIN_2_SECRET,
     login_admin,
-    totp_now,
 )
 
 
@@ -30,7 +26,7 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
     assert r_pub.json()["details"]["reason"] == "admin_account"
 
     # Super Admin accesses integrated Analyst endpoints + Audit + Config
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456", SUPER_ADMIN_1_SECRET)
+    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
     h_sa1 = {"Authorization": f"Bearer {sa1['access_token']}"}
     assert "super_admin" in sa1["user"]["roles"]
 
@@ -45,7 +41,7 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
     assert csv_res.text.startswith("\ufeff")
 
     # Content Manager gets 403 on Analytics, Refunds, Config, Audit; allowed on Provider/Tour moderation
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456", CONTENT_MGR_SECRET)
+    cm = login_admin(adm, "content@disansong.vn", "Content@123456")
     h_cm = {"Authorization": f"Bearer {cm['access_token']}"}
     assert adm.get("/api/v1/admin/analytics/overview", headers=h_cm).status_code == 403
     assert adm.get("/api/v1/admin/refunds", headers=h_cm).status_code == 403
@@ -55,7 +51,7 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
     # Content Manager cannot delete user (Super Admin only)
     del_res = adm.post(
         "/api/v1/admin/users/user-visitor-2/action",
-        headers={**h_cm, "X-MFA-Token": totp_now(CONTENT_MGR_SECRET)},
+        headers={**h_cm},
         json={"action": "delete"},
     )
     assert del_res.status_code == 403
@@ -63,8 +59,8 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
 
 def test_single_admin_session_enforced(test_env):
     adm = test_env["admin"]
-    sess1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456", SUPER_ADMIN_1_SECRET)
-    sess2 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456", SUPER_ADMIN_1_SECRET)
+    sess1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
+    sess2 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
 
     # First session is revoked immediately when second login happens
     r1 = adm.get("/api/v1/admin/me", headers={"Authorization": f"Bearer {sess1['access_token']}"})
@@ -77,7 +73,7 @@ def test_dual_approval_refund_and_immutable_audit_hash_chain(test_env):
     adm = test_env["admin"]
     SessionLocal = test_env["SessionLocal"]
 
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456", SUPER_ADMIN_1_SECRET)
+    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
     h_sa1 = {"Authorization": f"Bearer {sa1['access_token']}"}
 
     # Dry-run large refund (1,200,000 > 1,000,000 threshold)
@@ -89,7 +85,7 @@ def test_dual_approval_refund_and_immutable_audit_hash_chain(test_env):
     # First approval by SA1 keeps status pending
     app1 = adm.patch(
         "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa1, "X-MFA-Token": totp_now(SUPER_ADMIN_1_SECRET)},
+        headers={**h_sa1},
         json={"action": "approve", "preview_token": token1},
     )
     assert app1.status_code == 200
@@ -99,20 +95,20 @@ def test_dual_approval_refund_and_immutable_audit_hash_chain(test_env):
     # Same approver SA1 cannot approve a second time -> SAME_APPROVER
     app_dup = adm.patch(
         "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa1, "X-MFA-Token": totp_now(SUPER_ADMIN_1_SECRET)},
+        headers={**h_sa1},
         json={"action": "approve", "preview_token": token1},
     )
     assert app_dup.status_code == 409
     assert app_dup.json()["code"] == "SAME_APPROVER"
 
     # Second distinct Super Admin (SA2) runs dry-run & approves -> approved -> scheduler processes -> done!
-    sa2 = login_admin(adm, "superadmin2@disansong.vn", "Admin@123456", SUPER_ADMIN_2_SECRET)
+    sa2 = login_admin(adm, "superadmin2@disansong.vn", "Admin@123456")
     h_sa2 = {"Authorization": f"Bearer {sa2['access_token']}"}
     dry2 = adm.post("/api/v1/admin/refunds/ref-large-late-1/dry-run", headers=h_sa2)
     assert dry2.status_code == 200
     app2 = adm.patch(
         "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa2, "X-MFA-Token": totp_now(SUPER_ADMIN_2_SECRET)},
+        headers={**h_sa2},
         json={"action": "approve", "preview_token": dry2.json()["preview_token"]},
     )
     assert app2.status_code == 200

@@ -5,7 +5,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { StatusPill } from '../ui';
 
 export function BookingsManagementTab() {
-  const { requestMfaCode } = useAdminAuth();
+  const { confirmAction } = useAdminAuth();
   const [bookings, setBookings] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -21,13 +21,11 @@ export function BookingsManagementTab() {
   }, [load]);
 
   const handleConfirmPayment = async (booking: any) => {
-    const mfa = await requestMfaCode(`Xác nhận thanh toán đơn ${booking.code}`);
-    if (!mfa) return;
+    if (!(await confirmAction(`Xác nhận thanh toán đơn ${booking.code}`))) return;
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/bookings/${booking.id}/confirm-payment`, {
         method: 'POST',
-        mfaToken: mfa,
         body: JSON.stringify({
           note: 'Super Admin đối soát chuyển khoản thành công',
           allow_expired_override: false,
@@ -59,18 +57,18 @@ export function BookingsManagementTab() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display font-bold text-2xl text-[#2C221A]">
+          <h2 className="font-display font-bold text-2xl text-ink">
             Đơn đặt & Thanh toán
           </h2>
-          <p className="mt-1 text-sm text-[#6C5E52] max-w-2xl">
-            Chỉ Super Admin mới có quyền xác nhận thanh toán thủ công (yêu cầu MFA TOTP và ghi Audit Log).
+          <p className="mt-1 text-sm text-ink-muted max-w-2xl">
+            Chỉ Super Admin mới có quyền xác nhận thanh toán thủ công (ghi Audit Log).
           </p>
         </div>
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-[#FFFDF8] border border-[#DDD1BE] text-xs"
+            className="h-11 px-3 rounded-lg bg-surface border border-border text-xs"
           >
             <option value="">Tất cả trạng thái</option>
             <option value="pending">Chờ thanh toán</option>
@@ -84,9 +82,9 @@ export function BookingsManagementTab() {
           <button
             type="button"
             onClick={handleRunSweeper}
-            className="h-9 px-3.5 rounded-lg border border-[#DDD1BE] bg-[#FFFDF8] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-11 px-3.5 rounded-lg border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#AD421E]" />
+            <RefreshCw className="w-3.5 h-3.5 text-accent" />
             <span>Quét giữ chỗ hết hạn</span>
           </button>
         </div>
@@ -96,18 +94,18 @@ export function BookingsManagementTab() {
         <div
           className={`px-4 py-2.5 rounded-lg text-xs border ${
             msg.ok
-              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-              : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+              ? 'bg-success-soft border-success-border text-success-strong'
+              : 'bg-danger-soft border-danger-border text-danger'
           }`}
         >
           {msg.text}
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] shadow-[var(--shadow-soft)]">
+      <div className="overflow-x-auto rounded-xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="bg-[#F7F0E3] border-b border-[#E4DAC9] text-[#6C5E52]">
+            <tr className="bg-cream border-b border-border-warm text-ink-muted">
               <th className="py-3 px-4">Mã đơn</th>
               <th className="py-3 px-4">Khách hàng</th>
               <th className="py-3 px-4">Tour / Làng nghề</th>
@@ -116,19 +114,19 @@ export function BookingsManagementTab() {
               <th className="py-3 px-4 text-right">Thao tác</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EFE6D6]">
+          <tbody className="divide-y divide-parchment">
             {bookings.map((b) => (
               <tr key={b.id}>
                 <td className="py-3 px-4 font-mono font-bold whitespace-nowrap">{b.code}</td>
                 <td className="py-3 px-4">
-                  <p className="font-medium text-[#2C221A]">{b.visitor_name}</p>
-                  <p className="text-[11px] text-[#6C5E52] font-mono">
+                  <p className="font-medium text-ink">{b.visitor_name}</p>
+                  <p className="text-[11px] text-ink-muted font-mono">
                     {b.visitor_phone} · {b.guests} khách
                   </p>
                 </td>
                 <td className="py-3 px-4">
                   <p className="font-medium">{b.tour_title}</p>
-                  <p className="text-[11px] text-[#6C5E52]">{b.provider_name}</p>
+                  <p className="text-[11px] text-ink-muted">{b.provider_name}</p>
                 </td>
                 <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
                   {formatVND(b.total_price ?? b.total_amount)}
@@ -144,13 +142,13 @@ export function BookingsManagementTab() {
                     <button
                       type="button"
                       onClick={() => handleConfirmPayment(b)}
-                      className="px-3 py-1.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      className="px-3 min-h-11 py-1.5 rounded-lg bg-success-strong hover:bg-success-hover text-white text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Xác nhận thanh toán</span>
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#6C5E52]">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
                       <Clock className="w-3 h-3" /> Đã xử lý
                     </span>
                   )}
@@ -160,7 +158,7 @@ export function BookingsManagementTab() {
           </tbody>
         </table>
         {bookings.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-[#6C5E52]">
+          <p className="px-4 py-10 text-center text-sm text-ink-muted">
             Không có đơn nào khớp bộ lọc hiện tại.
           </p>
         )}

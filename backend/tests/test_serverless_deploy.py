@@ -17,11 +17,12 @@ STRONG = {
 }
 
 
-def test_staging_serverless_requires_jobs_secret():
+def test_staging_serverless_requires_jobs_secret(monkeypatch):
+    monkeypatch.delenv("JOBS_SECRET", raising=False)
     with pytest.raises(pydantic.ValidationError):
-        Settings(APP_ENV="staging", SERVERLESS=True, **STRONG)
+        Settings(_env_file=None, APP_ENV="staging", SERVERLESS=True, **STRONG)
     # With a jobs secret it validates.
-    Settings(APP_ENV="staging", SERVERLESS=True, JOBS_SECRET="j" * 32, **STRONG)
+    Settings(_env_file=None, APP_ENV="staging", SERVERLESS=True, JOBS_SECRET="j" * 32, **STRONG)
 
 
 def _patch_settings(monkeypatch, jobs_secret: str):
@@ -56,6 +57,15 @@ def test_run_jobs_with_correct_secret(test_env, monkeypatch):
     assert "expired_holds" in body
 
 
+def test_vercel_json_routes_every_path_to_the_function():
+    """Without a catch-all rewrite, /internal/run-jobs and /api/v1/* never reach api/index.py (Vercel 404)."""
+    import json
+    from pathlib import Path
+
+    cfg = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text(encoding="utf-8"))
+    assert {"source": "/(.*)", "destination": "/api/index"} in cfg["rewrites"]
+
+
 def test_gen_secrets_output_is_valid_for_staging_serverless():
     from cryptography.hazmat.primitives import serialization
 
@@ -64,6 +74,6 @@ def test_gen_secrets_output_is_valid_for_staging_serverless():
     values = generate()
     assert len({values[n] for n in SECRET_NAMES}) == len(SECRET_NAMES)  # all distinct
     # Single-line PEM with literal \n (as pasted into .env / Vercel) must load as a real key.
-    cfg = Settings(APP_ENV="staging", SERVERLESS=True, **values)
+    cfg = Settings(_env_file=None, APP_ENV="staging", SERVERLESS=True, **values)
     key = serialization.load_pem_private_key(cfg.CHECKIN_SIGNING_PRIVATE_KEY_PEM.encode(), password=None)
     assert key.curve.name == "secp256r1"

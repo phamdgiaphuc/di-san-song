@@ -17,7 +17,6 @@ from src.audit.service import write_audit_log
 from src.auth.models import Role, User, UserRole
 from src.auth.service import assign_role, normalize_phone
 from src.common.db import SessionLocal, init_db
-from src.security.mfa import build_otpauth_uri, generate_totp_secret
 from src.security.passwords import hash_password
 from src.seed import seed_reference_data
 
@@ -36,15 +35,12 @@ def create_first_super_admin(db: Session, *, email: str, phone: str, name: str, 
     if already:
         raise ValueError("A super_admin already exists; create further admins through the admin API.")
 
-    secret = generate_totp_secret()
     clean_email = email.strip().lower()
     user = User(
         email=clean_email,
         phone=normalize_phone(phone),
         password_hash=hash_password(password),
         full_name=name.strip(),
-        mfa_enabled=True,
-        mfa_secret=secret,
         email_verified=True,
         phone_verified=True,
     )
@@ -60,7 +56,7 @@ def create_first_super_admin(db: Session, *, email: str, phone: str, name: str, 
         new_value={"email": clean_email},
     )
     db.commit()
-    return {"user_id": user.id, "mfa_secret": secret, "otpauth_uri": build_otpauth_uri(secret, clean_email)}
+    return {"user_id": user.id}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,7 +79,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
     print(f"super_admin created: {out['user_id']}")
-    print(f"Add this to an authenticator app NOW (shown once): {out['otpauth_uri']}")
     return 0
 
 

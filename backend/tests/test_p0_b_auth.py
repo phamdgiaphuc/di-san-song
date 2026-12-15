@@ -10,7 +10,7 @@ from src.auth.service import OTP_MAX_ATTEMPTS, issue_otp
 from src.common.errors import AppError
 from src.common.config import Settings
 from src.common.time_utils import utc_now
-from tests.conftest import CONTENT_MGR_SECRET, login_admin, login_public, totp_now
+from tests.conftest import login_admin, login_public
 
 
 def _register(pub, phone: str, role: str = "customer", **extra):
@@ -133,13 +133,13 @@ def test_approved_seed_provider_still_works(test_env):
 
 
 # ---------------- content_manager vs super_admin ----------------
-@pytest.mark.parametrize("action", ["lock", "unlock", "delete", "reset_mfa"])
+@pytest.mark.parametrize("action", ["lock", "unlock", "delete"])
 def test_content_manager_cannot_act_on_super_admin(test_env, action):
     adm = test_env["admin"]
-    tok = login_admin(adm, "content@disansong.vn", "Content@123456", CONTENT_MGR_SECRET)["access_token"]
+    tok = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
     res = adm.post(
         "/api/v1/admin/users/user-superadmin-2/action",
-        headers={"Authorization": f"Bearer {tok}", "X-MFA-Token": totp_now(CONTENT_MGR_SECRET)},
+        headers={"Authorization": f"Bearer {tok}"},
         json={"action": action, "reason": "x"},
     )
     assert res.status_code == 403, res.text
@@ -149,10 +149,10 @@ def test_content_manager_cannot_act_on_super_admin(test_env, action):
 
 def test_content_manager_can_still_lock_a_customer(test_env):
     adm = test_env["admin"]
-    tok = login_admin(adm, "content@disansong.vn", "Content@123456", CONTENT_MGR_SECRET)["access_token"]
+    tok = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
     res = adm.post(
         "/api/v1/admin/users/user-visitor-1/action",
-        headers={"Authorization": f"Bearer {tok}", "X-MFA-Token": totp_now(CONTENT_MGR_SECRET)},
+        headers={"Authorization": f"Bearer {tok}"},
         json={"action": "lock", "reason": "spam"},
     )
     assert res.status_code == 200, res.text

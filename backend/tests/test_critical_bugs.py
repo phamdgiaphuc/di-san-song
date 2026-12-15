@@ -6,11 +6,8 @@ from src.payment.models import Refund
 from src.scheduler.jobs import sweep_expired_holds
 from src.tour.models import Tour, TourSession
 from tests.conftest import (
-    CONTENT_MGR_SECRET,
-    SUPER_ADMIN_1_SECRET,
     login_admin,
     login_public,
-    totp_now,
 )
 
 
@@ -44,23 +41,21 @@ def test_bug1_customer_and_provider_cannot_confirm_payment_only_super_admin_or_w
     assert adm.post(f"/api/v1/admin/bookings/{bk['id']}/confirm-payment", headers=headers_cust).status_code in (401, 403)
 
     # Content Manager also gets 403 on manual payment confirm
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456", CONTENT_MGR_SECRET)
+    cm = login_admin(adm, "content@disansong.vn", "Content@123456")
     res_cm = adm.post(
         f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
         headers={
             "Authorization": f"Bearer {cm['access_token']}",
-            "X-MFA-Token": totp_now(CONTENT_MGR_SECRET),
         },
     )
     assert res_cm.status_code == 403
 
-    # Super Admin confirms payment with MFA -> confirmed
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456", SUPER_ADMIN_1_SECRET)
+    # Super Admin confirms payment -> confirmed
+    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
     res_sa = adm.post(
         f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
         headers={
             "Authorization": f"Bearer {sa1['access_token']}",
-            "X-MFA-Token": totp_now(SUPER_ADMIN_1_SECRET),
         },
         json={"note": "Đã đối soát chuyển khoản VietQR"},
     )

@@ -19,5 +19,9 @@ jobs:
           JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
         run: |
           test -n "$API_URL" && test -n "$JOBS_SECRET" || { echo "set repo secrets API_URL and JOBS_SECRET"; exit 1; }
-          curl --silent --show-error --fail --max-time 90 -X POST \
-            -H "X-Jobs-Secret: $JOBS_SECRET" "$API_URL/internal/run-jobs"
+          url="${API_URL%/}/internal/run-jobs"
+          status=$(curl --silent --show-error --max-time 90 -o response.txt -w "%{http_code}" \
+            -X POST -H "X-Jobs-Secret: $JOBS_SECRET" "$url")
+          echo "POST $url -> HTTP $status"
+          cat response.txt; echo
+          test "$status" = "200"

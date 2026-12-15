@@ -4,7 +4,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { StatusPill } from '../ui';
 
 export function ToursModerationTab() {
-  const { requestMfaCode } = useAdminAuth();
+  const { confirmAction } = useAdminAuth();
   const [tours, setTours] = useState<any[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -24,13 +24,11 @@ export function ToursModerationTab() {
       setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối bản sửa.' });
       return;
     }
-    const mfa = await requestMfaCode(`Duyệt bản sửa tour "${tour.title}" (${action})`);
-    if (!mfa) return;
+    if (!(await confirmAction(`Duyệt bản sửa tour "${tour.title}" (${action})`))) return;
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/tours/${tour.id}/revision`, {
         method: 'POST',
-        mfaToken: mfa,
         body: JSON.stringify({ action, notes: note || undefined }),
       });
       setMsg({ ok: true, text: `Đã xử lý bản sửa của "${tour.title}" (${action}).` });
@@ -49,13 +47,11 @@ export function ToursModerationTab() {
       setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối tour.' });
       return;
     }
-    const mfa = await requestMfaCode(`Kiểm duyệt tour "${tour.title}" (${action})`);
-    if (!mfa) return;
+    if (!(await confirmAction(`Kiểm duyệt tour "${tour.title}" (${action})`))) return;
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/tours/${tour.id}/moderate`, {
         method: 'PATCH',
-        mfaToken: mfa,
         body: JSON.stringify({ action, notes: note.trim() || undefined }),
       });
       setMsg({ ok: true, text: `Đã cập nhật tour "${tour.title}" (${action}).` });
@@ -67,7 +63,7 @@ export function ToursModerationTab() {
 
   return (
     <div className="space-y-5">
-      <h2 className="font-display font-bold text-2xl text-[#2C221A]">
+      <h2 className="font-display font-bold text-2xl text-ink">
         Kiểm duyệt trải nghiệm
       </h2>
 
@@ -75,8 +71,8 @@ export function ToursModerationTab() {
         <div
           className={`px-4 py-2.5 rounded-lg text-xs border ${
             msg.ok
-              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-              : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+              ? 'bg-success-soft border-success-border text-success-strong'
+              : 'bg-danger-soft border-danger-border text-danger'
           }`}
         >
           {msg.text}
@@ -87,18 +83,18 @@ export function ToursModerationTab() {
         {tours.map((t) => (
           <div
             key={t.id}
-            className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            className="rounded-xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
           >
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-display font-bold text-lg text-[#2C221A]">{t.title}</span>
+                <span className="font-display font-bold text-lg text-ink">{t.title}</span>
                 <StatusPill status={t.status} />
               </div>
-              <p className="text-xs text-[#6C5E52]">
+              <p className="text-xs text-ink-muted">
                 {t.provider_name} · {t.craft} · {formatVND(t.price_per_person)} · {t.duration_minutes}p
               </p>
               {t.has_pending_revision && (
-                <div className="text-xs text-[#B45309] bg-[#FEF3C7] rounded-lg px-3 py-2 space-y-1">
+                <div className="text-xs text-warning-strong bg-warning-soft rounded-lg px-3 py-2 space-y-1">
                   <p className="font-semibold">Bản sửa chờ duyệt:</p>
                   {Object.entries(t.pending_changes || {}).map(([k, v]) => (
                     <p key={k} className="break-all">
@@ -106,10 +102,10 @@ export function ToursModerationTab() {
                     </p>
                   ))}
                   <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={() => handleRevision(t, 'approve')} className="h-7 px-3 rounded-lg bg-[#166534] text-white font-medium cursor-pointer">
+                    <button type="button" onClick={() => handleRevision(t, 'approve')} className="h-11 px-3 rounded-lg bg-success-strong text-white font-medium cursor-pointer">
                       Duyệt bản sửa
                     </button>
-                    <button type="button" onClick={() => handleRevision(t, 'reject')} className="h-7 px-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] font-medium cursor-pointer">
+                    <button type="button" onClick={() => handleRevision(t, 'reject')} className="h-11 px-3 rounded-lg border border-danger-border bg-danger-soft text-danger font-medium cursor-pointer">
                       Từ chối bản sửa
                     </button>
                   </div>
@@ -123,21 +119,21 @@ export function ToursModerationTab() {
                 value={notes[t.id] || ''}
                 onChange={(e) => setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
                 placeholder="Ghi chú kiểm duyệt..."
-                className="h-8 px-2.5 rounded border border-[#DDD1BE] text-xs bg-[#FBF7EE]"
+                className="h-11 px-2.5 rounded border border-border text-xs bg-canvas"
               />
               {(t.status === 'pending_review' || t.status === 'draft') && (
                 <>
                   <button
                     type="button"
                     onClick={() => handleModerate(t, 'publish')}
-                    className="h-8 px-3 rounded-lg bg-[#166534] text-white text-xs font-medium cursor-pointer"
+                    className="h-11 px-3 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
                   >
                     Duyệt xuất bản
                   </button>
                   <button
                     type="button"
                     onClick={() => handleModerate(t, 'reject')}
-                    className="h-8 px-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] text-xs font-medium cursor-pointer"
+                    className="h-11 px-3 rounded-lg border border-danger-border bg-danger-soft text-danger text-xs font-medium cursor-pointer"
                   >
                     Từ chối
                   </button>
@@ -147,7 +143,7 @@ export function ToursModerationTab() {
                 <button
                   type="button"
                   onClick={() => handleModerate(t, 'suspend')}
-                  className="h-8 px-3 rounded-lg bg-[#B45309] text-white text-xs font-medium cursor-pointer"
+                  className="h-11 px-3 rounded-lg bg-warning-solid text-white text-xs font-medium cursor-pointer"
                 >
                   Tạm đình chỉ
                 </button>
@@ -156,7 +152,7 @@ export function ToursModerationTab() {
                 <button
                   type="button"
                   onClick={() => handleModerate(t, 'reinstate')}
-                  className="h-8 px-3 rounded-lg bg-[#166534] text-white text-xs font-medium cursor-pointer"
+                  className="h-11 px-3 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
                 >
                   Khôi phục
                 </button>
@@ -165,7 +161,7 @@ export function ToursModerationTab() {
                 <button
                   type="button"
                   onClick={() => handleModerate(t, 'archive')}
-                  className="h-8 px-3 rounded-lg border border-[#DDD1BE] text-xs text-[#6C5E52] cursor-pointer"
+                  className="h-11 px-3 rounded-lg border border-border text-xs text-ink-muted cursor-pointer"
                 >
                   Lưu trữ
                 </button>

@@ -30,10 +30,10 @@ export function AuditLogsTab() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display font-bold text-2xl text-[#2C221A]">
+          <h2 className="font-display font-bold text-2xl text-ink">
             Nhật ký Audit bất biến
           </h2>
-          <p className="text-xs text-[#6C5E52]">
+          <p className="text-xs text-ink-muted">
             Mỗi thao tác Admin & đọc dữ liệu PII được băm nối chuỗi SHA-256 (`prev_hash` → `hash`)
             và khóa chống UPDATE/DELETE tại tầng CSDL.
           </p>
@@ -41,7 +41,7 @@ export function AuditLogsTab() {
         <button
           type="button"
           onClick={handleVerifyChain}
-          className="px-4 py-2 rounded-lg bg-[#166534] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-4 min-h-11 py-2 rounded-lg bg-success-strong text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
         >
           <ShieldCheck className="w-4 h-4" />
           <span>Xác minh Hash Chain</span>
@@ -52,8 +52,8 @@ export function AuditLogsTab() {
         <div
           className={`px-4 py-3 rounded-xl border text-xs flex items-center gap-2 ${
             chainResult.ok
-              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-              : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+              ? 'bg-success-soft border-success-border text-success-strong'
+              : 'bg-danger-soft border-danger-border text-danger'
           }`}
         >
           {chainResult.ok ? (
@@ -72,10 +72,10 @@ export function AuditLogsTab() {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-[#E4DAC9] bg-[#FFFDF8]">
+      <div className="overflow-x-auto rounded-xl border border-border-warm bg-surface">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="bg-[#F7F0E3] border-b border-[#E4DAC9] text-[#6C5E52]">
+            <tr className="bg-cream border-b border-border-warm text-ink-muted">
               <th className="py-3 px-3">ID</th>
               <th className="py-3 px-3">Hành động</th>
               <th className="py-3 px-3">Đối tượng</th>
@@ -84,14 +84,14 @@ export function AuditLogsTab() {
               <th className="py-3 px-3">Thời gian</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EFE6D6]">
+          <tbody className="divide-y divide-parchment">
             {logs.map((row) => (
               <tr key={row.id}>
                 <td className="py-2.5 px-3 font-mono">#{row.id}</td>
-                <td className="py-2.5 px-3 font-mono font-semibold text-[#AD421E]">
+                <td className="py-2.5 px-3 font-mono font-semibold text-accent">
                   {row.action}
                   {row.is_pii_read && (
-                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] text-[10px]">
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-warning-soft text-warning text-[10px]">
                       PII
                     </span>
                   )}
@@ -99,10 +99,10 @@ export function AuditLogsTab() {
                 <td className="py-2.5 px-3 font-mono">
                   {row.entity_type} {row.entity_id ? `(${row.entity_id.slice(0, 12)})` : ''}
                 </td>
-                <td className="py-2.5 px-3 font-mono text-[11px] text-[#6C5E52]">
+                <td className="py-2.5 px-3 font-mono text-[11px] text-ink-muted">
                   {row.actor_id || 'system'}
                 </td>
-                <td className="py-2.5 px-3 font-mono text-[11px] text-[#6C5E52]">
+                <td className="py-2.5 px-3 font-mono text-[11px] text-ink-muted">
                   {row.hash.slice(0, 16)}…
                 </td>
                 <td className="py-2.5 px-3 font-mono text-[11px]">

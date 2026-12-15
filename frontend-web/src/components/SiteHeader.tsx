@@ -25,14 +25,14 @@ export function SiteHeader({
   const navLinkClass = (active: boolean) =>
     `whitespace-nowrap shrink-0 text-sm font-medium transition-colors py-1.5 border-b-2 ${
       active
-        ? 'text-[#2C221A] border-[#AD421E]'
-        : 'text-[#6C5E52] border-transparent hover:text-[#2C221A]'
+        ? 'text-ink border-accent'
+        : 'text-ink-muted border-transparent hover:text-ink'
     }`;
 
   return (
     <header
-      className={`sticky top-0 z-40 bg-[#FBF7EE]/90 backdrop-blur-md border-b transition-shadow duration-300 ${
-        scrolled ? 'border-[#E4DAC9] shadow-[var(--shadow-soft)]' : 'border-transparent'
+      className={`sticky top-0 z-40 bg-canvas/90 backdrop-blur-md border-b transition-shadow duration-300 ${
+        scrolled ? 'border-border-warm shadow-[var(--shadow-soft)]' : 'border-transparent'
       }`}
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
@@ -43,10 +43,10 @@ export function SiteHeader({
             e.preventDefault();
             onNavigate(brand.homePath);
           }}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#AD421E] rounded"
+          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent rounded"
         >
           <span
-            className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#C2552B] to-[#913415] text-[#FFFDF8] flex items-center justify-center shrink-0 shadow-sm"
+            className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#C2552B] to-accent-hover text-surface flex items-center justify-center shrink-0 shadow-sm"
             aria-hidden="true"
           >
             <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
@@ -55,12 +55,12 @@ export function SiteHeader({
             </svg>
           </span>
           <span className="flex flex-col leading-none">
-            <span className="font-display font-bold text-lg text-[#2C221A] tracking-tight">
+            <span className="font-display font-bold text-lg text-ink tracking-tight">
               {brand.title}
             </span>
             <span
               className={`text-[11px] font-medium tracking-wide mt-0.5 ${
-                isProvider ? 'text-[#AD421E]' : 'text-[#6C5E52]'
+                isProvider ? 'text-accent' : 'text-ink-muted'
               }`}
             >
               {brand.subtitle}
@@ -86,8 +86,8 @@ export function SiteHeader({
                 aria-current={currentPath.startsWith('/provider') ? 'page' : undefined}
                 className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-lg transition-colors ${
                   currentPath.startsWith('/provider')
-                    ? 'bg-[#AD421E] text-[#FFFDF8]'
-                    : 'bg-[#F9EBE4] text-[#AD421E] hover:bg-[#F2DCD0]'
+                    ? 'bg-accent text-surface'
+                    : 'bg-accent-soft text-accent hover:bg-accent/20'
                 }`}
               >
                 <Store className="w-3.5 h-3.5 shrink-0" />
@@ -198,9 +198,9 @@ export function SiteHeader({
         <div className="flex items-center gap-3 shrink-0">
           {currentUser ? (
             <div className="flex items-center gap-3">
-              <span className="hidden sm:inline-flex items-center gap-2 text-xs font-medium text-[#2C221A] truncate max-w-[200px]">
+              <span className="hidden sm:inline-flex items-center gap-2 text-xs font-medium text-ink truncate max-w-[200px]">
                 <span
-                  className="w-7 h-7 rounded-full bg-[#F9EBE4] text-[#AD421E] inline-flex items-center justify-center text-xs font-semibold shrink-0"
+                  className="w-7 h-7 rounded-full bg-accent-soft text-accent inline-flex items-center justify-center text-xs font-semibold shrink-0"
                   aria-hidden="true"
                 >
                   {currentUser.name.trim().charAt(0).toUpperCase()}
@@ -214,7 +214,7 @@ export function SiteHeader({
                   onNavigate('/');
                 }}
                 aria-label="Đăng xuất"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DDD1BE] bg-[#FFFDF8] text-xs font-medium text-[#2C221A] hover:border-[#AD421E] transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-surface text-xs font-medium text-ink hover:border-accent transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Đăng xuất</span>
@@ -227,7 +227,7 @@ export function SiteHeader({
                 e.preventDefault();
                 onNavigate('/auth');
               }}
-              className="inline-flex items-center justify-center px-5 py-2 rounded-lg bg-[#AD421E] hover:bg-[#913415] text-[#FFFDF8] text-sm font-medium shadow-sm hover:shadow transition-all whitespace-nowrap shrink-0 min-h-[40px]"
+              className="inline-flex items-center justify-center px-5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-surface text-sm font-medium shadow-sm hover:shadow transition-[background-color,box-shadow,transform] duration-200 ease-out active:scale-[0.97] whitespace-nowrap shrink-0 min-h-[40px]"
             >
               Đăng nhập
             </a>
@@ -239,7 +239,7 @@ export function SiteHeader({
       <nav
         key={isProvider ? 'mobile-nav-provider' : 'mobile-nav-user'}
         aria-label="Điều hướng di động"
-        className="md:hidden border-t border-[#E4DAC9] bg-[#FBF7EE] px-4 py-2 flex items-center gap-5 overflow-x-auto"
+        className="mobile-nav md:hidden border-t border-border-warm bg-canvas px-4 py-1 flex items-center gap-5 overflow-x-auto"
       >
         {isProvider ? (
           <>
@@ -249,7 +249,7 @@ export function SiteHeader({
                 e.preventDefault();
                 onNavigate('/provider');
               }}
-              className="whitespace-nowrap shrink-0 text-xs font-semibold text-[#AD421E]"
+              className="whitespace-nowrap shrink-0 text-xs font-semibold text-accent"
             >
               Provider
             </a>
@@ -260,7 +260,7 @@ export function SiteHeader({
                   e.preventDefault();
                   onNavigate(`/providers/${currentProvider.id}`);
                 }}
-                className="whitespace-nowrap shrink-0 text-xs font-medium text-[#2C221A]"
+                className="whitespace-nowrap shrink-0 text-xs font-medium text-ink"
               >
                 Trang làng nghề
               </a>
@@ -271,7 +271,7 @@ export function SiteHeader({
                 e.preventDefault();
                 onNavigate('/leaderboard');
               }}
-              className="whitespace-nowrap shrink-0 text-xs font-medium text-[#2C221A]"
+              className="whitespace-nowrap shrink-0 text-xs font-medium text-ink"
             >
               Bảng xếp hạng
             </a>
@@ -284,7 +284,7 @@ export function SiteHeader({
                 e.preventDefault();
                 onNavigate('/tours');
               }}
-              className="whitespace-nowrap shrink-0 text-xs font-medium text-[#2C221A]"
+              className="whitespace-nowrap shrink-0 text-xs font-medium text-ink"
             >
               Trải nghiệm
             </a>
@@ -294,7 +294,7 @@ export function SiteHeader({
                 e.preventDefault();
                 onNavigate('/leaderboard');
               }}
-              className="whitespace-nowrap shrink-0 text-xs font-medium text-[#2C221A]"
+              className="whitespace-nowrap shrink-0 text-xs font-medium text-ink"
             >
               Bảng xếp hạng
             </a>
@@ -305,7 +305,7 @@ export function SiteHeader({
                   e.preventDefault();
                   onNavigate('/journey');
                 }}
-                className="whitespace-nowrap shrink-0 text-xs font-semibold text-[#AD421E]"
+                className="whitespace-nowrap shrink-0 text-xs font-semibold text-accent"
               >
                 Hành trình
               </a>
@@ -317,7 +317,7 @@ export function SiteHeader({
                   e.preventDefault();
                   onNavigate('/passport');
                 }}
-                className="whitespace-nowrap shrink-0 text-xs font-medium text-[#2C221A]"
+                className="whitespace-nowrap shrink-0 text-xs font-medium text-ink"
               >
                 Hộ chiếu Di sản
               </a>

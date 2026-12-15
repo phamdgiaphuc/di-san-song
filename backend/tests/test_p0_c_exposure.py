@@ -5,7 +5,7 @@ from src.auth.models import User
 from src.passport.models import Interaction, WeeklyRanking
 from src.passport.service import compute_weekly_rankings
 from src.tour.models import Provider, Tour, TourRevision
-from tests.conftest import CONTENT_MGR_SECRET, login_admin, login_public, totp_now
+from tests.conftest import login_admin, login_public
 
 PRIVATE_PROVIDER_KEYS = {"user_id", "phone", "commission_rate", "verification_notes", "bank_name", "bank_account", "bank_owner"}
 PROVIDER_ID = "a0000000-0000-4000-8000-000000000001"
@@ -185,8 +185,8 @@ def test_admin_reviews_revision(test_env, decision):
     tid, title, price, phone = _published_tour_of_provider(test_env)
     tok = login_public(pub, phone, "provider123")["access_token"]
     pub.patch(f"/api/v1/provider/tours/{tid}", headers=_auth(tok), json={"title": "Bản sửa được duyệt", "price_per_person": price + 1000})
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456", CONTENT_MGR_SECRET)["access_token"]
-    h = {**_auth(cm), "X-MFA-Token": totp_now(CONTENT_MGR_SECRET)}
+    cm = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
+    h = {**_auth(cm)}
     body = {"action": decision, "notes": "ly do" if decision == "reject" else None}
     res = adm.post(f"/api/v1/admin/tours/{tid}/revision", headers=h, json=body)
     assert res.status_code == 200, res.text
@@ -196,7 +196,7 @@ def test_admin_reviews_revision(test_env, decision):
     else:
         assert live["title"] == title and live["price_per_person"] == price
     # nothing left pending; reviewing again is a conflict
-    assert adm.post(f"/api/v1/admin/tours/{tid}/revision", headers={**_auth(cm), "X-MFA-Token": totp_now(CONTENT_MGR_SECRET)}, json=body).status_code == 409
+    assert adm.post(f"/api/v1/admin/tours/{tid}/revision", headers={**_auth(cm)}, json=body).status_code == 409
 
 
 def test_provider_cannot_review_revision(test_env):

@@ -11,7 +11,6 @@ from src.common.time_utils import utc_now
 
 PUBLIC_ACCESS_MINUTES = 15
 PUBLIC_REFRESH_DAYS = 7
-ADMIN_ACCESS_MINUTES = 30
 
 
 def hash_refresh_token(token: str) -> str:
@@ -53,22 +52,17 @@ def decode_public_access_token(token: str) -> dict[str, Any]:
         raise AppError(401, "UNAUTHORIZED", "Token xác thực không hợp lệ.") from exc
 
 
-def create_admin_access_token(
-    user_id: str, roles: list[str], session_id: str
-) -> tuple[str, int]:
+def create_admin_access_token(user_id: str, roles: list[str], session_id: str) -> str:
+    """Admin tokens carry no `exp`: validity is controlled only by the revocable AuthSession row."""
     settings = get_settings()
-    now = utc_now()
-    expires_in = ADMIN_ACCESS_MINUTES * 60
     payload = {
         "sub": user_id,
         "roles": roles,
         "sid": session_id,
         "kind": "admin",
-        "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=ADMIN_ACCESS_MINUTES)).timestamp()),
+        "iat": int(utc_now().timestamp()),
     }
-    token = jwt.encode(payload, settings.ADMIN_JWT_SECRET_KEY, algorithm="HS256")
-    return token, expires_in
+    return jwt.encode(payload, settings.ADMIN_JWT_SECRET_KEY, algorithm="HS256")
 
 
 def decode_admin_access_token(token: str) -> dict[str, Any]:
@@ -80,7 +74,5 @@ def decode_admin_access_token(token: str) -> dict[str, Any]:
         if payload.get("kind") != "admin":
             raise AppError(401, "UNAUTHORIZED", "Token không hợp lệ cho Admin API.")
         return payload
-    except jwt.ExpiredSignatureError as exc:
-        raise AppError(401, "UNAUTHORIZED", "Phiên Admin 30 phút đã hết hạn.") from exc
     except jwt.InvalidTokenError as exc:
         raise AppError(401, "UNAUTHORIZED", "Token Admin không hợp lệ.") from exc

@@ -5,17 +5,100 @@
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
+  /* Same palette roles as frontend-web; keep the two apps visually one system. */
+  --color-canvas: #fbf7ee;
+  --color-surface: #fffdf8;
+  --color-surface-muted: #f2eadc;
+  --color-ink: #2c221a;
+  --color-ink-muted: #6c5e52;
+  --color-border-warm: #e4dac9;
+  --color-border: #ddd1be;
+  --color-accent: #ad421e;
+  --color-accent-hover: #913415;
+  --color-accent-soft: #f9ebe4;
+
+  /* Semantic status roles: text always sits on its own -soft ground at AA contrast. */
+  --color-success: #25613a;
+  --color-success-soft: #e6f1e7;
+  --color-success-strong: #166534;
+  --color-success-hover: #14532d;
+  --color-success-border: #bbf7d0;
+  --color-warning: #8a5a0b;
+  --color-warning-soft: #fbefd5;
+  --color-warning-strong: #b45309;
+  --color-warning-solid: #b45309;
+  --color-danger: #9b2c20;
+  --color-danger-soft: #fbe4e1;
+  --color-danger-strong: #b91c1c;
+  --color-danger-border: #fca5a5;
+  --color-info: #1f4e79;
+  --color-info-soft: #e3edf7;
+  --color-neutral: #5f5247;
+  --color-neutral-soft: #efe9df;
+  --color-teal: #0f766e;
+  --color-teal-soft: #ccfbf1;
+
+  /* Always-dark panels (provider CTA, admin sidebar/login): never theme-inverted. */
+  --color-night: #2c221a;
+  --color-night-text: #d9cdbe;
+  --color-night-accent: #f2b48f;
+  --color-cream: #f7f0e3;
+  --color-parchment: #efe6d6;
+  --color-warning-border: #fcd34d;
+
+  /* Warm-tinted elevation: shadows use the ink hue, never pure black. */
   --shadow-soft: 0 1px 2px rgb(44 34 26 / 0.05), 0 4px 12px -2px rgb(44 34 26 / 0.06);
   --shadow-lift: 0 2px 4px rgb(44 34 26 / 0.05), 0 16px 32px -8px rgb(44 34 26 / 0.16);
+  --shadow-float: 0 24px 48px -16px rgb(120 52 24 / 0.35);
+}
+
+/* Dark theme: same role tokens, warm-dark values. Every text/soft pair stays >= 4.5:1.
+   Unlayered on purpose so these win over the layered @theme defaults. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-canvas: #1d1611;
+    --color-surface: #2b2119;
+    --color-surface-muted: #3d2f22;
+    --color-ink: #f6eddd;
+    --color-ink-muted: #c8b294;
+    --color-border-warm: #54432f;
+    --color-border: #68543c;
+    --color-accent: #ec8a5c;
+    --color-accent-hover: #f49d74;
+    --color-accent-soft: #53301f;
+    --color-success: #93d3ab;
+    --color-success-soft: #21392a;
+    --color-success-strong: #2f7d52;
+    --color-success-hover: #256b44;
+    --color-success-border: #4a7a5c;
+    --color-warning: #edb84f;
+    --color-warning-soft: #4d3a14;
+    --color-warning-strong: #e0a83e;
+    --color-warning-solid: #8a5a0b;
+    --color-danger: #f29a8f;
+    --color-danger-soft: #4d241e;
+    --color-danger-strong: #c2493c;
+    --color-danger-border: #8a4a42;
+    --color-info: #93c2e8;
+    --color-info-soft: #22394f;
+    --color-neutral: #cdb59c;
+    --color-neutral-soft: #3a3128;
+    --color-teal: #5fd3c0;
+    --color-teal-soft: #1d3d38;
+    --color-cream: #3a2c1f;
+    --color-parchment: #463526;
+    --color-warning-border: #8a6a2a;
+  }
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #fbf7ee;
-    color: #2c221a;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
-    color-scheme: light;
+    color-scheme: light dark;
   }
 
   h1, h2, h3, .font-display {
@@ -30,13 +113,13 @@
 
 /* One consistent keyboard focus ring. */
 :where(a, button, [role="tab"], summary):focus-visible {
-  outline: 2px solid #ad421e;
+  outline: 2px solid var(--color-accent);
   outline-offset: 3px;
   border-radius: 8px;
 }
 :where(input, select, textarea):focus {
   outline: none;
-  border-color: #ad421e;
+  border-color: var(--color-accent);
   box-shadow: 0 0 0 3px rgb(173 66 30 / 0.16);
 }
 
@@ -82,6 +165,12 @@ main table tbody tr:hover {
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
   border-radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  .skeleton {
+    background: linear-gradient(90deg, #3a2d22 25%, #4d3b2b 50%, #3a2d22 75%);
+    background-size: 200% 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

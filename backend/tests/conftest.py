@@ -2,9 +2,17 @@ import os
 import sys
 from pathlib import Path
 
-import pyotp
 import pytest
 from fastapi.testclient import TestClient
+
+# Pin the test environment BEFORE any src import so a developer's local backend/.env
+# (e.g. APP_ENV=staging with a real Neon DATABASE_URL) can never leak into the suite.
+os.environ.update(
+    APP_ENV="dev",
+    PAYMENT_GATEWAY="mock",
+    SERVERLESS="false",
+    DATABASE_URL="sqlite:///./.pytest_unused.db",
+)
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
@@ -17,12 +25,7 @@ from src.common.db import create_db_engine, init_db  # noqa: E402
 from src import main_admin, main_api  # noqa: E402
 from src.main_admin import create_admin_app  # noqa: E402
 from src.main_api import create_public_app  # noqa: E402
-from src.seed import (  # noqa: E402
-    CONTENT_MGR_SECRET,
-    SUPER_ADMIN_1_SECRET,
-    SUPER_ADMIN_2_SECRET,
-    seed_database,
-)
+from src.seed import seed_database  # noqa: E402
 
 
 @pytest.fixture()
@@ -77,25 +80,10 @@ def login_public(client: TestClient, identifier: str, password: str) -> dict:
     return res.json()
 
 
-def login_admin(client: TestClient, email: str, password: str, secret: str) -> dict:
-    code = pyotp.TOTP(secret).now()
-    res = client.post(
-        "/api/v1/admin/login",
-        json={"email": email, "password": password, "mfa_code": code},
-    )
+def login_admin(client: TestClient, email: str, password: str) -> dict:
+    res = client.post("/api/v1/admin/login", json={"email": email, "password": password})
     assert res.status_code == 200, res.text
     return res.json()
 
 
-def totp_now(secret: str) -> str:
-    return pyotp.TOTP(secret).now()
-
-
-__all__ = [
-    "SUPER_ADMIN_1_SECRET",
-    "SUPER_ADMIN_2_SECRET",
-    "CONTENT_MGR_SECRET",
-    "login_public",
-    "login_admin",
-    "totp_now",
-]
+__all__ = ["login_public", "login_admin"]

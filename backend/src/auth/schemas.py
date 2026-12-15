@@ -34,7 +34,6 @@ class VerifyOtpRequest(BaseModel):
 class AdminLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
-    mfa_code: str = Field(pattern=r"^\d{6}$")
 
 
 class UserProfileOut(BaseModel):
@@ -45,7 +44,6 @@ class UserProfileOut(BaseModel):
     cccd: str | None
     roles: list[str]
     provider_id: str | None = None
-    mfa_enabled: bool
     status: str
     email_verified: bool
     created_at: str

@@ -18,7 +18,7 @@ import {
   getBookableTourSlots,
 } from '../utils/workflow';
 import { QrCodeSvg } from '../components/HeritageVisuals';
-import { HoldCountdown } from './TourDetailPage';
+import { HoldCountdown } from '../components/tour/HoldCountdown';
 
 export function JourneyPage({
   onNavigate,
@@ -75,15 +75,15 @@ export function JourneyPage({
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
-      <div className="pb-6 border-b border-[#E4DAC9] flex flex-wrap items-end justify-between gap-4">
+      <div className="pb-6 border-b border-border-warm flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-[#AD421E] uppercase">
+          <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">
             Hành trình của {currentUser.name}
           </p>
-          <h1 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-[#2C221A]">
+          <h1 className="mt-2 font-display font-bold text-3xl sm:text-4xl text-ink">
             Quản lý đơn đặt & Vé QR
           </h1>
-          <p className="mt-2 text-sm text-[#6C5E52]">
+          <p className="mt-2 text-sm text-ink-muted">
             Theo dõi trạng thái giữ chỗ 15 phút, thanh toán qua cổng thanh toán, hủy hoàn tiền
             theo chính sách (≥48h: 100%, 24–48h: 50%, &lt;24h: 0%) và gửi đánh giá sau check-in.
           </p>
@@ -91,7 +91,7 @@ export function JourneyPage({
         <button
           type="button"
           onClick={() => onNavigate('/tours')}
-          className="px-4 py-2.5 rounded-lg bg-[#AD421E] hover:bg-[#913415] text-white text-sm font-medium cursor-pointer"
+          className="px-4 min-h-11 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium cursor-pointer"
         >
           Đặt thêm trải nghiệm
         </button>
@@ -102,8 +102,8 @@ export function JourneyPage({
           role="status"
           className={`mt-6 px-4 py-3 rounded-xl text-sm border ${
             feedback.ok
-              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-              : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+              ? 'bg-success-soft border-success-border text-success-strong'
+              : 'bg-danger-soft border-danger-border text-danger'
           }`}
         >
           {feedback.text}
@@ -111,14 +111,14 @@ export function JourneyPage({
       )}
 
       {myBookings.length === 0 ? (
-        <div className="mt-10 rounded-2xl border border-[#E4DAC9] bg-[#FFFDF8] p-10 text-center">
-          <p className="font-display font-semibold text-lg text-[#2C221A]">
+        <div className="mt-10 rounded-2xl border border-border-warm bg-surface p-10 text-center">
+          <p className="font-display font-semibold text-lg text-ink">
             Bạn chưa có đơn trải nghiệm nào
           </p>
           <button
             type="button"
             onClick={() => onNavigate('/tours')}
-            className="mt-4 px-5 py-2.5 rounded-lg bg-[#AD421E] text-white text-sm font-medium cursor-pointer"
+            className="mt-4 px-5 min-h-11 py-2.5 rounded-lg bg-accent text-white text-sm font-medium cursor-pointer"
           >
             Khám phá 12 làng nghề
           </button>
@@ -143,12 +143,12 @@ export function JourneyPage({
             return (
               <div
                 key={bk.id}
-                className="rounded-2xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 sm:p-6"
+                className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6"
               >
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                   <div className="space-y-1.5 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[#2C221A]">
+                      <span className="font-mono text-sm font-bold text-ink">
                         {bk.code}
                       </span>
                       <span
@@ -157,24 +157,24 @@ export function JourneyPage({
                         {statusMeta?.label || bk.status}
                       </span>
                       {bk.refundAmount ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#CCFBF1] text-[#0F766E]">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-teal-soft text-teal">
                           Hoàn tiền: {formatVND(bk.refundAmount)} ({bk.paymentStatus})
                         </span>
                       ) : null}
                     </div>
 
-                    <h2 className="font-display font-bold text-xl text-[#2C221A]">
+                    <h2 className="font-display font-bold text-xl text-ink">
                       {tour?.title || 'Trải nghiệm làng nghề'}
                     </h2>
-                    <p className="text-sm text-[#6C5E52]">
+                    <p className="text-sm text-ink-muted">
                       {provider?.name} · {bk.guests} khách ·{' '}
-                      <span className="font-mono font-semibold text-[#2C221A]">
+                      <span className="font-mono font-semibold text-ink">
                         {formatVND(bk.totalAmount)}
                       </span>
                     </p>
                     {slot && (
-                      <p className="text-xs text-[#6C5E52] inline-flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-[#AD421E]" />
+                      <p className="text-xs text-ink-muted inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-accent" />
                         {formatSlotDate(slot.date)} · {slot.startTime} (UTC+7)
                       </p>
                     )}
@@ -194,9 +194,9 @@ export function JourneyPage({
 
                   {/* Real QR only when confirmed */}
                   {bk.status === 'confirmed' && bk.checkinToken && (
-                    <div className="flex flex-col items-center p-3 rounded-xl bg-[#FBF7EE] border border-[#E4DAC9] shrink-0">
+                    <div className="flex flex-col items-center p-3 rounded-xl bg-canvas border border-border-warm shrink-0">
                       <QrCodeSvg value={bk.checkinToken} size={112} />
-                      <span className="mt-1.5 font-mono text-[11px] text-[#6C5E52]">
+                      <span className="mt-1.5 font-mono text-[11px] text-ink-muted">
                         QR Check-in ES256
                       </span>
                     </div>
@@ -204,14 +204,14 @@ export function JourneyPage({
                 </div>
 
                 {/* Actions */}
-                <div className="mt-4 pt-4 border-t border-[#EFE6D6] flex flex-wrap items-center gap-2.5">
+                <div className="mt-4 pt-4 border-t border-parchment flex flex-wrap items-center gap-2.5">
                   {bk.status === 'pending' && bk.orderRef && (
                     <button
                       type="button"
                       onClick={() =>
                         onNavigate(`/dev/mock-pay?order_ref=${encodeURIComponent(bk.orderRef!)}`)
                       }
-                      className="px-4 py-2 rounded-lg bg-[#AD421E] hover:bg-[#913415] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 min-h-11 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
                       <span>Thanh toán qua Cổng thanh toán</span>
@@ -220,7 +220,7 @@ export function JourneyPage({
                   )}
 
                   {bk.status === 'pending' && (
-                    <span className="text-xs text-[#B45309] inline-flex items-center gap-1">
+                    <span className="text-xs text-warning-strong inline-flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       Giữ chỗ đến{' '}
                       {new Date(bk.holdExpiresAt).toLocaleTimeString('vi-VN', {
@@ -237,7 +237,7 @@ export function JourneyPage({
                       onClick={() =>
                         setReschedulingId(reschedulingId === bk.id ? null : bk.id)
                       }
-                      className="px-3.5 py-2 rounded-lg border border-[#DDD1BE] bg-[#FBF7EE] text-xs font-medium text-[#2C221A] inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 min-h-11 py-2 rounded-lg border border-border bg-canvas text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Đổi khung giờ</span>
@@ -248,7 +248,7 @@ export function JourneyPage({
                     <button
                       type="button"
                       onClick={() => handleCancel(bk.id, policy.policyNote)}
-                      className="px-3.5 py-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs font-medium text-[#991B1B] inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 min-h-11 py-2 rounded-lg border border-danger-border bg-danger-soft text-xs font-medium text-danger inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>
@@ -263,7 +263,7 @@ export function JourneyPage({
                       onClick={() =>
                         setReviewingId(reviewingId === bk.id ? null : bk.id)
                       }
-                      className="px-3.5 py-2 rounded-lg bg-[#2C221A] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 min-h-11 py-2 rounded-lg bg-night text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Star className="w-3.5 h-3.5" />
                       <span>Viết đánh giá</span>
@@ -272,19 +272,19 @@ export function JourneyPage({
                 </div>
 
                 {(bk.status === 'pending' || bk.status === 'confirmed') && (
-                  <p className="mt-2 text-[11px] text-[#6C5E52]">{policy.policyNote}</p>
+                  <p className="mt-2 text-[11px] text-ink-muted">{policy.policyNote}</p>
                 )}
 
                 {reschedulingId === bk.id && (
-                  <div className="mt-4 p-4 rounded-xl bg-[#FBF7EE] border border-[#E4DAC9] space-y-2">
-                    <p className="text-xs font-semibold text-[#2C221A]">Chọn khung giờ mới:</p>
+                  <div className="mt-4 p-4 rounded-xl bg-canvas border border-border-warm space-y-2">
+                    <p className="text-xs font-semibold text-ink">Chọn khung giờ mới:</p>
                     <div className="flex flex-wrap gap-2">
                       {bookableSlots.map((ns) => (
                         <button
                           key={ns.id}
                           type="button"
                           onClick={() => handleReschedule(bk.id, ns.id)}
-                          className="px-3 py-1.5 rounded-lg border border-[#DDD1BE] bg-white hover:border-[#AD421E] text-xs cursor-pointer"
+                          className="px-3 min-h-11 py-1.5 rounded-lg border border-border bg-white hover:border-accent text-xs cursor-pointer"
                         >
                           {formatSlotDate(ns.date)} · {ns.startTime} (còn {getSlotRemaining(ns)})
                         </button>
@@ -294,9 +294,9 @@ export function JourneyPage({
                 )}
 
                 {reviewingId === bk.id && (
-                  <div className="mt-4 p-4 rounded-xl bg-[#FBF7EE] border border-[#E4DAC9] space-y-3">
+                  <div className="mt-4 p-4 rounded-xl bg-canvas border border-border-warm space-y-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-[#2C221A]">Chọn số sao:</span>
+                      <span className="text-xs font-medium text-ink">Chọn số sao:</span>
                       {[1, 2, 3, 4, 5].map((n) => (
                         <button
                           key={n}
@@ -308,7 +308,7 @@ export function JourneyPage({
                             className={`w-5 h-5 ${
                               n <= rating
                                 ? 'fill-[#C97B2B] text-[#C97B2B]'
-                                : 'text-[#DDD1BE]'
+                                : 'text-border'
                             }`}
                           />
                         </button>
@@ -319,12 +319,12 @@ export function JourneyPage({
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       placeholder="Chia sẻ cảm nhận thực tế về buổi trải nghiệm..."
-                      className="w-full p-3 rounded-lg bg-white border border-[#DDD1BE] text-sm"
+                      className="w-full p-3 rounded-lg bg-white border border-border text-sm"
                     />
                     <button
                       type="button"
                       onClick={() => handleReviewSubmit(bk.id)}
-                      className="px-4 py-2 rounded-lg bg-[#AD421E] text-white text-xs font-medium cursor-pointer"
+                      className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
                     >
                       Gửi đánh giá
                     </button>

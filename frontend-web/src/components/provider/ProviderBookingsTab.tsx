@@ -4,11 +4,9 @@ import { useApp } from '../../context/AppContext';
 import type { Booking, CraftDeliveryStatus, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND } from '../../utils/business';
 import { BOOKING_STATUS_META, CRAFT_DELIVERY_LABELS } from '../../utils/workflow';
-import {
-  CraftReturnQueuePanel,
-  QrCameraScannerButton,
-  SessionCheckInPanel,
-} from '../ProviderOperationsPanels';
+import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
+import { QrCameraScannerButton } from './QrCameraScannerButton';
+import { SessionCheckInPanel } from './SessionCheckInPanel';
 
 export function ProviderBookingsTab({
   bookings,
@@ -57,14 +55,14 @@ export function ProviderBookingsTab({
   return (
     <div className="space-y-6">
       {/* QR Check-in Bar */}
-      <div className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 space-y-4">
+      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display font-bold text-lg text-[#2C221A] flex items-center gap-2">
-              <QrCode className="w-5 h-5 text-[#AD421E]" />
+            <h2 className="font-display font-bold text-lg text-ink flex items-center gap-2">
+              <QrCode className="w-5 h-5 text-accent" />
               <span>Quét mã QR Check-in & Đóng dấu hoàn tất</span>
             </h2>
-            <p className="text-xs text-[#6C5E52] mt-1">
+            <p className="text-xs text-ink-muted mt-1">
               Hỗ trợ quét QR ký số ES256 (dùng 1 lần) hoặc nhập mã đơn `DSS-XXXXXX`. Chỉ đơn
               đã xác nhận thanh toán (`confirmed`) mới check-in được.
             </p>
@@ -83,12 +81,12 @@ export function ProviderBookingsTab({
             value={qrInput}
             onChange={(e) => setQrInput(e.target.value)}
             placeholder="Dán token QR ES256 hoặc mã đơn DSS-XXXXXX..."
-            className="flex-1 h-10 px-3.5 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-xs focus:outline-none focus:border-[#AD421E]"
+            className="flex-1 h-11 px-3.5 rounded-lg bg-canvas border border-border font-mono text-xs focus:outline-none focus:border-accent"
           />
           <button
             type="button"
             onClick={() => handleQrSubmit(qrInput, 'checkin')}
-            className="h-10 px-4 rounded-lg bg-[#AD421E] hover:bg-[#913415] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-11 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>Xác nhận Check-in</span>
@@ -96,7 +94,7 @@ export function ProviderBookingsTab({
           <button
             type="button"
             onClick={() => handleQrSubmit(qrInput, 'stamp')}
-            className="h-10 px-4 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-11 px-4 rounded-lg bg-success-strong hover:bg-success-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Stamp className="w-4 h-4" />
             <span>Hoàn tất & Đóng dấu</span>
@@ -108,8 +106,8 @@ export function ProviderBookingsTab({
             role="status"
             className={`px-3.5 py-2.5 rounded-lg text-xs font-medium border ${
               feedback.ok
-                ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#166534]'
-                : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+                ? 'bg-success-soft border-success-border text-success-strong'
+                : 'bg-danger-soft border-danger-border text-danger'
             }`}
           >
             {feedback.text}
@@ -134,19 +132,19 @@ export function ProviderBookingsTab({
       />
 
       {/* Bookings List */}
-      <div className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 space-y-4">
+      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h3 className="font-display font-bold text-lg text-[#2C221A]">
+          <h3 className="font-display font-bold text-lg text-ink">
             Danh sách đơn đặt của xưởng ({filtered.length})
           </h3>
           <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-[#6C5E52] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm mã đơn, tên khách, SĐT..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-xs"
+              className="w-full h-11 pl-9 pr-3 rounded-lg bg-canvas border border-border text-xs"
             />
           </div>
         </div>
@@ -159,22 +157,22 @@ export function ProviderBookingsTab({
             return (
               <div
                 key={bk.id}
-                className="rounded-xl border border-[#E4DAC9] bg-[#FBF7EE] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="rounded-xl border border-border-warm bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-[#2C221A]">{bk.code}</span>
+                    <span className="font-mono text-sm font-bold text-ink">{bk.code}</span>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${meta?.cls || ''}`}>
                       {meta?.label || bk.status}
                     </span>
                   </div>
-                  <p className="text-sm font-semibold text-[#2C221A]">
+                  <p className="text-sm font-semibold text-ink">
                     {tour?.title} · {bk.visitorName} ({bk.guests} khách)
                   </p>
-                  <p className="text-xs text-[#6C5E52]">
+                  <p className="text-xs text-ink-muted">
                     SĐT: {bk.visitorPhone} · CCCD: {bk.visitorCccd} ·{' '}
                     {slot ? `${formatSlotDate(slot.date)} ${slot.startTime}` : ''} ·{' '}
-                    <span className="font-mono font-semibold text-[#2C221A]">
+                    <span className="font-mono font-semibold text-ink">
                       {formatVND(bk.totalAmount)}
                     </span>
                   </p>
@@ -182,7 +180,7 @@ export function ProviderBookingsTab({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {bk.status === 'pending' && (
-                    <span className="text-xs text-[#B45309] bg-[#FEF3C7] px-3 py-1.5 rounded-lg">
+                    <span className="text-xs text-warning-strong bg-warning-soft px-3 py-1.5 rounded-lg">
                       Chờ khách thanh toán / Super Admin đối soát
                     </span>
                   )}
@@ -190,7 +188,7 @@ export function ProviderBookingsTab({
                     <button
                       type="button"
                       onClick={() => handleQrSubmit(bk.code, 'checkin')}
-                      className="px-3.5 py-2 rounded-lg bg-[#AD421E] text-white text-xs font-medium cursor-pointer"
+                      className="px-3.5 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
                     >
                       Check-in ngay
                     </button>
@@ -199,7 +197,7 @@ export function ProviderBookingsTab({
                     <button
                       type="button"
                       onClick={() => handleQrSubmit(bk.id, 'stamp')}
-                      className="px-3.5 py-2 rounded-lg bg-[#166534] text-white text-xs font-medium cursor-pointer"
+                      className="px-3.5 min-h-11 py-2 rounded-lg bg-success-strong text-white text-xs font-medium cursor-pointer"
                     >
                       Hoàn tất & Đóng dấu
                     </button>
@@ -214,7 +212,7 @@ export function ProviderBookingsTab({
                         )
                       }
                       aria-label="Cập nhật thành phẩm"
-                      className="h-8 px-2 rounded-lg border border-[#DDD1BE] bg-white text-xs"
+                      className="h-11 px-2 rounded-lg border border-border bg-white text-xs"
                     >
                       {Object.entries(CRAFT_DELIVERY_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>

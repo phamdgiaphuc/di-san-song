@@ -43,11 +43,11 @@ function CraftWoodcutArtwork({ craft }: { craft?: CraftCategory | string }) {
     >
       <div className="absolute inset-0 lattice opacity-70" aria-hidden="true" />
       <div
-        className="relative w-20 h-20 rounded-full bg-[#FFFDF8]/90 border-2 border-[#AD421E] p-1 shadow-sm"
+        className="relative w-20 h-20 rounded-full bg-[#FFFDF8]/90 border-2 border-accent p-1 shadow-sm"
         aria-hidden="true"
       >
-        <div className="w-full h-full rounded-full border border-dashed border-[#AD421E]/70 flex items-center justify-center">
-          <svg viewBox="0 0 24 24" className="w-8 h-8 fill-none stroke-[#AD421E]" strokeWidth="1.8">
+        <div className="w-full h-full rounded-full border border-dashed border-accent/70 flex items-center justify-center">
+          <svg viewBox="0 0 24 24" className="w-8 h-8 fill-none stroke-accent" strokeWidth="1.8">
             <path d="M7 10c0-3 2-5 5-5s5 2 5 5c0 4-2 7-2 9H9c0-2-2-5-2-9Z" />
             <path d="M9 19h6" />
           </svg>
@@ -101,21 +101,21 @@ export function HeritageStampSeal({
   const dim = size === 'sm' ? 'w-20 h-20' : size === 'lg' ? 'w-32 h-32' : 'w-28 h-28';
   return (
     <div
-      className={`${dim} rounded-full bg-[#FFFDF8] border-2 border-[#AD421E] p-1 shadow-md flex items-center justify-center select-none`}
+      className={`${dim} rounded-full bg-surface border-2 border-accent p-1 shadow-md flex items-center justify-center select-none`}
       aria-label={`Con dấu Hộ chiếu Di sản ${title}`}
     >
-      <div className="w-full h-full rounded-full border border-dashed border-[#AD421E]/75 flex flex-col items-center justify-center text-center px-1.5">
-        <span className="text-[9px] font-semibold tracking-[0.12em] text-[#AD421E] uppercase leading-none">
+      <div className="w-full h-full rounded-full border border-dashed border-accent/75 flex flex-col items-center justify-center text-center px-1.5">
+        <span className="text-[9px] font-semibold tracking-[0.12em] text-accent uppercase leading-none">
           Hộ chiếu
         </span>
-        <span className="font-display font-bold text-sm text-[#AD421E] leading-tight mt-0.5 truncate max-w-full">
+        <span className="font-display font-bold text-sm text-accent leading-tight mt-0.5 truncate max-w-full">
           Di sản
         </span>
-        <span className="text-[10px] font-medium text-[#2C221A] leading-tight mt-0.5 truncate max-w-full">
+        <span className="text-[10px] font-medium text-ink leading-tight mt-0.5 truncate max-w-full">
           {title}
         </span>
         {size === 'lg' && (
-          <span className="text-[8px] text-[#6C5E52] leading-tight truncate max-w-full">
+          <span className="text-[8px] text-ink-muted leading-tight truncate max-w-full">
             {location}
           </span>
         )}
@@ -178,7 +178,7 @@ export function QrCodeSvg({
       viewBox={`0 0 ${total} ${total}`}
       role="img"
       aria-label={`Mã QR ${value}`}
-      className="bg-white rounded-lg border border-[#E4DAC9]"
+      className="bg-white rounded-lg border border-border-warm"
     >
       <rect width={total} height={total} fill="#FFFFFF" />
       {rects}

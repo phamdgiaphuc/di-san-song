@@ -53,7 +53,19 @@ export function clearStoredTokens() {
   }
 }
 
-async function tryRefreshAccessToken(): Promise<string | null> {
+// Refresh tokens rotate (one use only), so concurrent 401s must share a single refresh call.
+let refreshInFlight: Promise<string | null> | null = null;
+
+function tryRefreshAccessToken(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = requestNewAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function requestNewAccessToken(): Promise<string | null> {
   const { refreshToken } = getStoredTokens();
   if (!refreshToken) return null;
   try {

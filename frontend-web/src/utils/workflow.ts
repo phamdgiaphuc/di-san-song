@@ -314,10 +314,10 @@ export const CRAFT_DELIVERY_LABELS: Record<
   CraftDeliveryStatus,
   { label: string; cls: string; stepIndex: number }
 > = {
-  none: { label: 'Mang về ngay tại xưởng', cls: 'text-[#6C5E52] bg-[#EFE6D6]', stepIndex: 0 },
+  none: { label: 'Mang về ngay tại xưởng', cls: 'text-ink-muted bg-parchment', stepIndex: 0 },
   crafting: {
     label: 'Đang phơi / nung hoàn thiện',
-    cls: 'text-[#B45309] bg-[#FEF3C7]',
+    cls: 'text-warning-strong bg-warning-soft',
     stepIndex: 1,
   },
   ready_pickup: {
@@ -327,12 +327,12 @@ export const CRAFT_DELIVERY_LABELS: Record<
   },
   shipped: {
     label: 'Đã gửi vận chuyển về nhà',
-    cls: 'text-[#AD421E] bg-[#F9EBE4]',
+    cls: 'text-accent bg-accent-soft',
     stepIndex: 3,
   },
   delivered: {
     label: 'Khách đã nhận thành phẩm',
-    cls: 'text-[#166534] bg-[#DCFCE7]',
+    cls: 'text-success-strong bg-success-soft',
     stepIndex: 4,
   },
 };
@@ -341,14 +341,14 @@ export const BOOKING_STATUS_META: Record<
   Booking['status'],
   { label: string; cls: string }
 > = {
-  pending: { label: 'Chờ thanh toán (giữ chỗ 15p)', cls: 'text-[#B45309] bg-[#FEF3C7]' },
+  pending: { label: 'Chờ thanh toán (giữ chỗ 15p)', cls: 'text-warning-strong bg-warning-soft' },
   confirmed: { label: 'Đã xác nhận · Có mã QR', cls: 'text-[#1D4ED8] bg-[#DBEAFE]' },
-  checked_in: { label: 'Đã check-in tại xưởng', cls: 'text-[#AD421E] bg-[#F9EBE4]' },
-  completed: { label: 'Đã hoàn tất · Đã đóng dấu', cls: 'text-[#166534] bg-[#DCFCE7]' },
-  cancelled: { label: 'Đã hủy', cls: 'text-[#6C5E52] bg-[#EFE6D6]' },
-  expired: { label: 'Hết hạn giữ chỗ', cls: 'text-[#991B1B] bg-[#FEE2E2]' },
-  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-[#6C5E52] bg-[#E5E7EB]' },
-  refunded: { label: 'Đã hoàn tiền', cls: 'text-[#0F766E] bg-[#CCFBF1]' },
+  checked_in: { label: 'Đã check-in tại xưởng', cls: 'text-accent bg-accent-soft' },
+  completed: { label: 'Đã hoàn tất · Đã đóng dấu', cls: 'text-success-strong bg-success-soft' },
+  cancelled: { label: 'Đã hủy', cls: 'text-ink-muted bg-parchment' },
+  expired: { label: 'Hết hạn giữ chỗ', cls: 'text-danger bg-danger-soft' },
+  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-ink-muted bg-[#E5E7EB]' },
+  refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
 };
 
 export function getBookableTourSlots(slots: TourSlot[], tourId: string): TourSlot[] {

@@ -1,10 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
 import {
   AdminApiError,
   adminFetch,
   clearAdminSession,
-  fetchDevTotp,
   getAdminSession,
   saveAdminSession,
 } from '../api/adminApi';
@@ -18,33 +17,30 @@ export interface AdminUser {
   roles: AdminRole[];
 }
 
-interface MfaPromptState {
+interface ConfirmPromptState {
   title: string;
-  resolve: (code: string | null) => void;
+  resolve: (ok: boolean) => void;
 }
 
 interface AdminAuthContextValue {
   adminUser: AdminUser | null;
   isSuperAdmin: boolean;
   isContentManager: boolean;
-  expiresAt: string | null;
   loading: boolean;
-  login: (email: string, password: string, mfaCode: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => Promise<void>;
-  requestMfaCode: (actionTitle: string) => Promise<string | null>;
+  confirmAction: (actionTitle: string) => Promise<boolean>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-  const [expiresAt, setExpiresAt] = useState<string | null>(() => getAdminSession().expiresAt);
   const [loading, setLoading] = useState(true);
-  const [mfaPrompt, setMfaPrompt] = useState<MfaPromptState | null>(null);
-  const [mfaInput, setMfaInput] = useState('');
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPromptState | null>(null);
 
   const restoreSession = useCallback(async () => {
-    const { token, expiresAt: exp } = getAdminSession();
+    const { token } = getAdminSession();
     if (!token) {
       setLoading(false);
       return;
@@ -57,11 +53,9 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         fullName: res.user.full_name,
         roles: res.roles || res.user.roles || [],
       });
-      setExpiresAt(exp);
     } catch {
       clearAdminSession();
       setAdminUser(null);
-      setExpiresAt(null);
     } finally {
       setLoading(false);
     }
@@ -71,15 +65,14 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     restoreSession();
   }, [restoreSession]);
 
-  const login = async (email: string, password: string, mfaCode: string) => {
+  const login = async (email: string, password: string) => {
     try {
       const res = await adminFetch('/api/v1/admin/login', {
         method: 'POST',
         skipAuth: true,
-        body: JSON.stringify({ email, password, mfa_code: mfaCode }),
+        body: JSON.stringify({ email, password }),
       });
-      saveAdminSession(res.access_token, res.expires_at);
-      setExpiresAt(res.expires_at);
+      saveAdminSession(res.access_token);
       setAdminUser({
         id: res.user.id,
         email: res.user.email,
@@ -101,13 +94,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearAdminSession();
     setAdminUser(null);
-    setExpiresAt(null);
   };
 
-  const requestMfaCode = (actionTitle: string) => {
-    return new Promise<string | null>((resolve) => {
-      setMfaInput('');
-      setMfaPrompt({ title: actionTitle, resolve });
+  const confirmAction = (actionTitle: string) => {
+    return new Promise<boolean>((resolve) => {
+      setConfirmPrompt({ title: actionTitle, resolve });
     });
   };
 
@@ -121,92 +112,64 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         adminUser,
         isSuperAdmin,
         isContentManager,
-        expiresAt,
         loading,
         login,
         logout,
-        requestMfaCode,
+        confirmAction,
       }}
     >
       {children}
 
-      {mfaPrompt && adminUser && (
-        <div className="fixed inset-0 z-50 bg-[#2C221A]/55 backdrop-blur-sm flex items-center justify-center p-4">
+      {confirmPrompt && adminUser && (
+        <div className="fixed inset-0 z-50 bg-night/55 backdrop-blur-sm flex items-center justify-center p-4">
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Xác thực MFA"
-            className="tab-enter w-full max-w-md rounded-2xl bg-[#FFFDF8] border border-[#E4DAC9] p-6 space-y-4 shadow-[var(--shadow-lift)]"
+            aria-label="Xác nhận thao tác"
+            className="tab-enter w-full max-w-md rounded-2xl bg-surface border border-border-warm p-6 space-y-4 shadow-[var(--shadow-lift)]"
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[#AD421E]">
+              <div className="flex items-center gap-2 text-accent">
                 <ShieldCheck className="w-5 h-5" />
-                <h3 className="font-display font-bold text-lg text-[#2C221A]">
-                  Xác thực MFA
+                <h3 className="font-display font-bold text-lg text-ink">
+                  Xác nhận thao tác
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  mfaPrompt.resolve(null);
-                  setMfaPrompt(null);
+                  confirmPrompt.resolve(false);
+                  setConfirmPrompt(null);
                 }}
                 aria-label="Đóng"
-                className="p-1 text-[#6C5E52] hover:text-[#2C221A] cursor-pointer"
+                className="p-1 text-ink-muted hover:text-ink cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#6C5E52]">
-              Đây là thao tác nhạy cảm. Nhập mã MFA để xác nhận:{' '}
-              <strong className="text-[#2C221A]">{mfaPrompt.title}</strong>
+            <p className="text-xs text-ink-muted">
+              Đây là thao tác nhạy cảm. Xác nhận để thực hiện:{' '}
+              <strong className="text-ink">{confirmPrompt.title}</strong>
             </p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                autoFocus
-                value={mfaInput}
-                onChange={(e) => setMfaInput(e.target.value)}
-                placeholder="Nhập mã TOTP 6 chữ số"
-                className="flex-1 h-11 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-base tracking-[0.3em] text-center"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const res = await fetchDevTotp(adminUser.email);
-                    setMfaInput(res.totp);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="px-3 h-10 rounded-lg border border-[#DDD1BE] bg-[#F7F0E3] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-[#AD421E]" />
-                <span>Lấy mã (Dev)</span>
-              </button>
-            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  mfaPrompt.resolve(null);
-                  setMfaPrompt(null);
+                  confirmPrompt.resolve(false);
+                  setConfirmPrompt(null);
                 }}
-                className="px-4 py-2 rounded-lg border border-[#DDD1BE] text-xs cursor-pointer"
+                className="px-4 min-h-11 py-2 rounded-lg border border-border text-xs cursor-pointer"
               >
                 Hủy
               </button>
               <button
                 type="button"
-                disabled={!/^\d{6}$/.test(mfaInput.trim())}
+                autoFocus
                 onClick={() => {
-                  mfaPrompt.resolve(mfaInput.trim());
-                  setMfaPrompt(null);
+                  confirmPrompt.resolve(true);
+                  setConfirmPrompt(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#AD421E] disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
               >
                 Xác nhận thực thi
               </button>

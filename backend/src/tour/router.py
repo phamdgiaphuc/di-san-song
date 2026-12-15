@@ -19,17 +19,19 @@ from .schemas import (
     UpdateTourRequest,
 )
 from .service import (
-    create_provider_slot,
     create_provider_tour,
-    create_recurring_slots,
     list_public_catalog,
     serialize_provider,
     serialize_session,
     serialize_tour,
     submit_tour_for_review,
-    toggle_slot_locked,
     toggle_tour_active,
     update_provider_tour,
+)
+from .slots import (
+    create_provider_slot,
+    create_recurring_slots,
+    toggle_slot_locked,
     update_slot_capacity,
 )
 

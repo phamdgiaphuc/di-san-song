@@ -1,5 +1,4 @@
 const ADMIN_TOKEN_KEY = 'disansong_admin_token_v1';
-const ADMIN_EXPIRES_KEY = 'disansong_admin_expires_v1';
 
 export class AdminApiError extends Error {
   status: number;
@@ -19,21 +18,17 @@ export class AdminApiError extends Error {
   }
 }
 
-export function getAdminSession(): { token: string | null; expiresAt: string | null } {
+export function getAdminSession(): { token: string | null } {
   try {
-    return {
-      token: sessionStorage.getItem(ADMIN_TOKEN_KEY),
-      expiresAt: sessionStorage.getItem(ADMIN_EXPIRES_KEY),
-    };
+    return { token: sessionStorage.getItem(ADMIN_TOKEN_KEY) };
   } catch {
-    return { token: null, expiresAt: null };
+    return { token: null };
   }
 }
 
-export function saveAdminSession(token: string, expiresAt: string) {
+export function saveAdminSession(token: string) {
   try {
     sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
-    sessionStorage.setItem(ADMIN_EXPIRES_KEY, expiresAt);
   } catch {
     // ignore
   }
@@ -42,7 +37,6 @@ export function saveAdminSession(token: string, expiresAt: string) {
 export function clearAdminSession() {
   try {
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-    sessionStorage.removeItem(ADMIN_EXPIRES_KEY);
   } catch {
     // ignore
   }
@@ -50,7 +44,7 @@ export function clearAdminSession() {
 
 export async function adminFetch<T = any>(
   path: string,
-  options: RequestInit & { mfaToken?: string; skipAuth?: boolean } = {}
+  options: RequestInit & { skipAuth?: boolean } = {}
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body) {
@@ -62,10 +56,6 @@ export async function adminFetch<T = any>(
       headers.set('Authorization', `Bearer ${token}`);
     }
   }
-  if (options.mfaToken) {
-    headers.set('X-MFA-Token', options.mfaToken);
-  }
-
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
     let body: any = {};
@@ -86,12 +76,6 @@ export async function adminFetch<T = any>(
     return (await res.text()) as unknown as T;
   }
   return res.json() as Promise<T>;
-}
-
-export async function fetchDevTotp(email: string): Promise<{ totp: string; expires_in_seconds: number }> {
-  return adminFetch(`/api/v1/admin/dev/totp-preview?email=${encodeURIComponent(email)}`, {
-    skipAuth: true,
-  });
 }
 
 export function formatVND(amount: number): string {

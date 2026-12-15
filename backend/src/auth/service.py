@@ -3,7 +3,7 @@ import hmac
 import logging
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -14,19 +14,20 @@ from src.common.errors import AppError
 from src.common.models import get_config_value
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.security.jwt_tokens import (
-    ADMIN_ACCESS_MINUTES,
     PUBLIC_REFRESH_DAYS,
     create_admin_access_token,
     create_public_access_token,
     generate_refresh_token,
     hash_refresh_token,
 )
-from src.security.mfa import verify_totp_code
 from src.security.passwords import hash_password, verify_password
 
 from .models import AuthSession, OtpCode, Role, User, UserRole
 
 ADMIN_ROLES = {"content_manager", "super_admin"}
+# AuthSession.expires_at is NOT NULL. Admin sessions never expire by time (only logout or a newer
+# login revokes them), so a fixed far-future value is stored.
+ADMIN_SESSION_NO_EXPIRY = datetime(9999, 12, 31, tzinfo=timezone.utc)
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
 
@@ -101,7 +102,6 @@ def build_user_profile(db: Session, user: User) -> dict[str, Any]:
         "cccd": user.cccd,
         "roles": roles,
         "provider_id": provider.id if provider else None,
-        "mfa_enabled": user.mfa_enabled,
         "status": user.status,
         "email_verified": user.email_verified,
         "created_at": to_utc_iso(user.created_at),
@@ -404,7 +404,6 @@ def login_admin_user(
     *,
     email: str,
     password: str,
-    mfa_code: str,
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
@@ -440,19 +439,6 @@ def login_admin_user(
         db.commit()
         raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền quản trị Admin.")
 
-    if not user.mfa_enabled or not verify_totp_code(user.mfa_secret, mfa_code):
-        write_audit_log(
-            db,
-            actor_id=user.id,
-            action="ADMIN_LOGIN_FAILED",
-            entity_type="auth_session",
-            ip_address=ip_address,
-            user_agent=user_agent,
-            metadata_json={"reason": "invalid_mfa"},
-        )
-        db.commit()
-        raise AppError(401, "UNAUTHORIZED", "Mã xác thực MFA TOTP không hợp lệ.")
-
     now = utc_now()
     # Architecture §11: Single active admin session — revoke prior active admin sessions in same txn
     active_admin_sessions = (
@@ -473,13 +459,13 @@ def login_admin_user(
         refresh_hash=None,
         ip_address=ip_address,
         user_agent=(user_agent or "")[:255] or None,
-        expires_at=now + timedelta(minutes=ADMIN_ACCESS_MINUTES),
+        expires_at=ADMIN_SESSION_NO_EXPIRY,
     )
     db.add(session)
     db.flush()
 
     user.last_login_at = now
-    access_token, expires_in = create_admin_access_token(user.id, roles, session.id)
+    access_token = create_admin_access_token(user.id, roles, session.id)
     write_audit_log(
         db,
         actor_id=user.id,
@@ -494,7 +480,5 @@ def login_admin_user(
     return {
         "access_token": access_token,
         "token_type": "Bearer",
-        "expires_in": expires_in,
-        "expires_at": to_utc_iso(session.expires_at),
         "user": build_user_profile(db, user),
     }

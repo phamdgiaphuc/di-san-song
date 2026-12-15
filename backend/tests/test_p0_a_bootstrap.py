@@ -1,5 +1,4 @@
 """P0 slice A: config fail-closed, seed gating, dev-only endpoints, first super_admin CLI."""
-import pyotp
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -116,10 +115,10 @@ def test_dev_endpoints_mounted_only_in_dev(env, expected, tmp_path, monkeypatch)
     )
     monkeypatch.setattr(main_api, "get_settings", lambda: s)
     monkeypatch.setattr(main_admin, "get_settings", lambda: s)
-    pub, adm = main_api.create_public_app(), main_admin.create_admin_app()
+    pub = main_api.create_public_app()
+    main_admin.create_admin_app()  # must still build in every env
     assert ("/api/v1/dev/mock-gateway/{order_ref}" in _paths(pub)) is expected
     assert ("/api/v1/dev/mock-gateway/{order_ref}/complete" in _paths(pub)) is expected
-    assert any("totp-preview" in p for p in _paths(adm)) is expected
 
 
 def test_first_super_admin_cli_creates_working_admin(tmp_path, monkeypatch):
@@ -134,11 +133,9 @@ def test_first_super_admin_cli_creates_working_admin(tmp_path, monkeypatch):
         assert s.query(Role).count() == 4
         with pytest.raises(ValueError, match="12"):
             cli.create_first_super_admin(s, email="root@disansong.vn", phone="0900000009", name="Root", password="short")
-        out = cli.create_first_super_admin(
+        cli.create_first_super_admin(
             s, email="root@disansong.vn", phone="0900000009", name="Root", password="Str0ng-Passw0rd!"
         )
-        assert out["otpauth_uri"].startswith("otpauth://totp/")
-        secret = out["mfa_secret"]
         # only the very first super_admin may be bootstrapped this way
         with pytest.raises(ValueError, match="already"):
             cli.create_first_super_admin(
@@ -153,6 +150,6 @@ def test_first_super_admin_cli_creates_working_admin(tmp_path, monkeypatch):
     adm.dependency_overrides[db_mod.get_db] = override_get_db
     r = TestClient(adm).post(
         "/api/v1/admin/login",
-        json={"email": "root@disansong.vn", "password": "Str0ng-Passw0rd!", "mfa_code": pyotp.TOTP(secret).now()},
+        json={"email": "root@disansong.vn", "password": "Str0ng-Passw0rd!"},
     )
     assert r.status_code == 200, r.text

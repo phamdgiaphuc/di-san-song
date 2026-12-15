@@ -10,7 +10,7 @@ function AdminRoot() {
     return (
       <div
         role="status"
-        className="min-h-screen bg-[#FBF7EE] flex flex-col items-center justify-center gap-3 text-sm text-[#6C5E52]"
+        className="min-h-screen bg-canvas flex flex-col items-center justify-center gap-3 text-sm text-ink-muted"
       >
         <div className="skeleton w-10 h-10 rounded-xl" aria-hidden="true" />
         Đang kiểm tra phiên Admin...

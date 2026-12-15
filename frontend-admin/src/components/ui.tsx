@@ -4,11 +4,11 @@ type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 // Fixed semantic mapping: green = good, amber = in-between/waiting, red = failed, blue = in progress, grey = neutral.
 const TONE: Record<Tone, { pill: string; dot: string }> = {
-  success: { pill: 'bg-[#E6F1E7] text-[#25613A]', dot: 'bg-[#2F8A4F]' },
-  warning: { pill: 'bg-[#FBEFD5] text-[#8A5A0B]', dot: 'bg-[#D98E1B]' },
-  danger: { pill: 'bg-[#FBE4E1] text-[#9B2C20]', dot: 'bg-[#D64B3C]' },
-  info: { pill: 'bg-[#E3EDF7] text-[#1F4E79]', dot: 'bg-[#3B82C4]' },
-  neutral: { pill: 'bg-[#EFE9DF] text-[#5F5247]', dot: 'bg-[#9A8B7B]' },
+  success: { pill: 'bg-success-soft text-success', dot: 'bg-success' },
+  warning: { pill: 'bg-warning-soft text-warning', dot: 'bg-warning-strong' },
+  danger: { pill: 'bg-danger-soft text-danger', dot: 'bg-danger-strong' },
+  info: { pill: 'bg-info-soft text-info', dot: 'bg-info' },
+  neutral: { pill: 'bg-neutral-soft text-neutral', dot: 'bg-neutral' },
 };
 
 const STATUS: Record<string, [Tone, string]> = {
@@ -71,13 +71,13 @@ export function PageHeader({
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         {eyebrow && (
-          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#AD421E] uppercase">
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-accent uppercase">
             {eyebrow}
           </p>
         )}
-        <h2 className="mt-1 font-display font-bold text-2xl text-[#2C221A]">{title}</h2>
+        <h2 className="mt-1 font-display font-bold text-2xl text-ink">{title}</h2>
         {description && (
-          <p className="mt-1 text-sm text-[#6C5E52] max-w-2xl">{description}</p>
+          <p className="mt-1 text-sm text-ink-muted max-w-2xl">{description}</p>
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -91,9 +91,9 @@ export function Skeleton({ className = '' }: { className?: string }) {
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-dashed border-[#DDD1BE] bg-[#FFFDF8] px-6 py-12 text-center">
-      <p className="font-display font-semibold text-lg text-[#2C221A]">{title}</p>
-      {hint && <p className="mt-1 text-sm text-[#6C5E52]">{hint}</p>}
+    <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+      <p className="font-display font-semibold text-lg text-ink">{title}</p>
+      {hint && <p className="mt-1 text-sm text-ink-muted">{hint}</p>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
@@ -33,7 +34,7 @@ function RoleGuard({
   const { currentUser, loading } = useApp();
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-[#6C5E52]">
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-ink-muted">
         Đang tải dữ liệu phiên...
       </div>
     );
@@ -51,16 +52,16 @@ function RoleGuard({
   if (!allowedRoles.includes(currentUser.role)) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#2C221A]">
+        <h1 className="font-display text-2xl font-bold text-ink">
           Không đúng vai trò truy cập
         </h1>
-        <p className="mt-2 text-sm text-[#6C5E52]">
+        <p className="mt-2 text-sm text-ink-muted">
           Trang này chỉ dành cho vai trò {allowedRoles.join(' / ')}.
         </p>
         <button
           type="button"
           onClick={() => onNavigate(currentUser.role === 'provider' ? '/provider' : '/')}
-          className="mt-5 px-5 py-2.5 rounded-lg bg-[#AD421E] text-[#FFFDF8] text-sm font-medium cursor-pointer"
+          className="mt-5 px-5 py-2.5 rounded-lg bg-accent text-surface text-sm font-medium cursor-pointer"
         >
           Về trang chính của bạn
         </button>
@@ -71,10 +72,14 @@ function RoleGuard({
 }
 
 function AppRouter() {
-  const { refreshAll } = useApp();
+  const { refreshAll, error } = useApp();
   const [locationStr, setLocationStr] = useState(
     () => window.location.pathname + window.location.search
   );
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  useEffect(() => {
+    setErrorDismissed(false);
+  }, [error]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -162,8 +167,30 @@ function AppRouter() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF7EE] text-[#2C221A] paper-grain">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink paper-grain">
       <SiteHeader currentPath={pathname} onNavigate={navigate} />
+      {error && !errorDismissed && (
+        <div role="alert" className="border-b border-danger-border bg-danger-soft text-danger">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-1 flex items-center gap-2 sm:gap-3 text-sm">
+            <p className="flex-1 py-2">{error}</p>
+            <button
+              type="button"
+              onClick={() => refreshAll()}
+              className="min-h-11 px-3 font-semibold underline underline-offset-2 whitespace-nowrap cursor-pointer"
+            >
+              Thử lại
+            </button>
+            <button
+              type="button"
+              aria-label="Đóng thông báo lỗi"
+              onClick={() => setErrorDismissed(true)}
+              className="w-11 h-11 inline-flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
       <main key={pathname} className="flex-1 page-enter">
         {content}
       </main>

@@ -1,7 +1,7 @@
 import ipaddress
 from dataclasses import dataclass
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -10,7 +10,6 @@ from src.common.db import get_db
 from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, utc_now
 from src.security.jwt_tokens import decode_admin_access_token, decode_public_access_token
-from src.security.mfa import verify_totp_code
 from src.tour.models import Provider
 
 from .models import AuthSession, User
@@ -193,11 +192,11 @@ def get_current_admin(
         )
         .first()
     )
-    if not session or ensure_utc(session.expires_at) < utc_now():
+    if not session:
         raise AppError(
             401,
             "UNAUTHORIZED",
-            "Phiên Admin đã hết hạn hoặc đã có phiên đăng nhập khác.",
+            "Phiên Admin đã bị thu hồi hoặc đã có phiên đăng nhập khác.",
         )
 
     user = db.query(User).filter(User.id == user_id, User.status == "active").first()
@@ -230,14 +229,3 @@ def require_admin_roles(*allowed_roles: str):
     return _dep
 
 
-def require_admin_mfa(
-    principal: AuthPrincipal = Depends(get_current_admin),
-    x_mfa_token: str | None = Header(default=None, alias="X-MFA-Token"),
-) -> AuthPrincipal:
-    if not x_mfa_token or not verify_totp_code(principal.user.mfa_secret, x_mfa_token):
-        raise AppError(
-            401,
-            "UNAUTHORIZED",
-            "Thao tác nhạy cảm yêu cầu mã X-MFA-Token (TOTP 6 chữ số) hợp lệ.",
-        )
-    return principal

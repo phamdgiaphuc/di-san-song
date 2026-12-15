@@ -60,16 +60,16 @@ export function ProviderDashboardPage({
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
       {/* Header */}
-      <div className="rounded-2xl border border-[#E4DAC9] bg-[#FFFDF8] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="rounded-2xl border border-border-warm bg-surface p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#AD421E] uppercase">
+          <div className="flex items-center gap-2 text-xs font-semibold text-accent uppercase">
             <Store className="w-4 h-4" />
             <span>Bảng điều khiển Làng nghề (Provider)</span>
           </div>
-          <h1 className="mt-1.5 font-display font-bold text-2xl sm:text-3xl text-[#2C221A]">
+          <h1 className="mt-1.5 font-display font-bold text-2xl sm:text-3xl text-ink">
             {currentProvider.name}
           </h1>
-          <p className="mt-1 text-xs text-[#6C5E52]">
+          <p className="mt-1 text-xs text-ink-muted">
             {currentProvider.artisanName} · {currentProvider.address}
           </p>
         </div>
@@ -78,10 +78,10 @@ export function ProviderDashboardPage({
           <span
             className={`px-3 py-1 rounded-full text-xs font-semibold ${
               currentProvider.verificationStatus === 'approved'
-                ? 'bg-[#DCFCE7] text-[#166534]'
+                ? 'bg-success-soft text-success-strong'
                 : currentProvider.verificationStatus === 'pending'
-                  ? 'bg-[#FEF3C7] text-[#B45309]'
-                  : 'bg-[#FEE2E2] text-[#991B1B]'
+                  ? 'bg-warning-soft text-warning-strong'
+                  : 'bg-danger-soft text-danger'
             }`}
           >
             {currentProvider.verificationStatus === 'approved'
@@ -93,7 +93,7 @@ export function ProviderDashboardPage({
           <button
             type="button"
             onClick={() => onNavigate(`/providers/${currentProvider.id}`)}
-            className="px-3.5 py-1.5 rounded-lg border border-[#DDD1BE] bg-[#FBF7EE] text-xs font-medium text-[#2C221A] cursor-pointer"
+            className="px-3.5 min-h-11 py-1.5 rounded-lg border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
           >
             Xem trang công khai
           </button>
@@ -101,7 +101,7 @@ export function ProviderDashboardPage({
       </div>
 
       {currentProvider.verificationStatus !== 'approved' && (
-        <div className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] p-4 flex items-start gap-3 text-xs text-[#92400E]">
+        <div className="rounded-xl border border-warning-border bg-warning-soft p-4 flex items-start gap-3 text-xs text-warning">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold">
@@ -116,7 +116,7 @@ export function ProviderDashboardPage({
       )}
 
       {/* Tab Navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-[#E4DAC9] pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-border-warm pb-3">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -128,10 +128,10 @@ export function ProviderDashboardPage({
                 setActiveTab(t.id);
                 refreshAll();
               }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-4 min-h-11 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#AD421E] text-[#FFFDF8]'
-                  : 'bg-[#FFFDF8] border border-[#E4DAC9] text-[#6C5E52] hover:text-[#2C221A]'
+                  ? 'bg-accent text-surface'
+                  : 'bg-surface border border-border-warm text-ink-muted hover:text-ink'
               }`}
             >
               <Icon className="w-4 h-4" />

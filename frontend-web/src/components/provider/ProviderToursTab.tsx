@@ -5,13 +5,13 @@ import { CRAFT_CATEGORIES, type CraftCategory, type Tour, type TourSlot } from '
 import { formatDuration, formatSlotDate, formatVND } from '../../utils/business';
 import { parseTourHighlights } from '../../utils/tourHelpers';
 import { getVnDateString } from '../../utils/workflow';
-import { RecurringSlotForm } from '../ProviderOperationsPanels';
+import { RecurringSlotForm } from './RecurringSlotForm';
 
 const TOUR_STATUS_BADGE: Record<Tour['status'], { label: string; cls: string }> = {
-  draft: { label: 'Bản nháp', cls: 'bg-[#EFE6D6] text-[#6C5E52]' },
-  pending_review: { label: 'Chờ Admin duyệt', cls: 'bg-[#FEF3C7] text-[#B45309]' },
-  published: { label: 'Đang phát hành', cls: 'bg-[#DCFCE7] text-[#166534]' },
-  suspended: { label: 'Đang tạm đình chỉ', cls: 'bg-[#FEE2E2] text-[#991B1B]' },
+  draft: { label: 'Bản nháp', cls: 'bg-parchment text-ink-muted' },
+  pending_review: { label: 'Chờ Admin duyệt', cls: 'bg-warning-soft text-warning-strong' },
+  published: { label: 'Đang phát hành', cls: 'bg-success-soft text-success-strong' },
+  suspended: { label: 'Đang tạm đình chỉ', cls: 'bg-danger-soft text-danger' },
   archived: { label: 'Đã lưu trữ', cls: 'bg-[#E5E7EB] text-[#4B5563]' },
 };
 
@@ -162,13 +162,13 @@ export function ProviderToursTab({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display font-bold text-xl text-[#2C221A]">
+        <h2 className="font-display font-bold text-xl text-ink">
           Danh sách trải nghiệm ({tours.length})
         </h2>
         <button
           type="button"
           onClick={startCreate}
-          className="px-4 py-2 rounded-lg bg-[#AD421E] hover:bg-[#913415] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-4 min-h-11 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Tạo trải nghiệm mới</span>
@@ -178,9 +178,9 @@ export function ProviderToursTab({
       {showTourForm && (
         <form
           onSubmit={handleSaveTour}
-          className="rounded-xl border border-[#AD421E] bg-[#FFFDF8] p-5 space-y-4"
+          className="rounded-xl border border-accent bg-surface p-5 space-y-4"
         >
-          <h3 className="font-display font-bold text-lg text-[#2C221A]">
+          <h3 className="font-display font-bold text-lg text-ink">
             {editingTourId ? 'Chỉnh sửa trải nghiệm' : 'Thêm trải nghiệm mới'}
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -190,12 +190,12 @@ export function ProviderToursTab({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Tên trải nghiệm..."
-              className="sm:col-span-2 h-10 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-sm"
+              className="sm:col-span-2 h-11 px-3 rounded-lg bg-canvas border border-border text-sm"
             />
             <select
               value={craft}
               onChange={(e) => setCraft(e.target.value as CraftCategory)}
-              className="h-10 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-sm"
+              className="h-11 px-3 rounded-lg bg-canvas border border-border text-sm"
             >
               {CRAFT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -211,7 +211,7 @@ export function ProviderToursTab({
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder="Giá / khách (VND)"
-              className="h-10 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-sm"
+              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
             />
             <input
               type="number"
@@ -220,7 +220,7 @@ export function ProviderToursTab({
               value={duration}
               onChange={(e) => setDuration(e.target.value)}
               placeholder="Thời lượng (phút)"
-              className="h-10 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-sm"
+              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
             />
             <input
               type="number"
@@ -229,7 +229,7 @@ export function ProviderToursTab({
               value={capacity}
               onChange={(e) => setCapacity(e.target.value)}
               placeholder="Sức chứa tối đa"
-              className="h-10 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-sm"
+              className="h-11 px-3 rounded-lg bg-canvas border border-border font-mono text-sm"
             />
             <textarea
               rows={3}
@@ -237,23 +237,23 @@ export function ProviderToursTab({
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
               placeholder="Mô tả chi tiết buổi trải nghiệm..."
-              className="sm:col-span-2 p-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-sm"
+              className="sm:col-span-2 p-3 rounded-lg bg-canvas border border-border text-sm"
             />
             <textarea
               rows={2}
               value={highlightsText}
               onChange={(e) => setHighlightsText(e.target.value)}
               placeholder="Điểm nổi bật (mỗi dòng 1 ý)"
-              className="sm:col-span-2 p-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-xs"
+              className="sm:col-span-2 p-3 rounded-lg bg-canvas border border-border text-xs"
             />
             <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#DDD1BE] bg-[#FBF7EE] text-xs font-medium cursor-pointer">
-                <Upload className="w-4 h-4 text-[#AD421E]" />
+              <label className="inline-flex items-center gap-2 px-3.5 min-h-11 py-2 rounded-lg border border-border bg-canvas text-xs font-medium cursor-pointer">
+                <Upload className="w-4 h-4 text-accent" />
                 <span>{uploading ? 'Đang tải ảnh lên server...' : 'Tải ảnh lên server (/uploads)'}</span>
                 <input type="file" accept="image/*" onChange={handleImageFile} className="hidden" />
               </label>
               {imageUrl && (
-                <span className="font-mono text-xs text-[#166534] truncate max-w-xs">
+                <span className="font-mono text-xs text-success-strong truncate max-w-xs">
                   Ảnh: {imageUrl}
                 </span>
               )}
@@ -261,7 +261,7 @@ export function ProviderToursTab({
           </div>
 
           {tourError && (
-            <p role="alert" className="text-xs text-[#B91C1C] bg-[#FEE2E2] px-3 py-2 rounded-lg">
+            <p role="alert" className="text-xs text-danger-strong bg-danger-soft px-3 py-2 rounded-lg">
               {tourError}
             </p>
           )}
@@ -269,14 +269,14 @@ export function ProviderToursTab({
           <div className="flex gap-2">
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-[#AD421E] text-white text-xs font-medium cursor-pointer"
+              className="px-4 min-h-11 py-2 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
             >
               Lưu trải nghiệm
             </button>
             <button
               type="button"
               onClick={() => setShowTourForm(false)}
-              className="px-4 py-2 rounded-lg border border-[#DDD1BE] text-xs text-[#6C5E52] cursor-pointer"
+              className="px-4 min-h-11 py-2 rounded-lg border border-border text-xs text-ink-muted cursor-pointer"
             >
               Hủy
             </button>
@@ -290,7 +290,7 @@ export function ProviderToursTab({
           return (
             <div
               key={t.id}
-              className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 space-y-3"
+              className="rounded-xl border border-border-warm bg-surface p-5 space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -298,19 +298,19 @@ export function ProviderToursTab({
                     {badge.label}
                   </span>
                   {!t.isActive && (
-                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#FEE2E2] text-[#991B1B]">
+                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-soft text-danger">
                       Đang ẩn khỏi trang khách
                     </span>
                   )}
                   {t.hasPendingRevision && (
-                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#B45309]">
+                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft text-warning-strong">
                       Bản sửa chờ duyệt
                     </span>
                   )}
-                  <h3 className="mt-1.5 font-display font-bold text-lg text-[#2C221A]">
+                  <h3 className="mt-1.5 font-display font-bold text-lg text-ink">
                     {t.title}
                   </h3>
-                  <p className="text-xs text-[#6C5E52]">
+                  <p className="text-xs text-ink-muted">
                     {t.craft} · {formatDuration(t.durationMinutes)} · {formatVND(t.pricePerPerson)}
                   </p>
                 </div>
@@ -318,21 +318,21 @@ export function ProviderToursTab({
                   <button
                     type="button"
                     onClick={() => startEdit(t)}
-                    className="px-2.5 py-1 rounded border border-[#DDD1BE] text-xs cursor-pointer"
+                    className="px-2.5 min-h-11 py-1 rounded border border-border text-xs cursor-pointer"
                   >
                     Sửa
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleTourActive(t.id)}
-                    className="px-2.5 py-1 rounded border border-[#DDD1BE] text-xs cursor-pointer"
+                    className="px-2.5 min-h-11 py-1 rounded border border-border text-xs cursor-pointer"
                   >
                     {t.isActive ? 'Ẩn tour' : 'Hiện lại'}
                   </button>
                 </div>
               </div>
               {t.reviewNotes && (
-                <p className="text-xs text-[#B45309] bg-[#FEF3C7] px-3 py-1.5 rounded-lg">
+                <p className="text-xs text-warning-strong bg-warning-soft px-3 py-1.5 rounded-lg">
                   Ghi chú kiểm duyệt: {t.reviewNotes}
                 </p>
               )}
@@ -340,7 +340,7 @@ export function ProviderToursTab({
                 <button
                   type="button"
                   onClick={() => submitTourForReview(t.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#AD421E] text-white text-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 min-h-11 py-1.5 rounded-lg bg-accent text-white text-xs cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Gửi Admin duyệt xuất bản</span>
@@ -352,16 +352,16 @@ export function ProviderToursTab({
       </div>
 
       {/* Slots Management */}
-      <div className="rounded-xl border border-[#E4DAC9] bg-[#FFFDF8] p-5 space-y-4">
+      <div className="rounded-xl border border-border-warm bg-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display font-bold text-lg text-[#2C221A] flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#AD421E]" />
+          <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-accent" />
             <span>Quản lý khung giờ (Suất trải nghiệm)</span>
           </h3>
           <button
             type="button"
             onClick={() => setShowRecurring((v) => !v)}
-            className="text-xs font-medium text-[#AD421E] underline cursor-pointer"
+            className="text-xs font-medium text-accent underline cursor-pointer"
           >
             {showRecurring ? 'Đóng lịch định kỳ' : '+ Tạo lịch lặp theo tuần'}
           </button>
@@ -371,7 +371,7 @@ export function ProviderToursTab({
           <select
             value={slotTourId || tours[0]?.id || ''}
             onChange={(e) => setSlotTourId(e.target.value)}
-            className="sm:col-span-2 h-9 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-xs"
+            className="sm:col-span-2 h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
           >
             {tours.map((t) => (
               <option key={t.id} value={t.id}>
@@ -383,13 +383,13 @@ export function ProviderToursTab({
             type="date"
             value={slotDate}
             onChange={(e) => setSlotDate(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-xs"
+            className="h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
           />
           <input
             type="time"
             value={slotTime}
             onChange={(e) => setSlotTime(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] text-xs"
+            className="h-11 px-3 rounded-lg bg-canvas border border-border text-xs"
           />
           <div className="flex gap-2">
             <input
@@ -398,11 +398,11 @@ export function ProviderToursTab({
               max={100}
               value={slotCapacity}
               onChange={(e) => setSlotCapacity(Number(e.target.value) || 1)}
-              className="w-16 h-9 px-2 rounded-lg bg-[#FBF7EE] border border-[#DDD1BE] font-mono text-xs"
+              className="w-16 h-11 px-2 rounded-lg bg-canvas border border-border font-mono text-xs"
             />
             <button
               type="submit"
-              className="flex-1 h-9 rounded-lg bg-[#AD421E] text-white text-xs font-medium cursor-pointer"
+              className="flex-1 h-11 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer"
             >
               Mở suất
             </button>
@@ -426,19 +426,19 @@ export function ProviderToursTab({
         )}
 
         {slotError && (
-          <p role="alert" className="text-xs text-[#B91C1C] bg-[#FEE2E2] px-3 py-2 rounded-lg">
+          <p role="alert" className="text-xs text-danger-strong bg-danger-soft px-3 py-2 rounded-lg">
             {slotError}
           </p>
         )}
 
-        <div className="divide-y divide-[#EFE6D6] text-xs">
+        <div className="divide-y divide-parchment text-xs">
           {slots.map((s) => {
             const tour = tours.find((t) => t.id === s.tourId);
             return (
               <div key={s.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-semibold text-[#2C221A]">{tour?.title}</span>
-                  <span className="text-[#6C5E52] ml-2">
+                  <span className="font-semibold text-ink">{tour?.title}</span>
+                  <span className="text-ink-muted ml-2">
                     {formatSlotDate(s.date)} · {s.startTime} · Đã đặt {s.bookedSeats}/{s.capacity}
                   </span>
                 </div>
@@ -446,21 +446,21 @@ export function ProviderToursTab({
                   <button
                     type="button"
                     onClick={() => updateSlotCapacity(s.id, -1)}
-                    className="px-2 py-1 rounded border border-[#DDD1BE] cursor-pointer"
+                    className="px-2 min-h-11 py-1 rounded border border-border cursor-pointer"
                   >
                     -1 chỗ
                   </button>
                   <button
                     type="button"
                     onClick={() => updateSlotCapacity(s.id, 1)}
-                    className="px-2 py-1 rounded border border-[#DDD1BE] cursor-pointer"
+                    className="px-2 min-h-11 py-1 rounded border border-border cursor-pointer"
                   >
                     +1 chỗ
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleSlotLocked(s.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#DDD1BE] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 min-h-11 py-1 rounded border border-border cursor-pointer"
                   >
                     {s.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                     <span>{s.isLocked ? 'Mở khóa' : 'Khóa suất'}</span>
