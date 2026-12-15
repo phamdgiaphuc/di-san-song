@@ -110,6 +110,15 @@ def create_public_app() -> FastAPI:
         logger.info("run-jobs completed: %s", result)
         return {"status": "ok", **result}
 
+    @app.get("/")
+    def root():
+        return {
+            "status": "ok",
+            "service": "public-api",
+            "health": "/health",
+            "docs": "/docs",
+        }
+
     @app.get("/health")
     def health():
         return {

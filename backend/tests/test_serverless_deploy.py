@@ -57,13 +57,15 @@ def test_run_jobs_with_correct_secret(test_env, monkeypatch):
     assert "expired_holds" in body
 
 
-def test_vercel_json_routes_every_path_to_the_function():
-    """Without a catch-all rewrite, /internal/run-jobs and /api/v1/* never reach api/index.py (Vercel 404)."""
+def test_vercel_json_uses_zero_config_fastapi_without_path_rewriting():
+    """Vercel Zero-Config FastAPI routes all paths to api/index.py natively; adding a catch-all rewrite
+    to /api/index rewrites scope['path'] to '/api/index' and causes FastAPI 404 on every route."""
     import json
     from pathlib import Path
 
     cfg = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text(encoding="utf-8"))
-    assert {"source": "/(.*)", "destination": "/api/index"} in cfg["rewrites"]
+    assert "api/index.py" in cfg.get("functions", {})
+    assert "rewrites" not in cfg
 
 
 def test_gen_secrets_output_is_valid_for_staging_serverless():
