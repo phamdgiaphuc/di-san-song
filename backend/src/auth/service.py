@@ -24,7 +24,7 @@ from src.security.passwords import hash_password, verify_password
 
 from .models import AuthSession, OtpCode, Role, User, UserRole
 
-ADMIN_ROLES = {"content_manager", "super_admin"}
+ADMIN_ROLES = {"super_admin"}
 # AuthSession.expires_at is NOT NULL. Admin sessions never expire by time (only logout or a newer
 # login revokes them), so a fixed far-future value is stored.
 ADMIN_SESSION_NO_EXPIRY = datetime(9999, 12, 31, tzinfo=timezone.utc)

@@ -99,7 +99,7 @@ def test_seed_if_dev_is_noop_outside_dev(env, empty_db, monkeypatch):
 def test_seed_if_dev_seeds_in_dev(empty_db, monkeypatch):
     monkeypatch.setattr(seed_mod, "get_settings", lambda: Settings(_env_file=None, APP_ENV="dev"))
     seed_mod.seed_if_dev(empty_db)
-    assert empty_db.query(Role).count() == 4
+    assert empty_db.query(Role).count() == 3
 
 
 def _paths(app) -> set[str]:
@@ -130,7 +130,7 @@ def test_first_super_admin_cli_creates_working_admin(tmp_path, monkeypatch):
     with Session() as s:
         seed_mod.seed_reference_data(s)
         s.commit()
-        assert s.query(Role).count() == 4
+        assert s.query(Role).count() == 3
         with pytest.raises(ValueError, match="12"):
             cli.create_first_super_admin(s, email="root@disansong.vn", phone="0900000009", name="Root", password="short")
         cli.create_first_super_admin(

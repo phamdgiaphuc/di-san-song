@@ -1,21 +1,15 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, FileCheck2, KeyRound, Lock, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
+import { Eye, EyeOff, FileCheck2, KeyRound, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { AdminThemeToggle } from '../components/ui';
 
 export function AdminLoginPage() {
   const { login } = useAdminAuth();
-  const [email, setEmail] = useState('superadmin1@disansong.vn');
-  const [password, setPassword] = useState('Admin@123456');
+  const [email, setEmail] = useState(() => (import.meta.env.DEV ? 'admin@disansong.vn' : ''));
+  const [password, setPassword] = useState(() => (import.meta.env.DEV ? 'Admin@123456' : ''));
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const selectPreset = (presetEmail: string, presetPw: string) => {
-    setEmail(presetEmail);
-    setPassword(presetPw);
-    setError(null);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,8 +62,8 @@ export function AdminLoginPage() {
           <ul className="space-y-3.5 text-xs text-night-text">
             {[
               [KeyRound, 'Giới hạn kết nối theo danh sách IP Allowlist được cấp phép.'],
-              [Lock, 'Cơ chế Single Active Session (30 phút) chống chiếm quyền phiên.'],
-              [Users, 'Hoàn tiền vượt ngưỡng bắt buộc Dry-run HMAC & 2 Super Admin ký duyệt.'],
+              [Lock, 'Cơ chế Single Active Session chống chiếm quyền phiên.'],
+              [ShieldCheck, 'Hoàn tiền vượt ngưỡng bắt buộc xác thực Dry-run HMAC trước khi phê duyệt.'],
               [FileCheck2, 'Nhật ký WORM Audit nối chuỗi băm SHA-256 khóa sửa/xóa tại CSDL.'],
             ].map(([Icon, text], i) => {
               const I = Icon as React.ComponentType<{ className?: string }>;
@@ -111,8 +105,8 @@ export function AdminLoginPage() {
               Đăng nhập Cổng Admin
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-ink-muted leading-relaxed">
-              Vai trò <strong>Super Admin</strong> tích hợp toàn quyền Tài chính &amp; Analyst;{' '}
-              <strong>Content Manager</strong> phụ trách kiểm duyệt Làng nghề &amp; Tour.
+              Đăng nhập bằng tài khoản <strong>Super Admin</strong> để điều hành toàn bộ hệ thống kiểm
+              duyệt, tài chính, phân tích và cấu hình.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -125,6 +119,7 @@ export function AdminLoginPage() {
                   type="email"
                   required
                   autoComplete="username"
+                  placeholder="admin@disansong.vn"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className={inputCls}
@@ -141,6 +136,7 @@ export function AdminLoginPage() {
                     type={showPw ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
+                    placeholder="Nhập mật khẩu quản trị"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className={`${inputCls} pr-11`}
@@ -175,52 +171,6 @@ export function AdminLoginPage() {
                 <span>{submitting ? 'Đang thiết lập phiên bảo mật...' : 'Đăng nhập Cổng Admin'}</span>
               </button>
             </form>
-
-            {import.meta.env.DEV && (
-              <div className="mt-6 pt-5 border-t border-dashed border-border-warm">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Tài khoản kiểm thử nhanh (Dev):
-                </p>
-                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => selectPreset('superadmin1@disansong.vn', 'Admin@123456')}
-                    className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      email === 'superadmin1@disansong.vn'
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-border bg-canvas hover:border-accent'
-                    }`}
-                  >
-                    <p className="text-xs font-bold text-accent">Super Admin 1</p>
-                    <p className="text-[10px] text-ink-muted mt-0.5">Analyst + Duyệt 1/2</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectPreset('superadmin2@disansong.vn', 'Admin@123456')}
-                    className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      email === 'superadmin2@disansong.vn'
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-border bg-canvas hover:border-accent'
-                    }`}
-                  >
-                    <p className="text-xs font-bold text-accent">Super Admin 2</p>
-                    <p className="text-[10px] text-ink-muted mt-0.5">Dual-Approval 2/2</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectPreset('content@disansong.vn', 'Content@123456')}
-                    className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      email === 'content@disansong.vn'
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-border bg-canvas hover:border-accent'
-                    }`}
-                  >
-                    <p className="text-xs font-bold text-ink">Content Mgr</p>
-                    <p className="text-[10px] text-ink-muted mt-0.5">Duyệt Xưởng / Tour</p>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 

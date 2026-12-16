@@ -51,9 +51,10 @@ def serialize_refund(r: Refund, threshold_vnd: int | None = None) -> dict[str, A
         "processed_at": to_utc_iso(r.processed_at),
         "gateway_refund_id": r.gateway_refund_id,
         "attempt": r.attempt,
-        "requires_dual_approval": is_large,
-        "required_approvals": 2 if is_large else 1,
-        "approvals_recorded": int(r.approved_by is not None) + int(r.second_approved_by is not None),
+        "requires_dry_run": is_large,
+        "requires_dual_approval": False,
+        "required_approvals": 1,
+        "approvals_recorded": int(r.approved_by is not None),
         "created_at": to_utc_iso(r.created_at),
     }
 
@@ -126,7 +127,8 @@ def dry_run_refund(
         new_value={
             "amount": refund.amount,
             "captured_amount": captured_amount,
-            "requires_dual_approval": is_large,
+            "requires_dry_run": is_large,
+            "requires_dual_approval": False,
         },
         ip_address=ip_address,
         user_agent=user_agent,
@@ -140,8 +142,9 @@ def dry_run_refund(
         "currency": "VND",
         "captured_amount": captured_amount,
         "refundable_remaining": refundable_remaining,
-        "requires_dual_approval": is_large,
-        "required_approvals": 2 if is_large else 1,
+        "requires_dry_run": is_large,
+        "requires_dual_approval": False,
+        "required_approvals": 1,
         "preview_token": preview_token,
         "expires_at": expires_at,
     }
@@ -209,21 +212,9 @@ def decide_refund(
         "second_approved_by": refund.second_approved_by,
     }
 
-    if refund.approved_by is None:
-        refund.approved_by = admin_id
-        refund.approved_at = now
-        if not is_large:
-            refund.status = "approved"
-    else:
-        if refund.approved_by == admin_id:
-            raise AppError(
-                409,
-                "SAME_APPROVER",
-                "Hoàn tiền lớn yêu cầu 2 Super Admin khác nhau phê duyệt.",
-            )
-        refund.second_approved_by = admin_id
-        refund.second_approved_at = now
-        refund.status = "approved"
+    refund.approved_by = admin_id
+    refund.approved_at = now
+    refund.status = "approved"
 
     if notes:
         refund.notes = notes.strip()
@@ -239,7 +230,8 @@ def decide_refund(
             "status": refund.status,
             "approved_by": refund.approved_by,
             "second_approved_by": refund.second_approved_by,
-            "requires_dual_approval": is_large,
+            "requires_dry_run": is_large,
+            "requires_dual_approval": False,
         },
         ip_address=ip_address,
         user_agent=user_agent,

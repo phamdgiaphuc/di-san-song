@@ -234,6 +234,12 @@ def admin_user_action(
     user = db.query(User).filter(User.id == target_user_id).first()
     if not user:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tài khoản.")
+    if user.id == admin_id and action in ("lock", "delete"):
+        raise AppError(
+            409,
+            "SELF_ACTION",
+            "Không thể tự khóa hoặc tự xóa tài khoản Super Admin đang đăng nhập.",
+        )
 
     if "super_admin" not in admin_roles and "super_admin" in get_user_roles(db, user.id):
         raise AppError(403, "FORBIDDEN", "Chỉ Super Admin mới được thao tác trên tài khoản Super Admin.")

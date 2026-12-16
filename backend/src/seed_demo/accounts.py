@@ -5,41 +5,20 @@ from src.security.passwords import hash_password
 
 
 def seed_admin_accounts(db: Session) -> User:
-    """Admin accounts (1 content manager + 2 super admins). Returns the first super admin."""
-    # 4. Admin Accounts
-    sa1 = User(
+    """Single Super Admin account for dev/test demo seeding."""
+    sa = User(
         id="user-superadmin-1",
-        email="superadmin1@disansong.vn",
+        email="admin@disansong.vn",
         phone="0900000001",
         password_hash=hash_password("Admin@123456"),
-        full_name="Nguyễn Minh Phúc (Super Admin 1)",
+        full_name="Nguyễn Minh Phúc (Super Admin)",
         email_verified=True,
         phone_verified=True,
     )
-    sa2 = User(
-        id="user-superadmin-2",
-        email="superadmin2@disansong.vn",
-        phone="0900000002",
-        password_hash=hash_password("Admin@123456"),
-        full_name="Trần Bảo Ngọc (Super Admin 2)",
-        email_verified=True,
-        phone_verified=True,
-    )
-    cm = User(
-        id="user-content-1",
-        email="content@disansong.vn",
-        phone="0900000003",
-        password_hash=hash_password("Content@123456"),
-        full_name="Lê Hoàng Nam (Content Manager)",
-        email_verified=True,
-        phone_verified=True,
-    )
-    db.add_all([sa1, sa2, cm])
+    db.add(sa)
     db.flush()
-    assign_role(db, sa1.id, "super_admin")
-    assign_role(db, sa2.id, "super_admin")
-    assign_role(db, cm.id, "content_manager")
-    return sa1
+    assign_role(db, sa.id, "super_admin")
+    return sa
 
 
 def seed_customer_accounts(db: Session) -> tuple[User, User]:

@@ -145,7 +145,7 @@ def seed_providers(db: Session, now, sa1) -> None:
             "craft": "Mây tre đan",
             "address": "Minh An, Hội An, Quảng Nam",
             "province": "Quảng Nam",
-            "bio": "Xưởng mới đăng ký chờ Content Manager / Super Admin duyệt hồ sơ đối tác.",
+            "bio": "Xưởng mới đăng ký chờ Super Admin duyệt hồ sơ đối tác.",
             "bank_name": "ACB",
             "bank_account": "889900112233",
             "bank_owner": "HUYNH VAN BA",

@@ -21,8 +21,7 @@ from src.seed_demo.tours import seed_sessions, seed_tours
 ROLES_DATA = [
     ("customer", "Khách du lịch", "Đặt tour, thanh toán, hộ chiếu di sản, đánh giá"),
     ("provider", "Làng nghề / Nghệ nhân", "Quản lý tour, khung giờ, quét QR check-in"),
-    ("content_manager", "Kiểm duyệt nội dung", "Duyệt hồ sơ làng nghề, duyệt tour, khóa tài khoản"),
-    ("super_admin", "Super Admin (kiêm Analyst)", "Toàn quyền vận hành, hoàn tiền dual-approval, phân tích & audit"),
+    ("super_admin", "Super Admin (kiêm Analyst)", "Toàn quyền vận hành, kiểm duyệt, hoàn tiền, phân tích & audit"),
 ]
 
 
@@ -31,7 +30,7 @@ def seed_reference_data(db: Session) -> None:
     if db.query(Role).first() is not None:
         return
 
-    # 1. Roles (4 canonical roles: Analyst merged into Super Admin)
+    # 1. Roles (3 canonical roles: customer, provider, super_admin)
     for code, name, desc in ROLES_DATA:
         db.add(Role(code=code, name=name, description=desc))
     db.flush()

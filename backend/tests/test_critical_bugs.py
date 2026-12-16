@@ -40,22 +40,22 @@ def test_bug1_customer_and_provider_cannot_confirm_payment_only_super_admin_or_w
     assert pub.post(f"/api/v1/bookings/{bk['id']}/confirm-payment", headers=headers_cust).status_code in (404, 405)
     assert adm.post(f"/api/v1/admin/bookings/{bk['id']}/confirm-payment", headers=headers_cust).status_code in (401, 403)
 
-    # Content Manager also gets 403 on manual payment confirm
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456")
-    res_cm = adm.post(
+    # Provider also cannot hit confirm-payment on admin API (401/403)
+    prov = login_public(pub, "0987654321", "provider123")
+    res_prov = adm.post(
         f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
         headers={
-            "Authorization": f"Bearer {cm['access_token']}",
+            "Authorization": f"Bearer {prov['access_token']}",
         },
     )
-    assert res_cm.status_code == 403
+    assert res_prov.status_code in (401, 403)
 
     # Super Admin confirms payment -> confirmed
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
+    sa = login_admin(adm, "admin@disansong.vn", "Admin@123456")
     res_sa = adm.post(
         f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
         headers={
-            "Authorization": f"Bearer {sa1['access_token']}",
+            "Authorization": f"Bearer {sa['access_token']}",
         },
         json={"note": "Đã đối soát chuyển khoản VietQR"},
     )

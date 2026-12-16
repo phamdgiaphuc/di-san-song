@@ -132,24 +132,25 @@ def test_approved_seed_provider_still_works(test_env):
     assert pub.get("/api/v1/provider/bookings", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
 
 
-# ---------------- content_manager vs super_admin ----------------
-@pytest.mark.parametrize("action", ["lock", "unlock", "delete"])
-def test_content_manager_cannot_act_on_super_admin(test_env, action):
+# ---------------- single super_admin self-protection ----------------
+@pytest.mark.parametrize("action", ["lock", "delete"])
+def test_super_admin_cannot_lock_or_delete_self(test_env, action):
     adm = test_env["admin"]
-    tok = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
+    tok = login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"]
     res = adm.post(
-        "/api/v1/admin/users/user-superadmin-2/action",
+        "/api/v1/admin/users/user-superadmin-1/action",
         headers={"Authorization": f"Bearer {tok}"},
-        json={"action": action, "reason": "x"},
+        json={"action": action, "reason": "self"},
     )
-    assert res.status_code == 403, res.text
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == "SELF_ACTION"
     with test_env["SessionLocal"]() as s:
-        assert s.get(User, "user-superadmin-2").status == "active"
+        assert s.get(User, "user-superadmin-1").status == "active"
 
 
-def test_content_manager_can_still_lock_a_customer(test_env):
+def test_super_admin_can_lock_a_customer(test_env):
     adm = test_env["admin"]
-    tok = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
+    tok = login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"]
     res = adm.post(
         "/api/v1/admin/users/user-visitor-1/action",
         headers={"Authorization": f"Bearer {tok}"},

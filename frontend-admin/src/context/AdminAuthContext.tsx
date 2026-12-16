@@ -8,7 +8,7 @@ import {
   saveAdminSession,
 } from '../api/adminApi';
 
-export type AdminRole = 'content_manager' | 'super_admin';
+export type AdminRole = 'super_admin';
 
 export interface AdminUser {
   id: string;
@@ -25,7 +25,6 @@ interface ConfirmPromptState {
 interface AdminAuthContextValue {
   adminUser: AdminUser | null;
   isSuperAdmin: boolean;
-  isContentManager: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => Promise<void>;
@@ -116,14 +115,12 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
 
   const roles = adminUser?.roles || [];
   const isSuperAdmin = roles.includes('super_admin');
-  const isContentManager = roles.includes('content_manager');
 
   return (
     <AdminAuthContext.Provider
       value={{
         adminUser,
         isSuperAdmin,
-        isContentManager,
         loading,
         login,
         logout,

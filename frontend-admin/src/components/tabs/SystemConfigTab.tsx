@@ -21,8 +21,8 @@ const CONFIG_META: Record<string, { label: string; hint: string; unit?: string }
     unit: 'phút',
   },
   refund_large_threshold_vnd: {
-    label: 'Ngưỡng hoàn tiền lớn cần Dual-Approval',
-    hint: 'Các khoản hoàn tiền từ mức này trở lên bắt buộc Dry-run HMAC & 2 Super Admin ký duyệt.',
+    label: 'Ngưỡng hoàn tiền lớn cần Dry-run HMAC',
+    hint: 'Các khoản hoàn tiền từ mức này trở lên bắt buộc chạy thử (Dry-run HMAC) trước khi Super Admin phê duyệt.',
     unit: 'VND',
   },
 };
@@ -99,7 +99,7 @@ export function SystemConfigTab() {
       <PageHeader
         eyebrow="Tham số động có đánh phiên bản"
         title="Cấu hình hệ thống & Chính sách hoàn tiền"
-        description="Toàn bộ tỷ lệ chiết khấu, thời gian giữ chỗ và ngưỡng Dual-Approval được lưu trong system_config có quản lý phiên bản."
+        description="Toàn bộ tỷ lệ chiết khấu, thời gian giữ chỗ và ngưỡng xác thực hoàn tiền lớn được lưu trong system_config có quản lý phiên bản."
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}

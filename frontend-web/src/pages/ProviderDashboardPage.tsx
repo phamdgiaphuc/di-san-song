@@ -154,7 +154,7 @@ export function ProviderDashboardPage({
             </p>
             <p className="mt-0.5 text-ink-body">
               Bạn vẫn có thể thiết kế nội dung trải nghiệm nháp và chuẩn bị lịch suất, nhưng cần
-              Content Manager hoặc Super Admin phê duyệt hồ sơ trước khi phát hành công khai.
+              Super Admin phê duyệt hồ sơ trước khi phát hành công khai.
             </p>
           </div>
         </div>

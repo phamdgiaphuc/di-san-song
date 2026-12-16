@@ -206,7 +206,7 @@ def seed_bookings(db: Session, now, cust1, cust2, slot_objs) -> None:
 
     db.flush()
 
-    # Seed pending refunds: 1 large (> 1,000,000 -> dual approval) + 1 small (<= 1,000,000 -> single approval)
+    # Seed pending refunds: 1 large (> 1,000,000 -> requires dry-run HMAC) + 1 small (<= 1,000,000)
     db.add_all(
         [
             Refund(
@@ -216,7 +216,7 @@ def seed_bookings(db: Session, now, cust1, cust2, slot_objs) -> None:
                 amount=1200000,
                 reason="late_payment",
                 status="pending",
-                notes="Thanh toán đến sau khi hết giữ chỗ 15 phút (cần 2 Super Admin duyệt).",
+                notes="Thanh toán đến sau khi hết giữ chỗ 15 phút (cần Dry-run HMAC trước khi Super Admin duyệt).",
             ),
             Refund(
                 id="ref-small-demo-1",
@@ -226,7 +226,7 @@ def seed_bookings(db: Session, now, cust1, cust2, slot_objs) -> None:
                 reason="customer",
                 status="pending",
                 requested_by=cust1.id,
-                notes="Hoàn tiền 50% hủy suất trước 24-48h (1 Super Admin duyệt).",
+                notes="Hoàn tiền 50% hủy suất trước 24-48h (Super Admin duyệt).",
             ),
         ]
     )

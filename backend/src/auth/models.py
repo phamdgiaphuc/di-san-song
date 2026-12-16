@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from src.common.db import Base
 from src.common.time_utils import utc_now
 
-CANONICAL_ROLES = ("customer", "provider", "content_manager", "super_admin")
+CANONICAL_ROLES = ("customer", "provider", "super_admin")
 
 
 class User(Base):

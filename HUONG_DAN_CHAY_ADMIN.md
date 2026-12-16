@@ -126,13 +126,13 @@ Mở trình duyệt truy cập: **http://localhost:3001**
 
 ### Bước 6: Đăng nhập và vận hành
 
-1. Đăng nhập bằng tài khoản `super_admin` (hoặc `content_manager`) đã tạo trên Neon DB.
+1. Đăng nhập bằng tài khoản `super_admin` đã tạo trên Neon DB.
 2. Thực hiện các thao tác quản trị (duyệt Làng nghề, duyệt Tour, xác nhận thanh toán, xử lý hoàn tiền, xem Audit Log, chạy Scheduler Jobs, tính lại BXH tuần).
 3. Tải lại (F5) trang Website trên Vercel để thấy thay đổi ngay lập tức.
 
 > **Cơ chế bảo mật cần biết:**
 > - **Một phiên duy nhất (Single Active Session):** Đăng nhập ở trình duyệt/tab mới sẽ tự động thu hồi phiên cũ của cùng tài khoản.
-> - **Hoàn tiền lớn (Dual-Approval):** Các khoản hoàn tiền vượt ngưỡng `refund_large_threshold_vnd` (mặc định `1.000.000 đ`) yêu cầu chạy `Dry-Run` và được **2 tài khoản Super Admin khác nhau** duyệt.
+> - **Hoàn tiền lớn (Dry-run HMAC):** Các khoản hoàn tiền vượt ngưỡng `refund_large_threshold_vnd` (mặc định `1.000.000 đ`) yêu cầu chạy `Dry-Run` để xác thực HMAC trước khi Super Admin phê duyệt.
 
 ---
 
@@ -150,10 +150,8 @@ Nếu bạn muốn thử nghiệm hoàn toàn trên máy tính bằng SQLite c�
 | **3. Frontend Web** | `frontend-web` | `npm run dev` | `http://localhost:3000` |
 | **4. Frontend Admin** | `frontend-admin` | `npm run dev` | `http://localhost:3001` |
 
-Khi `APP_ENV=dev`, dữ liệu mẫu tự động được nạp lần đầu với các tài khoản Admin mặc định:
-- **Super Admin 1 (kiêm Analyst):** `superadmin1@disansong.vn` / `Admin@123456`
-- **Super Admin 2 (kiêm Analyst):** `superadmin2@disansong.vn` / `Admin@123456`
-- **Content Manager:** `content@disansong.vn` / `Content@123456`
+Khi `APP_ENV=dev`, dữ liệu mẫu tự động được nạp lần đầu với tài khoản Super Admin mặc định:
+- **Super Admin (toàn quyền & Analyst):** `admin@disansong.vn` / `Admin@123456`
 
 ---
 
@@ -164,6 +162,6 @@ Khi `APP_ENV=dev`, dữ liệu mẫu tự động được nạp lần đầu v�
 | `Unsafe secrets for APP_ENV=staging` khi bật Admin API | Thiếu 1 trong 4 secret, secret `< 32` ký tự, hoặc thiếu `CHECKIN_SIGNING_PRIVATE_KEY_PEM` trong `backend/.env`. | Kiểm tra lại đủ các biến trong `backend/.env` so với `backend/.env.example` và Vercel. |
 | `403 FORBIDDEN — Địa chỉ IP không nằm trong danh sách cho phép Admin` | Kết nối không đến từ `127.0.0.1` / `::1`. | Truy cập bằng `http://localhost:3001` trên chính máy chạy Admin API, hoặc kiểm tra `ADMIN_ALLOWED_CIDRS`. |
 | Frontend Admin báo lỗi mạng / `500` / `ECONNREFUSED` | Backend Admin (`:8001`) chưa chạy hoặc bị tắt. | Kiểm tra Terminal 1 xem `uvicorn src.main_admin:app --host 127.0.0.1 --port 8001` có đang chạy và vào `http://127.0.0.1:8001/health`. |
-| Đăng nhập báo sai tài khoản dù đã bấm nút tài khoản mẫu | Đang kết nối vào **Neon DB thật** (không có tài khoản demo `superadmin1@disansong.vn`). | Nhập đúng email/mật khẩu Super Admin bạn đã tạo bằng lệnh `python -m src.cli bootstrap`. |
+| Đăng nhập báo sai tài khoản dù dùng tài khoản mẫu tự điền (`admin@disansong.vn`) | Đang kết nối vào **Neon DB thật** (không có tài khoản demo `admin@disansong.vn`). | Nhập đúng email/mật khẩu Super Admin bạn đã tạo bằng lệnh `python -m src.cli bootstrap`. |
 | Đang dùng bị đăng xuất đột ngột | Tài khoản Admin vừa được đăng nhập ở nơi khác (Single Active Session). | Đăng nhập lại trên trình duyệt hiện tại. |
 | Thay đổi trên Admin không hiện trên Website Vercel | `DATABASE_URL` trong `backend/.env` đang trỏ vào SQLite local thay vì Neon DB của Vercel. | Kiểm tra `DATABASE_URL` trong `backend/.env` phải trùng với Neon DB mà Vercel API đang sử dụng. |

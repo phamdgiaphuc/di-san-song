@@ -63,7 +63,7 @@ def test_failed_webhook_after_paid_does_not_unpay_a_confirmed_booking(test_env):
 
 def test_invalid_system_config_values_are_rejected(test_env):
     adm = test_env["admin"]
-    tok = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")["access_token"]
+    tok = login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"]
     h = _h(tok)
     for key, bad in [
         ("booking_hold_minutes", "abc"),

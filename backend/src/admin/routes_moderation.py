@@ -25,11 +25,11 @@ from .schemas import ProviderVerifyBody, TourModerateBody, UserActionBody, TourR
 router = APIRouter()
 
 
-# ---- Providers & Tours & Users (content_manager + super_admin) ----
+# ---- Providers & Tours & Users (super_admin) ----
 @router.get("/providers")
 def admin_list_providers(
     status: str | None = Query(default=None),
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     q = db.query(Provider)
@@ -42,7 +42,7 @@ def admin_list_providers(
 @router.get("/providers/{provider_id}")
 def admin_get_provider(
     provider_id: str,
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     provider = db.query(Provider).filter(Provider.id == provider_id).first()
@@ -66,7 +66,7 @@ def admin_get_provider(
 def admin_verify_provider(
     provider_id: str,
     body: ProviderVerifyBody,
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     return {
@@ -86,7 +86,7 @@ def admin_verify_provider(
 @router.get("/tours")
 def admin_list_tours(
     status: str | None = Query(default=None),
-    _principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     q = db.query(Tour)
@@ -113,7 +113,7 @@ def admin_list_tours(
 def admin_moderate_tour(
     tour_id: str,
     body: TourModerateBody,
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     return {
@@ -135,7 +135,7 @@ def admin_moderate_tour(
 def admin_review_tour_revision(
     tour_id: str,
     body: TourRevisionReviewBody,
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     return review_tour_revision(
@@ -151,7 +151,7 @@ def admin_review_tour_revision(
 
 @router.get("/users")
 def admin_list_users(
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     users = db.query(User).order_by(User.created_at.desc()).all()
@@ -173,7 +173,7 @@ def admin_list_users(
 def admin_post_user_action(
     user_id: str,
     body: UserActionBody,
-    principal: AuthPrincipal = Depends(require_admin_roles("content_manager", "super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
     return admin_user_action(

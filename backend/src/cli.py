@@ -33,7 +33,7 @@ def create_first_super_admin(db: Session, *, email: str, phone: str, name: str, 
         .first()
     )
     if already:
-        raise ValueError("A super_admin already exists; create further admins through the admin API.")
+        raise ValueError("A super_admin already exists; only a single Super Admin is supported.")
 
     clean_email = email.strip().lower()
     user = User(

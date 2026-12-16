@@ -185,7 +185,7 @@ def test_admin_reviews_revision(test_env, decision):
     tid, title, price, phone = _published_tour_of_provider(test_env)
     tok = login_public(pub, phone, "provider123")["access_token"]
     pub.patch(f"/api/v1/provider/tours/{tid}", headers=_auth(tok), json={"title": "Bản sửa được duyệt", "price_per_person": price + 1000})
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456")["access_token"]
+    cm = login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"]
     h = {**_auth(cm)}
     body = {"action": decision, "notes": "ly do" if decision == "reject" else None}
     res = adm.post(f"/api/v1/admin/tours/{tid}/revision", headers=h, json=body)

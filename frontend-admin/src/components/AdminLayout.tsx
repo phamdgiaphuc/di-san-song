@@ -34,10 +34,8 @@ type AdminTabId =
   | 'audit';
 
 export function AdminLayout() {
-  const { adminUser, isSuperAdmin, logout } = useAdminAuth();
-  const [activeTab, setActiveTab] = useState<AdminTabId>(() =>
-    isSuperAdmin ? 'analytics' : 'providers'
-  );
+  const { adminUser, logout } = useAdminAuth();
+  const [activeTab, setActiveTab] = useState<AdminTabId>('analytics');
 
   if (!adminUser) return null;
 
@@ -45,20 +43,18 @@ export function AdminLayout() {
     id: AdminTabId;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
-    superAdminOnly?: boolean;
   }> = [
-    { id: 'analytics', label: 'Tổng quan & Phân tích', icon: BarChart3, superAdminOnly: true },
-    { id: 'bookings', label: 'Đơn đặt & Thanh toán', icon: CreditCard, superAdminOnly: true },
-    { id: 'refunds', label: 'Phê duyệt Hoàn tiền', icon: RotateCcw, superAdminOnly: true },
+    { id: 'analytics', label: 'Tổng quan & Phân tích', icon: BarChart3 },
+    { id: 'bookings', label: 'Đơn đặt & Thanh toán', icon: CreditCard },
+    { id: 'refunds', label: 'Phê duyệt Hoàn tiền', icon: RotateCcw },
     { id: 'providers', label: 'Hồ sơ Làng nghề', icon: Store },
     { id: 'tours', label: 'Kiểm duyệt Tour', icon: BookOpenCheck },
     { id: 'users', label: 'Tài khoản người dùng', icon: Users },
-    { id: 'config', label: 'Cấu hình hệ thống', icon: Settings, superAdminOnly: true },
-    { id: 'audit', label: 'Nhật ký WORM Audit', icon: FileCheck2, superAdminOnly: true },
+    { id: 'config', label: 'Cấu hình hệ thống', icon: Settings },
+    { id: 'audit', label: 'Nhật ký WORM Audit', icon: FileCheck2 },
   ];
 
-  const visibleNav = navItems.filter((item) => !item.superAdminOnly || isSuperAdmin);
-  const activeNavObj = visibleNav.find((i) => i.id === activeTab);
+  const activeNavObj = navItems.find((i) => i.id === activeTab);
 
   const groups: Array<{ title: string; ids: AdminTabId[] }> = [
     { title: 'Điều hành & Tài chính', ids: ['analytics', 'bookings', 'refunds'] },
@@ -82,7 +78,7 @@ export function AdminLayout() {
                   Di Sản Sống · Admin
                 </p>
                 <p className="text-[11px] font-semibold text-accent mt-1 truncate">
-                  {isSuperAdmin ? 'Super Admin · Analyst' : 'Content Manager'}
+                  Super Admin · Toàn quyền hệ thống
                 </p>
               </div>
               {activeNavObj && (
@@ -134,7 +130,7 @@ export function AdminLayout() {
             className="rounded-3xl bg-night border border-white/10 p-3 shadow-[var(--shadow-card)] flex lg:block gap-1.5 overflow-x-auto"
           >
             {groups.map((g) => {
-              const items = visibleNav.filter((i) => g.ids.includes(i.id));
+              const items = navItems.filter((i) => g.ids.includes(i.id));
               if (items.length === 0) return null;
               return (
                 <div key={g.title} className="flex lg:block gap-1 lg:mb-4 last:mb-0 shrink-0">
@@ -175,14 +171,14 @@ export function AdminLayout() {
         </aside>
 
         <main key={activeTab} className="lg:col-span-9 min-w-0 tab-enter">
-          {activeTab === 'analytics' && isSuperAdmin && <AnalyticsOverviewTab />}
-          {activeTab === 'bookings' && isSuperAdmin && <BookingsManagementTab />}
-          {activeTab === 'refunds' && isSuperAdmin && <RefundsManagementTab />}
+          {activeTab === 'analytics' && <AnalyticsOverviewTab />}
+          {activeTab === 'bookings' && <BookingsManagementTab />}
+          {activeTab === 'refunds' && <RefundsManagementTab />}
           {activeTab === 'providers' && <ProvidersModerationTab />}
           {activeTab === 'tours' && <ToursModerationTab />}
           {activeTab === 'users' && <UsersManagementTab />}
-          {activeTab === 'config' && isSuperAdmin && <SystemConfigTab />}
-          {activeTab === 'audit' && isSuperAdmin && <AuditLogsTab />}
+          {activeTab === 'config' && <SystemConfigTab />}
+          {activeTab === 'audit' && <AuditLogsTab />}
         </main>
       </div>
     </div>

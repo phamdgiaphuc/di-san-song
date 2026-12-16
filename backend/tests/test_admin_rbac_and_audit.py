@@ -12,55 +12,50 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
     adm = test_env["admin"]
     SessionLocal = test_env["SessionLocal"]
 
-    # Verify DB contains exactly the 4 canonical roles (NO analyst)
+    # Verify DB contains exactly the 3 canonical roles (NO separate analyst or content_manager)
     with SessionLocal() as db:
         codes = sorted(r.code for r in db.query(Role).all())
-        assert codes == ["content_manager", "customer", "provider", "super_admin"]
+        assert codes == ["customer", "provider", "super_admin"]
 
     # Admin cannot login via public /auth/login
     r_pub = pub.post(
         "/api/v1/auth/login",
-        json={"identifier": "superadmin1@disansong.vn", "password": "Admin@123456"},
+        json={"identifier": "admin@disansong.vn", "password": "Admin@123456"},
     )
     assert r_pub.status_code == 403
     assert r_pub.json()["details"]["reason"] == "admin_account"
 
-    # Super Admin accesses integrated Analyst endpoints + Audit + Config
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
-    h_sa1 = {"Authorization": f"Bearer {sa1['access_token']}"}
-    assert "super_admin" in sa1["user"]["roles"]
+    # Non-admin customer cannot login on admin portal
+    r_non_adm = adm.post(
+        "/api/v1/admin/login",
+        json={"email": "minhanh@example.vn", "password": "password123"},
+    )
+    assert r_non_adm.status_code == 403
 
-    ov = adm.get("/api/v1/admin/analytics/overview", headers=h_sa1)
+    # Super Admin accesses integrated Analyst endpoints + Moderation + Refunds + Audit + Config
+    sa = login_admin(adm, "admin@disansong.vn", "Admin@123456")
+    h_sa = {"Authorization": f"Bearer {sa['access_token']}"}
+    assert sa["user"]["roles"] == ["super_admin"]
+
+    ov = adm.get("/api/v1/admin/analytics/overview", headers=h_sa)
     assert ov.status_code == 200
     data = ov.json()
     assert data["overview"]["total_gmv"] > 0
     assert len(data["monthly_series"]) >= 2
 
-    csv_res = adm.get("/api/v1/admin/analytics/export.csv", headers=h_sa1)
+    csv_res = adm.get("/api/v1/admin/analytics/export.csv", headers=h_sa)
     assert csv_res.status_code == 200
     assert csv_res.text.startswith("\ufeff")
 
-    # Content Manager gets 403 on Analytics, Refunds, Config, Audit; allowed on Provider/Tour moderation
-    cm = login_admin(adm, "content@disansong.vn", "Content@123456")
-    h_cm = {"Authorization": f"Bearer {cm['access_token']}"}
-    assert adm.get("/api/v1/admin/analytics/overview", headers=h_cm).status_code == 403
-    assert adm.get("/api/v1/admin/refunds", headers=h_cm).status_code == 403
-    assert adm.get("/api/v1/admin/audit-logs", headers=h_cm).status_code == 403
-    assert adm.get("/api/v1/admin/providers", headers=h_cm).status_code == 200
-
-    # Content Manager cannot delete user (Super Admin only)
-    del_res = adm.post(
-        "/api/v1/admin/users/user-visitor-2/action",
-        headers={**h_cm},
-        json={"action": "delete"},
-    )
-    assert del_res.status_code == 403
+    assert adm.get("/api/v1/admin/providers", headers=h_sa).status_code == 200
+    assert adm.get("/api/v1/admin/refunds", headers=h_sa).status_code == 200
+    assert adm.get("/api/v1/admin/audit-logs", headers=h_sa).status_code == 200
 
 
 def test_single_admin_session_enforced(test_env):
     adm = test_env["admin"]
-    sess1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
-    sess2 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
+    sess1 = login_admin(adm, "admin@disansong.vn", "Admin@123456")
+    sess2 = login_admin(adm, "admin@disansong.vn", "Admin@123456")
 
     # First session is revoked immediately when second login happens
     r1 = adm.get("/api/v1/admin/me", headers={"Authorization": f"Bearer {sess1['access_token']}"})
@@ -69,58 +64,47 @@ def test_single_admin_session_enforced(test_env):
     assert r2.status_code == 200
 
 
-def test_dual_approval_refund_and_immutable_audit_hash_chain(test_env):
+def test_large_refund_dry_run_single_super_admin_and_immutable_audit_hash_chain(test_env):
     adm = test_env["admin"]
     SessionLocal = test_env["SessionLocal"]
 
-    sa1 = login_admin(adm, "superadmin1@disansong.vn", "Admin@123456")
-    h_sa1 = {"Authorization": f"Bearer {sa1['access_token']}"}
+    sa = login_admin(adm, "admin@disansong.vn", "Admin@123456")
+    h_sa = {"Authorization": f"Bearer {sa['access_token']}"}
+
+    # Approving a large refund without a dry-run preview_token is rejected -> PREVIEW_STALE
+    no_dry = adm.patch(
+        "/api/v1/admin/refunds/ref-large-late-1",
+        headers={**h_sa},
+        json={"action": "approve"},
+    )
+    assert no_dry.status_code == 422
+    assert no_dry.json()["code"] == "PREVIEW_STALE"
 
     # Dry-run large refund (1,200,000 > 1,000,000 threshold)
-    dry1 = adm.post("/api/v1/admin/refunds/ref-large-late-1/dry-run", headers=h_sa1)
+    dry1 = adm.post("/api/v1/admin/refunds/ref-large-late-1/dry-run", headers=h_sa)
     assert dry1.status_code == 200
-    assert dry1.json()["requires_dual_approval"] is True
+    assert dry1.json()["requires_dry_run"] is True
+    assert dry1.json()["requires_dual_approval"] is False
+    assert dry1.json()["required_approvals"] == 1
     token1 = dry1.json()["preview_token"]
 
-    # First approval by SA1 keeps status pending
+    # Single Super Admin approves with preview_token -> approved -> scheduler processes -> done!
     app1 = adm.patch(
         "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa1},
+        headers={**h_sa},
         json={"action": "approve", "preview_token": token1},
     )
     assert app1.status_code == 200
-    assert app1.json()["refund"]["status"] == "pending"
+    assert app1.json()["refund"]["status"] == "approved"
     assert app1.json()["refund"]["approvals_recorded"] == 1
 
-    # Same approver SA1 cannot approve a second time -> SAME_APPROVER
-    app_dup = adm.patch(
-        "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa1},
-        json={"action": "approve", "preview_token": token1},
-    )
-    assert app_dup.status_code == 409
-    assert app_dup.json()["code"] == "SAME_APPROVER"
-
-    # Second distinct Super Admin (SA2) runs dry-run & approves -> approved -> scheduler processes -> done!
-    sa2 = login_admin(adm, "superadmin2@disansong.vn", "Admin@123456")
-    h_sa2 = {"Authorization": f"Bearer {sa2['access_token']}"}
-    dry2 = adm.post("/api/v1/admin/refunds/ref-large-late-1/dry-run", headers=h_sa2)
-    assert dry2.status_code == 200
-    app2 = adm.patch(
-        "/api/v1/admin/refunds/ref-large-late-1",
-        headers={**h_sa2},
-        json={"action": "approve", "preview_token": dry2.json()["preview_token"]},
-    )
-    assert app2.status_code == 200
-    assert app2.json()["refund"]["status"] == "approved"
-
     # Trigger refund processor job -> done & booking becomes refunded
-    jobs_res = adm.post("/api/v1/admin/jobs/run", headers=h_sa2)
+    jobs_res = adm.post("/api/v1/admin/jobs/run", headers=h_sa)
     assert jobs_res.status_code == 200
     assert jobs_res.json()["refunds_processed"] >= 1
 
     # Verify audit hash chain is intact
-    chain = adm.post("/api/v1/admin/audit-logs/verify-chain", headers=h_sa2)
+    chain = adm.post("/api/v1/admin/audit-logs/verify-chain", headers=h_sa)
     assert chain.status_code == 200
     assert chain.json()["ok"] is True
     assert chain.json()["broken_id"] is None

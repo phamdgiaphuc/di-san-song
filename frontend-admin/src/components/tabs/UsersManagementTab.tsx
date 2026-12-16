@@ -6,13 +6,12 @@ import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
 
 const ROLE_LABELS: Record<string, { label: string; cls: string }> = {
   super_admin: { label: 'Super Admin', cls: 'bg-accent-soft text-accent border border-accent-border' },
-  content_manager: { label: 'Content Manager', cls: 'bg-info-soft text-info border border-info-border' },
   provider: { label: 'Làng nghề (Provider)', cls: 'bg-gold-soft text-gold border border-gold-border' },
   customer: { label: 'Du khách (User)', cls: 'bg-surface-muted text-ink-body border border-border-warm' },
 };
 
 export function UsersManagementTab() {
-  const { isSuperAdmin, confirmAction } = useAdminAuth();
+  const { adminUser, confirmAction } = useAdminAuth();
   const [users, setUsers] = useState<any[]>([]);
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -65,7 +64,7 @@ export function UsersManagementTab() {
       <PageHeader
         eyebrow="Định danh & Phân quyền"
         title="Quản lý Tài khoản người dùng"
-        description="Content Manager được phép khóa/mở khóa tài khoản vi phạm; chỉ Super Admin có quyền xóa tài khoản."
+        description="Quản lý danh sách tài khoản du khách, làng nghề và quản trị viên; khóa, mở khóa hoặc xóa tài khoản vi phạm."
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
@@ -76,7 +75,6 @@ export function UsersManagementTab() {
             ['all', 'Tất cả'],
             ['customer', 'Du khách'],
             ['provider', 'Làng nghề'],
-            ['content_manager', 'Content Mgr'],
             ['super_admin', 'Super Admin'],
           ].map(([id, label]) => (
             <button
@@ -162,25 +160,29 @@ export function UsersManagementTab() {
                     <StatusPill status={u.status} />
                   </td>
                   <td className="py-3.5 px-4 text-right">
-                    <div className="inline-flex flex-wrap justify-end gap-1.5">
-                      {u.status === 'active' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleAction(u, 'lock')}
-                          className="px-3 min-h-9 py-1 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Lock className="w-3 h-3" /> Khóa
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleAction(u, 'unlock')}
-                          className="px-3 min-h-9 py-1 rounded-xl border border-success-border bg-success-soft text-success-strong text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Unlock className="w-3 h-3" /> Mở khóa
-                        </button>
-                      )}
-                      {isSuperAdmin && (
+                    {u.id === adminUser?.id ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-surface-muted text-[11px] font-medium text-ink-muted">
+                        Tài khoản hiện tại
+                      </span>
+                    ) : (
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        {u.status === 'active' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleAction(u, 'lock')}
+                            className="px-3 min-h-9 py-1 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Lock className="w-3 h-3" /> Khóa
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleAction(u, 'unlock')}
+                            className="px-3 min-h-9 py-1 rounded-xl border border-success-border bg-success-soft text-success-strong text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Unlock className="w-3 h-3" /> Mở khóa
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleAction(u, 'delete')}
@@ -188,8 +190,8 @@ export function UsersManagementTab() {
                         >
                           <Trash2 className="w-3 h-3" /> Xóa
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

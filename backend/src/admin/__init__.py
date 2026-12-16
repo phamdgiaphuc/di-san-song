@@ -1,1 +1,1 @@
-"""Admin Application Layer: Content Manager + Super Admin (with integrated Analyst)."""
+"""Admin Application Layer: Single Super Admin (with integrated Moderation, Finance & Analyst)."""

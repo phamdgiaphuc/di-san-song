@@ -5,7 +5,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
 
 export function RefundsManagementTab() {
-  const { adminUser, confirmAction } = useAdminAuth();
+  const { confirmAction } = useAdminAuth();
   const [refunds, setRefunds] = useState<any[]>([]);
   const [threshold, setThreshold] = useState<number | null>(null);
   const [dryRuns, setDryRuns] = useState<Record<string, any>>({});
@@ -32,7 +32,7 @@ export function RefundsManagementTab() {
       setDryRuns((prev) => ({ ...prev, [refundId]: res }));
       setMsg({
         ok: true,
-        text: `Dry-run HMAC thành công: số tiền hoàn ${formatVND(res.amount)}, yêu cầu ${res.required_approvals} chữ ký Super Admin.`,
+        text: `Dry-run HMAC thành công: số tiền hoàn ${formatVND(res.amount)}, đã cấp Preview Token để phê duyệt.`,
       });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Dry-run thất bại.' });
@@ -41,10 +41,11 @@ export function RefundsManagementTab() {
 
   const handleDecide = async (refund: any, action: 'approve' | 'reject') => {
     const dry = dryRuns[refund.id];
-    if (action === 'approve' && refund.requires_dual_approval && !dry?.preview_token) {
+    const needsDryRun = Boolean(refund.requires_dry_run ?? refund.requires_dual_approval);
+    if (action === 'approve' && needsDryRun && !dry?.preview_token) {
       setMsg({
         ok: false,
-        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "1. Chạy thử (Dry-run)" để sinh token trước khi ký duyệt.',
+        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "1. Chạy thử (Dry-run)" để sinh token trước khi phê duyệt.',
       });
       return;
     }
@@ -67,10 +68,7 @@ export function RefundsManagementTab() {
       const updated = res.refund;
       setMsg({
         ok: true,
-        text:
-          updated.status === 'pending' && updated.approvals_recorded === 1
-            ? 'Đã ghi nhận chữ ký duyệt 1/2. Vui lòng đăng nhập Super Admin 2 (superadmin2@disansong.vn) để ký duyệt bước 2/2.'
-            : `Đã cập nhật yêu cầu hoàn tiền sang trạng thái: ${updated.status}.`,
+        text: `Đã cập nhật yêu cầu hoàn tiền sang trạng thái: ${updated.status}.`,
       });
       await load();
     } catch (err) {
@@ -126,12 +124,12 @@ export function RefundsManagementTab() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Kiểm soát ngân quỹ · Dual-Approval"
+        eyebrow="Kiểm soát ngân quỹ · Dry-run HMAC"
         title="Phê duyệt & Thực thi Hoàn tiền"
         description={
           threshold !== null
-            ? `Ngưỡng hoàn tiền lớn hiện tại: ${formatVND(threshold)} — vượt ngưỡng bắt buộc Dry-run HMAC + 2 Super Admin độc lập ký duyệt.`
-            : 'Chế độ Fail-Closed: Mọi khoản hoàn tiền đều bắt buộc Dry-run HMAC + 2 Super Admin độc lập ký duyệt.'
+            ? `Ngưỡng hoàn tiền lớn hiện tại: ${formatVND(threshold)} — vượt ngưỡng bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.`
+            : 'Chế độ Fail-Closed: Mọi khoản hoàn tiền đều bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.'
         }
         actions={
           <button
@@ -156,7 +154,7 @@ export function RefundsManagementTab() {
         <div className="space-y-4">
           {refunds.map((r) => {
             const dry = dryRuns[r.id];
-            const alreadySignedByMe = r.approved_by === adminUser?.id;
+            const needsDryRun = Boolean(r.requires_dry_run ?? r.requires_dual_approval);
             return (
               <div
                 key={r.id}
@@ -172,10 +170,10 @@ export function RefundsManagementTab() {
                       <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent text-[11px] font-semibold">
                         Lý do: {r.reason}
                       </span>
-                      {r.requires_dual_approval && (
+                      {needsDryRun && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-bold">
                           <ShieldAlert className="w-3 h-3" />
-                          Dual-Approval ({r.approvals_recorded}/2 chữ ký)
+                          Cần Dry-run HMAC
                         </span>
                       )}
                     </div>
@@ -205,13 +203,12 @@ export function RefundsManagementTab() {
                         </button>
                         <button
                           type="button"
-                          disabled={alreadySignedByMe}
                           onClick={() => handleDecide(r, 'approve')}
                           className="px-3.5 min-h-10 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>
-                            {alreadySignedByMe ? 'Đã ký bước 1/2' : '2. Ký phê duyệt'}
+                            {needsDryRun ? '2. Phê duyệt' : 'Phê duyệt'}
                           </span>
                         </button>
                         <button
