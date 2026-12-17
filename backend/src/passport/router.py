@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from src.auth.deps import (
     require_customer,
     require_provider,
 )
+from src.common.cache import apply_public_cache_headers
 from src.common.db import get_db
 from src.tour.models import Provider
 
@@ -51,9 +52,12 @@ def get_my_passport(
 
 @router.get("/api/v1/rankings")
 def get_leaderboard(
+    response: Response,
     week_start: str | None = Query(default=None),
+    fresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
+    apply_public_cache_headers(response, fresh=fresh)
     return get_ranking_snapshot(db, week_start=week_start)
 
 
@@ -73,10 +77,13 @@ def create_interaction(
 
 @router.get("/api/v1/reviews")
 def list_reviews(
+    response: Response,
     tour_id: str | None = Query(default=None),
     provider_id: str | None = Query(default=None),
+    fresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
+    apply_public_cache_headers(response, fresh=fresh)
     query = db.query(Review)
     if tour_id:
         query = query.filter(Review.tour_id == tour_id)

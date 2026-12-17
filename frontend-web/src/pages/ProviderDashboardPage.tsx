@@ -26,7 +26,7 @@ export function ProviderDashboardPage({
 }: {
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, currentProvider, refreshAll } = useApp();
+  const { data, currentUser, currentProvider } = useApp();
   const [activeTab, setActiveTab] = useState<ProviderTab>('overview');
 
   if (!currentUser || currentUser.role !== 'provider' || !currentProvider) {
@@ -177,7 +177,6 @@ export function ProviderDashboardPage({
               aria-selected={active}
               onClick={() => {
                 setActiveTab(t.id);
-                refreshAll();
               }}
               className={`inline-flex items-center gap-2 px-4 min-h-11 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 active

@@ -66,6 +66,39 @@ def test_vercel_json_uses_zero_config_fastapi_without_path_rewriting():
     cfg = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text(encoding="utf-8"))
     assert "api/index.py" in cfg.get("functions", {})
     assert "rewrites" not in cfg
+    assert cfg.get("regions") == ["sin1"]
+    assert cfg.get("fluid") is True
+
+
+def test_public_bootstrap_and_cache_headers(test_env):
+    pub = test_env["public"]
+
+    boot = pub.get("/api/v1/bootstrap")
+    assert boot.status_code == 200, boot.text
+    assert "s-maxage=" in boot.headers.get("cache-control", "")
+    assert "s-maxage=" in boot.headers.get("cdn-cache-control", "")
+
+    cat = pub.get("/api/v1/catalog")
+    rev = pub.get("/api/v1/reviews")
+    rnk = pub.get("/api/v1/rankings")
+    for res in (cat, rev, rnk):
+        assert res.status_code == 200
+        assert "s-maxage=" in res.headers.get("cache-control", "")
+        assert "s-maxage=" in res.headers.get("cdn-cache-control", "")
+
+    body = boot.json()
+    assert body["providers"] == cat.json()["providers"]
+    assert body["tours"] == cat.json()["tours"]
+    assert body["slots"] == cat.json()["slots"]
+    assert body["reviews"] == rev.json()["reviews"]
+    assert body["rankings"] == rnk.json()
+
+    boot_fresh = pub.get("/api/v1/bootstrap?fresh=1")
+    cat_fresh = pub.get("/api/v1/catalog?fresh=1")
+    assert boot_fresh.status_code == 200
+    assert boot_fresh.headers.get("cache-control") == "no-store"
+    assert cat_fresh.status_code == 200
+    assert cat_fresh.headers.get("cache-control") == "no-store"
 
 
 def test_gen_secrets_output_is_valid_for_staging_serverless():

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   apiFetch,
@@ -29,6 +29,30 @@ import type {
 } from './appTypes';
 
 const AppContext = createContext<AppContextValue | null>(null);
+const FOCUS_STALE_MS = 60_000;
+
+async function fetchPublicBootstrap(fresh: boolean) {
+  const suffix = fresh ? '?fresh=1' : '';
+  try {
+    return await apiFetch(`/api/v1/bootstrap${suffix}`, { skipAuth: true });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      const [catalogRes, reviewsRes, rankingsRes] = await Promise.all([
+        apiFetch(`/api/v1/catalog${suffix}`, { skipAuth: true }),
+        apiFetch(`/api/v1/reviews${suffix}`, { skipAuth: true }),
+        apiFetch(`/api/v1/rankings${suffix}`, { skipAuth: true }),
+      ]);
+      return {
+        providers: catalogRes.providers || [],
+        tours: catalogRes.tours || [],
+        slots: catalogRes.slots || [],
+        reviews: reviewsRes.reviews || [],
+        rankings: rankingsRes,
+      };
+    }
+    throw err;
+  }
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppDataset>({
@@ -44,104 +68,139 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentProvider, setCurrentProvider] = useState<Provider | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const lastFetchedAtRef = useRef<number>(0);
+  const inFlightRef = useRef<Promise<void> | null>(null);
 
-  const loadForUser = useCallback(async (user: User | null) => {
-    const [catalogRes, reviewsRes, rankingsRes] = await Promise.all([
-      apiFetch('/api/v1/catalog', { skipAuth: true }),
-      apiFetch('/api/v1/reviews', { skipAuth: true }),
-      apiFetch('/api/v1/rankings', { skipAuth: true }),
-    ]);
+  const loadForUser = useCallback(
+    async (
+      user: User | null,
+      options?: { fresh?: boolean; prefetchedPublic?: any }
+    ) => {
+      const fresh = Boolean(options?.fresh);
+      const pub = options?.prefetchedPublic ?? (await fetchPublicBootstrap(fresh));
 
-    let providers = (catalogRes.providers || []).map(mapProvider);
-    let tours = (catalogRes.tours || []).map(mapTour);
-    let slots = (catalogRes.slots || []).map(mapSlot);
-    const reviews = (reviewsRes.reviews || []).map(mapReview);
-    const leaderboard: LeaderboardEntry[] = (rankingsRes.entries || []).map((e: any) => ({
-      rank: e.rank,
-      provider: mapProvider(e.provider),
-      socialScore: Number(e.social_score ?? 0),
-      experienceScore: Number(e.experience_score ?? 0),
-      weeklyScore: Number(e.weekly_score ?? 0),
-      avgRating: Number(e.avg_rating ?? 0),
-      reviewCount: Number(e.review_count ?? 0),
-      completedBookings: Number(e.completed_bookings ?? 0),
-      antiCheatFlags: e.anti_cheat_flags || [],
-    }));
+      let providers = (pub.providers || []).map(mapProvider);
+      let tours = (pub.tours || []).map(mapTour);
+      let slots = (pub.slots || []).map(mapSlot);
+      const reviews = (pub.reviews || []).map(mapReview);
+      const leaderboard: LeaderboardEntry[] = (pub.rankings?.entries || []).map((e: any) => ({
+        rank: e.rank,
+        provider: mapProvider(e.provider),
+        socialScore: Number(e.social_score ?? 0),
+        experienceScore: Number(e.experience_score ?? 0),
+        weeklyScore: Number(e.weekly_score ?? 0),
+        avgRating: Number(e.avg_rating ?? 0),
+        reviewCount: Number(e.review_count ?? 0),
+        completedBookings: Number(e.completed_bookings ?? 0),
+        antiCheatFlags: e.anti_cheat_flags || [],
+      }));
 
-    let bookings: Booking[] = [];
-    let passport: PassportSummary | null = null;
-    let myProvider: Provider | null = null;
+      let bookings: Booking[] = [];
+      let passport: PassportSummary | null = null;
+      let myProvider: Provider | null = null;
 
-    if (user?.role === 'customer') {
-      const [bkRes, ppRes] = await Promise.all([
-        apiFetch('/api/v1/bookings/me'),
-        apiFetch('/api/v1/passport/me'),
-      ]);
-      bookings = (bkRes.bookings || []).map(mapBooking);
-      passport = mapPassportSummary(ppRes);
-    } else if (user?.role === 'provider') {
-      const provMeRes = await apiFetch('/api/v1/provider/me');
-      // /provider/bookings is 403 until the profile is approved
-      const provBkRes =
-        provMeRes.provider.verification_status === 'approved'
-          ? await apiFetch('/api/v1/provider/bookings')
-          : { bookings: [] };
-      myProvider = mapProvider(provMeRes.provider);
-      const myTours = (provMeRes.tours || []).map(mapTour);
-      const mySlots = (provMeRes.slots || []).map(mapSlot);
-      // Merge provider's own draft/pending tours & slots with public catalog
-      const tourIds = new Set(myTours.map((t: Tour) => t.id));
-      tours = [...myTours, ...tours.filter((t) => !tourIds.has(t.id))];
-      const slotIds = new Set(mySlots.map((s: TourSlot) => s.id));
-      slots = [...mySlots, ...slots.filter((s) => !slotIds.has(s.id))];
-      if (!providers.some((p: Provider) => p.id === myProvider!.id)) {
-        providers = [myProvider, ...providers];
-      }
-      bookings = (provBkRes.bookings || []).map(mapBooking);
-    }
-
-    setCurrentProvider(myProvider);
-    setData({
-      providers,
-      tours,
-      slots,
-      bookings,
-      reviews,
-      passport,
-      leaderboard,
-    });
-  }, []);
-
-  const refreshAll = useCallback(async () => {
-    setError(null);
-    try {
-      let user: User | null = null;
-      const { accessToken } = getStoredTokens();
-      if (accessToken) {
-        try {
-          const meRes = await apiFetch('/api/v1/auth/me');
-          user = mapUser(meRes.user);
-        } catch {
-          clearStoredTokens();
-          user = null;
+      if (user?.role === 'customer') {
+        const [bkRes, ppRes] = await Promise.all([
+          apiFetch('/api/v1/bookings/me'),
+          apiFetch('/api/v1/passport/me'),
+        ]);
+        bookings = (bkRes.bookings || []).map(mapBooking);
+        passport = mapPassportSummary(ppRes);
+      } else if (user?.role === 'provider') {
+        // /provider/bookings returns 403 until approved; fetch in parallel and ignore 403.
+        const [provMeRes, provBkRes] = await Promise.all([
+          apiFetch('/api/v1/provider/me'),
+          apiFetch('/api/v1/provider/bookings').catch((err) => {
+            if (err instanceof ApiError && err.status === 403) {
+              return { bookings: [] };
+            }
+            throw err;
+          }),
+        ]);
+        const verifiedBookings =
+          provMeRes.provider.verification_status === 'approved'
+            ? provBkRes.bookings || []
+            : [];
+        myProvider = mapProvider(provMeRes.provider);
+        const myTours = (provMeRes.tours || []).map(mapTour);
+        const mySlots = (provMeRes.slots || []).map(mapSlot);
+        // Merge provider's own draft/pending tours & slots with public catalog
+        const tourIds = new Set(myTours.map((t: Tour) => t.id));
+        tours = [...myTours, ...tours.filter((t) => !tourIds.has(t.id))];
+        const slotIds = new Set(mySlots.map((s: TourSlot) => s.id));
+        slots = [...mySlots, ...slots.filter((s) => !slotIds.has(s.id))];
+        if (!providers.some((p: Provider) => p.id === myProvider!.id)) {
+          providers = [myProvider, ...providers];
         }
+        bookings = verifiedBookings.map(mapBooking);
       }
-      setCurrentUser(user);
-      await loadForUser(user);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [loadForUser]);
+
+      lastFetchedAtRef.current = Date.now();
+      setCurrentProvider(myProvider);
+      setData({
+        providers,
+        tours,
+        slots,
+        bookings,
+        reviews,
+        passport,
+        leaderboard,
+      });
+    },
+    []
+  );
+
+  const runRefresh = useCallback(
+    async (fresh: boolean) => {
+      if (inFlightRef.current && !fresh) {
+        return inFlightRef.current;
+      }
+
+      const task = (async () => {
+        setError(null);
+        try {
+          const publicPromise = fetchPublicBootstrap(fresh);
+          const { accessToken } = getStoredTokens();
+          const authPromise: Promise<User | null> = accessToken
+            ? apiFetch('/api/v1/auth/me')
+                .then((meRes) => mapUser(meRes.user))
+                .catch(() => {
+                  clearStoredTokens();
+                  return null;
+                })
+            : Promise.resolve(null);
+
+          const [user, prefetchedPublic] = await Promise.all([authPromise, publicPromise]);
+          setCurrentUser(user);
+          await loadForUser(user, { fresh, prefetchedPublic });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
+          setError(msg);
+        } finally {
+          inFlightRef.current = null;
+          setLoading(false);
+        }
+      })();
+
+      inFlightRef.current = task;
+      return task;
+    },
+    [loadForUser]
+  );
+
+  const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);
 
   useEffect(() => {
-    refreshAll();
-    // Admin actions happen in another tab/app: reload when the user comes back.
-    window.addEventListener('focus', refreshAll);
-    return () => window.removeEventListener('focus', refreshAll);
-  }, [refreshAll]);
+    runRefresh(false);
+    // Admin actions happen in another tab/app: reload when returning if data is stale.
+    const onFocus = () => {
+      if (Date.now() - lastFetchedAtRef.current >= FOCUS_STALE_MS) {
+        runRefresh(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [runRefresh]);
 
   const login = async (phoneOrEmail: string, password: string) => {
     try {
@@ -153,7 +212,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       storeTokens(res.access_token, res.refresh_token);
       const user = mapUser(res.user);
       setCurrentUser(user);
-      await loadForUser(user);
+      await loadForUser(user, { fresh: true });
       return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Đăng nhập thất bại.';
@@ -181,7 +240,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       storeTokens(res.access_token, res.refresh_token);
       const user = mapUser(res.user);
       setCurrentUser(user);
-      await loadForUser(user);
+      await loadForUser(user, { fresh: true });
       return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Đăng ký tài khoản thất bại.';
@@ -198,7 +257,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearStoredTokens();
     setCurrentUser(null);
     setCurrentProvider(null);
-    await loadForUser(null);
+    await loadForUser(null, { fresh: true });
   };
 
   const createBooking = async (input: CreateBookingInput) => {
@@ -229,7 +288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       });
       const booking = mapBooking(res.booking);
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true as const, booking };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Không thể tạo đơn đặt suất.';
@@ -242,7 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await apiFetch(`/api/v1/bookings/${bookingId}/cancel`, {
         method: 'POST',
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true, message: res.message || 'Đã hủy đơn.' };
     } catch (err) {
       return {
@@ -258,7 +317,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         method: 'POST',
         body: JSON.stringify({ new_slot_id: newSlotId }),
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true, message: res.message || 'Đã đổi lịch.' };
     } catch (err) {
       return {
@@ -280,7 +339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         method: 'POST',
         body: JSON.stringify(params),
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true, message: res.message || 'Check-in thành công.' };
     } catch (err) {
       return {
@@ -302,7 +361,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         `/api/v1/provider/bookings/${encodeURIComponent(bookingIdOrCode)}/complete`,
         { method: 'POST', body: JSON.stringify({}) }
       );
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true, message: res.message || 'Đã hoàn tất & đóng dấu.' };
     } catch (err) {
       return {
@@ -321,7 +380,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'PATCH',
       body: JSON.stringify({ craft_status: craftStatus, craft_note: craftNote }),
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
   };
 
   const submitReview = async (bookingId: string, rating: number, comment: string) => {
@@ -330,7 +389,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         method: 'POST',
         body: JSON.stringify({ booking_id: bookingId, rating, comment }),
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true };
     } catch (err) {
       return {
@@ -345,7 +404,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ reply: replyText }),
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
   };
 
   const createProviderTour = async (input: CreateTourInput) => {
@@ -367,7 +426,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           submit_for_review: input.submitForReview ?? true,
         }),
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true as const, tour: mapTour(res.tour) };
     } catch (err) {
       return {
@@ -395,7 +454,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           addons: input.addons || [],
         }),
       });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true as const, tour: mapTour(res.tour) };
     } catch (err) {
       return {
@@ -408,7 +467,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const submitTourForReview = async (tourId: string) => {
     try {
       await apiFetch(`/api/v1/provider/tours/${tourId}/submit`, { method: 'POST' });
-      await loadForUser(currentUser);
+      await loadForUser(currentUser, { fresh: true });
       return { ok: true };
     } catch (err) {
       return {
@@ -422,7 +481,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await apiFetch(`/api/v1/provider/tours/${tourId}/toggle-active`, {
       method: 'POST',
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
   };
 
   const uploadTourImage = async (file: File) => {
@@ -445,7 +504,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         capacity: input.capacity,
       }),
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
     return mapSlot(res.slot);
   };
 
@@ -461,7 +520,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         capacity: input.capacity,
       }),
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
     return (res.slots || []).map(mapSlot);
   };
 
@@ -469,7 +528,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await apiFetch(`/api/v1/provider/slots/${slotId}/toggle-lock`, {
       method: 'POST',
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
   };
 
   const updateSlotCapacity = async (slotId: string, delta: number) => {
@@ -477,7 +536,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'PATCH',
       body: JSON.stringify({ delta }),
     });
-    await loadForUser(currentUser);
+    await loadForUser(currentUser, { fresh: true });
   };
 
   return (

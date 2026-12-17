@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, ShieldCheck } from 'lucide-react';
 import { formatVND } from '../../utils/business';
 import { BOOKING_STATUS_META } from '../../utils/workflow';
-import { QrCodeSvg } from '../HeritageVisuals';
+import { QrCodeSvg } from '../QrCodeSvg';
 import { HoldCountdown } from './HoldCountdown';
 import type { Booking } from '../../types/domain';
 

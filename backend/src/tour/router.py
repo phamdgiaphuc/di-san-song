@@ -2,10 +2,11 @@ import uuid
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from src.auth.deps import AuthPrincipal, require_provider, require_provider_profile
+from src.common.cache import apply_public_cache_headers
 from src.common.config import get_settings
 from src.common.db import get_db
 from src.common.errors import AppError
@@ -53,19 +54,25 @@ def _is_public_tour(tour: Tour, provider: Provider | None) -> bool:
 
 @router.get("/api/v1/catalog")
 def get_catalog(
+    response: Response,
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
+    fresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
+    apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return list_public_catalog(db, q=q, craft=craft)
 
 
 @router.get("/api/v1/tours")
 def list_tours(
+    response: Response,
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
+    fresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
+    apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return list_public_catalog(db, q=q, craft=craft)
 
 

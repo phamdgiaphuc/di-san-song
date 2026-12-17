@@ -29,7 +29,7 @@ def create_db_engine(database_url: str | None = None):
         # pool because many short-lived function instances sit in front.
         engine_kwargs = {
             "pool_pre_ping": True,
-            "pool_recycle": 300,
+            "pool_recycle": 240,
             "pool_size": 2,
             "max_overflow": 3,
         }

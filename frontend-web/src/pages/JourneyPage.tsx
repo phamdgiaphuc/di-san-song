@@ -26,7 +26,7 @@ import {
   canUserRescheduleOrCancel,
   getBookableTourSlots,
 } from '../utils/workflow';
-import { QrCodeSvg } from '../components/HeritageVisuals';
+import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
 
 type JourneyFilter = 'all' | 'pending' | 'ready_qr' | 'attended' | 'closed';

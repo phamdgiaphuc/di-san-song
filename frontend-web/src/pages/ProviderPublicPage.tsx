@@ -22,7 +22,7 @@ export function ProviderPublicPage({
   providerId: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser } = useApp();
+  const { data, currentUser, loading } = useApp();
   const [interactMsg, setInteractMsg] = useState<string | null>(null);
   const provider = data.providers.find((p) => p.id === providerId);
   const entry = data.leaderboard.find((e) => e.provider.id === providerId);
@@ -30,6 +30,20 @@ export function ProviderPublicPage({
     (t) => t.providerId === providerId && t.isActive && t.status === 'published'
   );
   const providerReviews = data.reviews.filter((r) => r.providerId === providerId);
+
+  if (loading && !provider) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+        <div className="h-4 w-44 rounded bg-surface-muted animate-pulse" />
+        <div className="h-56 rounded-3xl bg-surface-muted animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="h-72 rounded-2xl bg-surface-muted/80 animate-pulse" />
+          <div className="h-72 rounded-2xl bg-surface-muted/80 animate-pulse" />
+          <div className="h-72 rounded-2xl bg-surface-muted/80 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
 
   if (!provider) {
     return (

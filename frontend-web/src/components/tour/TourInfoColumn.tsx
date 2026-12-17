@@ -36,6 +36,7 @@ export function TourInfoColumn({
           src={tour.imageUrl}
           alt={tour.title}
           craft={tour.craft}
+          priority
           className="w-full h-full object-cover"
         />
         <div

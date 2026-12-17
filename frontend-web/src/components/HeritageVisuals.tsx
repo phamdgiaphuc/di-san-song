@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
-import QRCode from 'qrcode';
 import type { CraftCategory } from '../types/domain';
 
 export const SUBTITLE_BY_CRAFT: Record<string, string> = {
@@ -119,31 +118,56 @@ function CraftWoodcutArtwork({ craft }: { craft?: CraftCategory | string }) {
 
 export function CraftImage({
   src,
+  webpSrc,
   alt,
   className = '',
   craft,
+  priority = false,
 }: {
   src?: string;
+  webpSrc?: string;
   alt: string;
   className?: string;
   craft?: CraftCategory | string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed || !src) {
     return <CraftWoodcutArtwork craft={craft} />;
   }
 
-  return (
+  const imgEl = (
     <img
       src={src}
       alt={alt}
-      loading="lazy"
+      loading={priority ? 'eager' : 'lazy'}
+      decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : undefined}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
     />
   );
+
+  const resolvedWebp =
+    webpSrc ||
+    (/^\/src\/assets\/images\/.+\.jpg$/i.test(src) ? src.replace(/\.jpg$/i, '.webp') : undefined);
+
+  if (resolvedWebp) {
+    return (
+      <picture className="contents">
+        <source srcSet={resolvedWebp} type="image/webp" />
+        {imgEl}
+      </picture>
+    );
+  }
+
+  return imgEl;
 }
 
 /**
@@ -238,68 +262,5 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
       )}
       {!compact && <span className="hidden lg:inline">{dark ? 'Giấy Dó' : 'Sơn Mài'}</span>}
     </button>
-  );
-}
-
-/**
- * Real scannable ISO/IEC 18004 QR Code rendered cleanly as crisp SVG.
- * Always rendered on pure white ground for 100% camera scan reliability in both light and dark modes.
- */
-export function QrCodeSvg({
-  value,
-  size = 136,
-  accent = '#1F1712',
-}: {
-  value: string;
-  size?: number;
-  accent?: string;
-}) {
-  const qr = useMemo(() => {
-    try {
-      return QRCode.create(value || 'DISANSONG', { errorCorrectionLevel: 'M' });
-    } catch {
-      return null;
-    }
-  }, [value]);
-
-  if (!qr) {
-    return null;
-  }
-
-  const count = qr.modules.size;
-  const data = qr.modules.data;
-  const margin = 2;
-  const total = count + margin * 2;
-  const rects: React.ReactNode[] = [];
-
-  for (let r = 0; r < count; r++) {
-    for (let c = 0; c < count; c++) {
-      if (data[r * count + c]) {
-        rects.push(
-          <rect
-            key={`${r}-${c}`}
-            x={c + margin}
-            y={r + margin}
-            width={1}
-            height={1}
-            fill={accent}
-          />
-        );
-      }
-    }
-  }
-
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${total} ${total}`}
-      role="img"
-      aria-label={`Mã QR ${value}`}
-      className="bg-white rounded-xl border border-border-warm shadow-xs"
-    >
-      <rect width={total} height={total} fill="#FFFFFF" />
-      {rects}
-    </svg>
   );
 }

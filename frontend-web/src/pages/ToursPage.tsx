@@ -27,7 +27,7 @@ export function ToursPage({
   initialCraft?: 'Tất cả' | CraftCategory;
   onNavigate: (to: string) => void;
 }) {
-  const { data } = useApp();
+  const { data, loading } = useApp();
   const [query, setQuery] = useState(initialQuery);
   const [selectedCraft, setSelectedCraft] = useState<'Tất cả' | CraftCategory>(
     initialCraft
@@ -278,7 +278,27 @@ export function ToursPage({
       </div>
 
       {/* Results Grid */}
-      {filteredTours.length === 0 ? (
+      {loading && activeTours.length === 0 ? (
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)]"
+            >
+              <div className="aspect-[4/3] w-full bg-surface-muted animate-pulse" />
+              <div className="p-5 space-y-3">
+                <div className="h-3.5 w-1/3 rounded bg-surface-muted animate-pulse" />
+                <div className="h-5 w-4/5 rounded bg-surface-muted animate-pulse" />
+                <div className="h-3.5 w-2/3 rounded bg-surface-muted/80 animate-pulse" />
+                <div className="pt-4 border-t border-dashed border-border-warm flex justify-between items-center">
+                  <div className="h-6 w-24 rounded bg-surface-muted animate-pulse" />
+                  <div className="h-6 w-20 rounded-full bg-surface-muted animate-pulse" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredTours.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-dashed border-border bg-surface p-12 text-center shadow-[var(--shadow-soft)]">
           <p className="font-display text-xl font-bold text-ink">
             Không tìm thấy trải nghiệm khớp bộ lọc

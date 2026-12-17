@@ -56,7 +56,7 @@ export function TourDetailPage({
   tourId: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, createBooking } = useApp();
+  const { data, currentUser, createBooking, loading } = useApp();
 
   const tour = data.tours.find((t) => t.id === tourId);
   const provider = tour ? data.providers.find((p) => p.id === tour.providerId) : undefined;
@@ -107,6 +107,24 @@ export function TourDetailPage({
       setVisitorEmail((prev) => prev || currentUser.email || '');
     }
   }, [currentUser]);
+
+  if (loading && (!tour || !provider)) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+        <div className="h-4 w-52 rounded bg-surface-muted animate-pulse mb-6" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="rounded-3xl aspect-[16/10] bg-surface-muted animate-pulse" />
+            <div className="h-9 w-3/4 rounded-xl bg-surface-muted animate-pulse" />
+            <div className="h-24 rounded-2xl bg-surface-muted/80 animate-pulse" />
+          </div>
+          <div className="lg:col-span-5">
+            <div className="h-80 rounded-3xl bg-surface-muted animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!tour || !provider) {
     return (

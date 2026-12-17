@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, Clock, Lock, ShieldCheck, XCircle } from 'luci
 import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/business';
-import { QrCodeSvg } from '../components/HeritageVisuals';
+import { QrCodeSvg } from '../components/QrCodeSvg';
 
 export function MockPayPage({
   orderRef,

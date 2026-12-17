@@ -25,8 +25,8 @@ import {
   SUBTITLE_BY_CRAFT,
 } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
-
-const HERO_IMAGE_PATH = '/src/assets/images/hero_pottery_wheel_1796378784366.jpg';
+import heroPotteryJpg from '../assets/images/hero_pottery_wheel_1796378784366.jpg';
+import heroPotteryWebp from '../assets/images/hero_pottery_wheel_1796378784366.webp';
 
 const PODIUM_STYLES = [
   {
@@ -78,24 +78,25 @@ function SectionHeading({
 }
 
 export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
-  const { data, currentUser } = useApp();
+  const { data, currentUser, loading } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
 
   const publishedTours = data.tours.filter((t) => t.isActive && t.status === 'published');
   const activeTours = publishedTours.slice(0, 6);
   const leaderboard = data.leaderboard.slice(0, 3);
   const countByCraft = (craft: string) => publishedTours.filter((t) => t.craft === craft).length;
+  const isInitialLoading = loading && data.providers.length === 0;
 
   const stats = [
     {
       icon: Compass,
-      value: publishedTours.length,
+      value: isInitialLoading ? '—' : publishedTours.length,
       label: 'Trải nghiệm đang mở',
       sub: 'Đặt trực tiếp với xưởng',
     },
     {
       icon: Store,
-      value: data.providers.length,
+      value: isInitialLoading ? '—' : data.providers.length,
       label: 'Làng nghề đã xác minh',
       sub: 'Kiểm duyệt bởi Hội đồng',
     },
@@ -202,9 +203,11 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             />
             <div className="relative rounded-[26px] overflow-hidden border border-border-warm bg-parchment aspect-[4/3] shadow-[var(--shadow-float)]">
               <CraftImage
-                src={HERO_IMAGE_PATH}
+                src={heroPotteryJpg}
+                webpSrc={heroPotteryWebp}
                 alt="Nghệ nhân và du khách cùng chuốt gốm trên bàn xoay tại làng nghề Bát Tràng"
                 craft="Gốm"
+                priority
                 className="w-full h-full object-cover"
               />
               <div
@@ -302,7 +305,27 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           }
         />
 
-        {activeTours.length === 0 ? (
+        {loading && activeTours.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)]"
+              >
+                <div className="aspect-[4/3] w-full bg-surface-muted animate-pulse" />
+                <div className="p-5 space-y-3">
+                  <div className="h-3.5 w-1/3 rounded bg-surface-muted animate-pulse" />
+                  <div className="h-5 w-4/5 rounded bg-surface-muted animate-pulse" />
+                  <div className="h-3.5 w-2/3 rounded bg-surface-muted/80 animate-pulse" />
+                  <div className="pt-4 border-t border-dashed border-border-warm flex justify-between items-center">
+                    <div className="h-6 w-24 rounded bg-surface-muted animate-pulse" />
+                    <div className="h-6 w-20 rounded-full bg-surface-muted animate-pulse" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : activeTours.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
             <p className="font-display font-semibold text-lg text-ink">
               Chưa có trải nghiệm nào đang mở lịch

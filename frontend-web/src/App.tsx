@@ -1,24 +1,59 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AlertCircle, ShieldAlert, X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { HomePage } from './pages/HomePage';
-import { ToursPage } from './pages/ToursPage';
-import { TourDetailPage } from './pages/TourDetailPage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
-import { ProviderPublicPage } from './pages/ProviderPublicPage';
-import { PassportPage } from './pages/PassportPage';
-import { JourneyPage } from './pages/JourneyPage';
-import { AuthPage } from './pages/AuthPage';
-import { ProviderDashboardPage } from './pages/ProviderDashboardPage';
-import { MockPayPage } from './pages/MockPayPage';
-import { NotFoundPage } from './pages/NotFoundPage';
 import {
   CRAFT_CATEGORIES,
   type CraftCategory,
   type UserRole,
 } from './types/domain';
+
+const ToursPage = lazy(() =>
+  import('./pages/ToursPage').then((m) => ({ default: m.ToursPage }))
+);
+const TourDetailPage = lazy(() =>
+  import('./pages/TourDetailPage').then((m) => ({ default: m.TourDetailPage }))
+);
+const LeaderboardPage = lazy(() =>
+  import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage }))
+);
+const ProviderPublicPage = lazy(() =>
+  import('./pages/ProviderPublicPage').then((m) => ({ default: m.ProviderPublicPage }))
+);
+const PassportPage = lazy(() =>
+  import('./pages/PassportPage').then((m) => ({ default: m.PassportPage }))
+);
+const JourneyPage = lazy(() =>
+  import('./pages/JourneyPage').then((m) => ({ default: m.JourneyPage }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const ProviderDashboardPage = lazy(() =>
+  import('./pages/ProviderDashboardPage').then((m) => ({ default: m.ProviderDashboardPage }))
+);
+const MockPayPage = lazy(() =>
+  import('./pages/MockPayPage').then((m) => ({ default: m.MockPayPage }))
+);
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
+
+function PageFallback() {
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-4">
+      <div className="h-8 w-56 rounded-xl bg-surface-muted animate-pulse" />
+      <div className="h-44 rounded-2xl bg-surface-muted/80 animate-pulse" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
+      </div>
+    </div>
+  );
+}
 
 function RoleGuard({
   allowedRoles,
@@ -109,7 +144,6 @@ function AppRouter() {
     if (to === locationStr) return;
     window.history.pushState({}, '', to);
     setLocationStr(to);
-    refreshAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -209,7 +243,7 @@ function AppRouter() {
         </div>
       )}
       <main key={pathname} className="flex-1 page-enter">
-        {content}
+        <Suspense fallback={<PageFallback />}>{content}</Suspense>
       </main>
       <SiteFooter onNavigate={navigate} />
     </div>
