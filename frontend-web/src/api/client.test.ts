@@ -35,3 +35,19 @@ test('parallel 401s share ONE refresh (rotating refresh token must not be reused
   assert.equal(refreshCalls, 1);
   assert.equal(getStoredTokens().refreshToken, 'refresh-2');
 });
+
+test('tokens stay in memory only and do not persist in localStorage across visits', async () => {
+  store.set('disansong_access_token_v4', 'stale-access');
+  store.set('disansong_refresh_token_v4', 'stale-refresh');
+
+  const { storeTokens, getStoredTokens, clearStoredTokens } = await import('./client');
+  clearStoredTokens();
+  storeTokens('session-access', 'session-refresh');
+
+  assert.deepEqual(getStoredTokens(), {
+    accessToken: 'session-access',
+    refreshToken: 'session-refresh',
+  });
+  assert.equal(store.get('disansong_access_token_v4'), undefined);
+  assert.equal(store.get('disansong_refresh_token_v4'), undefined);
+});

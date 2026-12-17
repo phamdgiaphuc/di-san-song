@@ -253,6 +253,7 @@ test('generateRecurringSlots, computeProviderCashflow, computePassportRewards & 
   assert.equal(rewards.badges[1].unlocked, true);
   assert.equal(rewards.badges[1].rewardCode, 'DISAN10');
 
+  assert.equal(getBrandIdentityForRole(null).subtitle, 'Làng nghề thủ công Việt Nam');
   assert.equal(getBrandIdentityForRole('customer').subtitle, 'dành cho User');
   assert.equal(getBrandIdentityForRole('provider').subtitle, 'dành cho Provider');
   assert.equal(getVisibleNavTags('customer').includes('Hộ chiếu Di sản'), true);

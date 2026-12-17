@@ -377,7 +377,7 @@ export function getTourSlotSummary(tour: Tour): string {
 
 export interface BrandIdentity {
   title: 'Di Sản Sống';
-  subtitle: 'dành cho User' | 'dành cho Provider';
+  subtitle: 'Làng nghề thủ công Việt Nam' | 'dành cho User' | 'dành cho Provider';
   homePath: '/' | '/provider';
   isProviderMode: boolean;
 }
@@ -391,9 +391,17 @@ export function getBrandIdentityForRole(role?: UserRole | null): BrandIdentity {
       isProviderMode: true,
     };
   }
+  if (role === 'customer') {
+    return {
+      title: 'Di Sản Sống',
+      subtitle: 'dành cho User',
+      homePath: '/',
+      isProviderMode: false,
+    };
+  }
   return {
     title: 'Di Sản Sống',
-    subtitle: 'dành cho User',
+    subtitle: 'Làng nghề thủ công Việt Nam',
     homePath: '/',
     isProviderMode: false,
   };

@@ -147,7 +147,7 @@ export function ProviderPublicPage({
                 {provider.bio}
               </p>
 
-              {currentUser?.role !== 'provider' && (
+              {currentUser?.role === 'customer' && (
                 <div className="mt-5 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"

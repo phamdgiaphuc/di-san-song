@@ -168,7 +168,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
 
         <div className="md:col-span-2">
           <h3 className="text-xs font-bold tracking-[0.12em] uppercase text-ink mb-3.5">
-            {isProvider ? 'Vận hành' : 'Dành cho Nghệ nhân'}
+            {isProvider ? 'Vận hành' : isVisitor ? 'Dành cho Nghệ nhân' : 'Cổng tài khoản'}
           </h3>
           <ul className="space-y-2.5 text-sm text-ink-muted">
             {isProvider ? (
@@ -184,8 +184,59 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
                   Bảng điều khiển xưởng
                 </a>
               </li>
+            ) : isVisitor ? (
+              <>
+                <li>
+                  <a
+                    href="/auth?role=provider"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/auth?role=provider');
+                    }}
+                    className="hover:text-accent transition-colors"
+                  >
+                    Đăng nhập Làng nghề
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/auth?tab=signup&role=provider"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/auth?tab=signup&role=provider');
+                    }}
+                    className="hover:text-accent transition-colors"
+                  >
+                    Đăng ký đối tác mới
+                  </a>
+                </li>
+              </>
             ) : (
               <>
+                <li>
+                  <a
+                    href="/auth?role=customer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/auth?role=customer');
+                    }}
+                    className="hover:text-accent transition-colors"
+                  >
+                    Đăng nhập Du khách
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/auth?tab=signup&role=customer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate('/auth?tab=signup&role=customer');
+                    }}
+                    className="hover:text-accent transition-colors"
+                  >
+                    Đăng ký Du khách
+                  </a>
+                </li>
                 <li>
                   <a
                     href="/auth?role=provider"

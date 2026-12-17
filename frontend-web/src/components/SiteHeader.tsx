@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, LogOut, Sparkles, Stamp, Store, Ticket, Trophy } from 'lucide-react';
+import { Compass, LogOut, Stamp, Store, Ticket, Trophy } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getBrandIdentityForRole } from '../utils/workflow';
 import { BrandSealIcon, ThemeToggleButton } from './HeritageVisuals';
@@ -218,7 +218,7 @@ export function SiteHeader({
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <ThemeToggleButton compact />
 
-          {currentUser ? (
+          {currentUser && (
             <div className="flex items-center gap-2">
               <div className="hidden sm:flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl border border-border-warm bg-surface max-w-[210px]">
                 <span
@@ -248,30 +248,6 @@ export function SiteHeader({
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Đăng xuất</span>
               </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <a
-                href="/auth?tab=signup&role=provider"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigate('/auth?tab=signup&role=provider');
-                }}
-                className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-surface hover:border-accent text-xs font-medium text-ink transition-colors min-h-[40px]"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-accent" />
-                <span>Mở xưởng</span>
-              </a>
-              <a
-                href="/auth"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigate('/auth');
-                }}
-                className="inline-flex items-center justify-center px-4 sm:px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-xs transition-all duration-200 active:scale-[0.97] whitespace-nowrap shrink-0 min-h-[40px]"
-              >
-                Đăng nhập
-              </a>
             </div>
           )}
         </div>

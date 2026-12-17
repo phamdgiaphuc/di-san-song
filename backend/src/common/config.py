@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # Jobs are triggered externally via POST /internal/run-jobs (X-Jobs-Secret).
     SERVERLESS: bool = False
     JOBS_SECRET: str = ""
+    BLOB_STORE_ID: str = ""
     BLOB_READ_WRITE_TOKEN: str = ""
 
     # Separate secrets per domain (Architecture §9.2)

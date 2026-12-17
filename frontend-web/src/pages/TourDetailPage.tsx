@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Calendar, ChevronRight, Lock, QrCode, ShieldCheck, Sparkles, Timer } from 'lucide-react';
+import { ArrowLeft, Calendar, ChevronRight, Info, QrCode, ShieldCheck, Sparkles, Timer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
@@ -279,23 +279,15 @@ export function TourDetailPage({
                 <SlotPreview slots={slots} />
                 <div className="rounded-2xl bg-cream border border-border-warm p-4 text-xs text-ink-body space-y-2">
                   <p className="font-semibold text-ink flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-accent" />
-                    <span>Đăng nhập để giữ chỗ ngay 15 phút</span>
+                    <Info className="w-3.5 h-3.5 text-accent" />
+                    <span>Thông tin tham khảo</span>
                   </p>
                   <p className="text-ink-muted leading-relaxed">
-                    Vé QR ký số ES256 và con dấu Hộ chiếu Di sản được cấp định danh theo tài khoản
-                    Du khách của bạn.
+                    Bạn đang xem thông tin chi tiết trải nghiệm, lịch suất dự kiến và đánh giá thực
+                    tế từ du khách. Để đặt suất, nhận vé QR ký số ES256 và tích dấu Hộ chiếu Di sản,
+                    hãy sử dụng cổng Du khách (User) tại trang chủ.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNavigate(`/auth?redirect=${encodeURIComponent(`/tours/${tour.id}`)}`)
-                  }
-                  className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-xs transition-all cursor-pointer"
-                >
-                  Đăng nhập để đặt suất
-                </button>
               </div>
             ) : currentUser.role !== 'customer' ? (
               <div className="mt-5 rounded-2xl border border-warning-border bg-warning-soft p-4 text-xs text-warning-strong leading-relaxed">

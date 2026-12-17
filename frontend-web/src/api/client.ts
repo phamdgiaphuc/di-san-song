@@ -1,6 +1,22 @@
 const ACCESS_TOKEN_KEY = 'disansong_access_token_v4';
 const REFRESH_TOKEN_KEY = 'disansong_refresh_token_v4';
 
+let memoryAccessToken: string | null = null;
+let memoryRefreshToken: string | null = null;
+
+function clearLegacyPersistedTokens() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(ACCESS_TOKEN_KEY);
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+clearLegacyPersistedTokens();
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -23,34 +39,23 @@ export function getStoredTokens(): {
   accessToken: string | null;
   refreshToken: string | null;
 } {
-  try {
-    return {
-      accessToken: localStorage.getItem(ACCESS_TOKEN_KEY),
-      refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY),
-    };
-  } catch {
-    return { accessToken: null, refreshToken: null };
-  }
+  return {
+    accessToken: memoryAccessToken,
+    refreshToken: memoryRefreshToken,
+  };
 }
 
 export function storeTokens(accessToken: string, refreshToken?: string | null) {
-  try {
-    localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-    if (refreshToken) {
-      localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    }
-  } catch {
-    // ignore
+  memoryAccessToken = accessToken;
+  if (refreshToken) {
+    memoryRefreshToken = refreshToken;
   }
 }
 
 export function clearStoredTokens() {
-  try {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-  } catch {
-    // ignore
-  }
+  memoryAccessToken = null;
+  memoryRefreshToken = null;
+  clearLegacyPersistedTokens();
 }
 
 // Refresh tokens rotate (one use only), so concurrent 401s must share a single refresh call.

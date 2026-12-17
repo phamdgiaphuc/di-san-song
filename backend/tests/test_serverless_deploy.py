@@ -112,3 +112,149 @@ def test_gen_secrets_output_is_valid_for_staging_serverless():
     cfg = Settings(_env_file=None, APP_ENV="staging", SERVERLESS=True, **values)
     key = serialization.load_pem_private_key(cfg.CHECKIN_SIGNING_PRIVATE_KEY_PEM.encode(), password=None)
     assert key.curve.name == "secp256r1"
+
+
+def _patch_upload_settings(monkeypatch, *, store_id: str = "", rw_token: str = ""):
+    from src.tour import router as tour_router
+
+    stub = SimpleNamespace(
+        SERVERLESS=True,
+        BLOB_STORE_ID=store_id,
+        BLOB_READ_WRITE_TOKEN=rw_token,
+        UPLOADS_DIR="uploads",
+    )
+    monkeypatch.setattr(tour_router, "get_settings", lambda: stub)
+    return tour_router
+
+
+def test_serverless_upload_unconfigured_returns_503(test_env, monkeypatch):
+    from tests.conftest import login_public
+
+    monkeypatch.delenv("BLOB_STORE_ID", raising=False)
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_BLOB_READ_WRITE_TOKEN", raising=False)
+    _patch_upload_settings(monkeypatch)
+
+    pub = test_env["public"]
+    token = login_public(pub, "0987654321", "provider123")["access_token"]
+    res = pub.post(
+        "/api/v1/uploads/images",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("tour.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+    )
+    assert res.status_code == 503
+    assert res.json()["code"] == "STORAGE_NOT_CONFIGURED"
+
+
+def test_serverless_upload_uses_oidc_with_blob_store_id(test_env, monkeypatch):
+    from vercel.blob import CredentialKind, PutResult
+
+    from tests.conftest import login_public
+
+    tour_router = _patch_upload_settings(monkeypatch, store_id="store_vPWyMn4GI5AG4JBN")
+    captured = {}
+
+    async def fake_put_blob(pathname, body, *, access, content_type=None, **_kwargs):
+        from vercel.blob import get_active_session, get_blob_service
+
+        creds = await get_blob_service(get_active_session())._get_credentials()
+        captured["creds"] = creds
+        captured["access"] = access
+        captured["pathname"] = pathname
+        captured["content_type"] = content_type
+        captured["body"] = body
+        return PutResult(
+            url=f"https://vpwyMn4gi5ag4jbn.public.blob.vercel-storage.com/{pathname}",
+            download_url=f"https://vpwyMn4gi5ag4jbn.public.blob.vercel-storage.com/{pathname}?download=1",
+            pathname=pathname,
+            content_type=content_type or "image/jpeg",
+            content_disposition="inline",
+            etag='"etag-1"',
+        )
+
+    monkeypatch.setattr(tour_router, "put_blob", fake_put_blob)
+
+    pub = test_env["public"]
+    token = login_public(pub, "0987654321", "provider123")["access_token"]
+    res = pub.post(
+        "/api/v1/uploads/images",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-vercel-oidc-token": "oidc-jwt-from-header",
+        },
+        files={"file": ("craft.png", b"png-bytes", "image/png")},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["url"].startswith("https://")
+    assert captured["access"] == "public"
+    assert captured["creds"].kind == CredentialKind.OIDC
+    assert captured["creds"].store_id == "vPWyMn4GI5AG4JBN"
+    assert captured["creds"].token == "oidc-jwt-from-header"
+
+
+def test_serverless_upload_falls_back_to_rw_token(test_env, monkeypatch):
+    from vercel.blob import CredentialKind, PutResult
+
+    from tests.conftest import login_public
+
+    monkeypatch.delenv("BLOB_STORE_ID", raising=False)
+    tour_router = _patch_upload_settings(
+        monkeypatch,
+        rw_token="vercel_blob_rw_vPWyMn4GI5AG4JBN_secret123",
+    )
+    captured = {}
+
+    async def fake_put_blob(pathname, body, *, access, content_type=None, **_kwargs):
+        from vercel.blob import get_active_session, get_blob_service
+
+        creds = await get_blob_service(get_active_session())._get_credentials()
+        captured["creds"] = creds
+        captured["access"] = access
+        return PutResult(
+            url=f"https://vpwyMn4gi5ag4jbn.public.blob.vercel-storage.com/{pathname}",
+            download_url=f"https://vpwyMn4gi5ag4jbn.public.blob.vercel-storage.com/{pathname}?download=1",
+            pathname=pathname,
+            content_type=content_type or "image/jpeg",
+            content_disposition="inline",
+            etag='"etag-2"',
+        )
+
+    monkeypatch.setattr(tour_router, "put_blob", fake_put_blob)
+
+    pub = test_env["public"]
+    token = login_public(pub, "0987654321", "provider123")["access_token"]
+    res = pub.post(
+        "/api/v1/uploads/images",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("craft.webp", b"webp-bytes", "image/webp")},
+    )
+    assert res.status_code == 200, res.text
+    assert captured["access"] == "public"
+    assert captured["creds"].kind == CredentialKind.READ_WRITE
+    assert captured["creds"].store_id == "vPWyMn4GI5AG4JBN"
+
+
+def test_serverless_upload_blob_error_returns_502(test_env, monkeypatch):
+    from vercel.blob import BlobError
+
+    from tests.conftest import login_public
+
+    tour_router = _patch_upload_settings(monkeypatch, store_id="store_vPWyMn4GI5AG4JBN")
+
+    async def failing_put_blob(*_args, **_kwargs):
+        raise BlobError("upstream error", status_code=500, code="internal")
+
+    monkeypatch.setattr(tour_router, "put_blob", failing_put_blob)
+
+    pub = test_env["public"]
+    token = login_public(pub, "0987654321", "provider123")["access_token"]
+    res = pub.post(
+        "/api/v1/uploads/images",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-vercel-oidc-token": "oidc-jwt-from-header",
+        },
+        files={"file": ("craft.jpg", b"jpg-bytes", "image/jpeg")},
+    )
+    assert res.status_code == 502
+    assert res.json()["code"] == "STORAGE_UPLOAD_FAILED"

@@ -1,9 +1,21 @@
+import os
 import uuid
 from pathlib import Path
 
-import httpx
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
+from vercel.api import session as vercel_session
+from vercel.blob import (
+    BlobCredentials,
+    BlobCredentialsError,
+    BlobError,
+    BlobServiceOptions,
+    CredentialKind,
+    put_blob,
+)
+from vercel.headers import HeadersContext
+from vercel.oidc import VercelOidcTokenError
+from vercel.oidc.aio import get_vercel_oidc_token
 
 from src.auth.deps import AuthPrincipal, require_provider, require_provider_profile
 from src.common.cache import apply_public_cache_headers
@@ -247,30 +259,75 @@ def provider_update_slot_capacity(
     return {"slot": update_slot_capacity(db, provider, slot_id, body.delta)}
 
 
-async def _put_blob(content: bytes, pathname: str, content_type: str) -> str:
-    """Store via the Vercel Blob REST API (no official Python SDK exists)."""
-    token = get_settings().BLOB_READ_WRITE_TOKEN
-    if not token:
-        raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình lưu trữ ảnh (BLOB_READ_WRITE_TOKEN).")
-    async with httpx.AsyncClient(timeout=30) as client:
-        res = await client.put(
-            "https://blob.vercel-storage.com",
-            params={"pathname": pathname},
-            content=content,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "x-api-version": "12",
-                "x-content-type": content_type,
-                "x-allow-overwrite": "0",
-            },
+async def _put_blob(
+    content: bytes,
+    pathname: str,
+    content_type: str,
+    *,
+    oidc_token: str | None = None,
+) -> str:
+    """Store via the official Vercel Blob Python SDK (OIDC or read-write token)."""
+    settings = get_settings()
+    store_id = settings.BLOB_STORE_ID.strip() or os.environ.get("BLOB_STORE_ID", "").strip()
+    rw_token = (
+        settings.BLOB_READ_WRITE_TOKEN.strip()
+        or os.environ.get("BLOB_READ_WRITE_TOKEN", "").strip()
+        or os.environ.get("VERCEL_BLOB_READ_WRITE_TOKEN", "").strip()
+    )
+    if not store_id and not rw_token:
+        raise AppError(
+            503,
+            "STORAGE_NOT_CONFIGURED",
+            "Chưa cấu hình lưu trữ ảnh (BLOB_STORE_ID hoặc BLOB_READ_WRITE_TOKEN).",
         )
-    if res.status_code >= 300:
-        raise AppError(502, "STORAGE_UPLOAD_FAILED", f"Blob upload failed ({res.status_code}).")
-    return res.json()["url"]
+
+    async def _resolve_credentials() -> BlobCredentials:
+        if store_id:
+            token = (oidc_token or "").strip()
+            if not token:
+                try:
+                    token = await get_vercel_oidc_token()
+                except VercelOidcTokenError:
+                    token = ""
+            if token:
+                return BlobCredentials(
+                    token=token,
+                    store_id=store_id,
+                    kind=CredentialKind.OIDC,
+                )
+        if rw_token:
+            if not rw_token.startswith("vercel_blob_rw_"):
+                raise BlobCredentialsError("BLOB_READ_WRITE_TOKEN has an invalid format")
+            embedded_store, sep, _ = rw_token[len("vercel_blob_rw_") :].partition("_")
+            if not sep or not embedded_store.strip():
+                raise BlobCredentialsError("BLOB_READ_WRITE_TOKEN has an invalid format")
+            return BlobCredentials(
+                token=rw_token,
+                store_id=embedded_store.strip(),
+                kind=CredentialKind.READ_WRITE,
+            )
+        raise BlobCredentialsError("Thiếu Vercel OIDC token hoặc BLOB_READ_WRITE_TOKEN.")
+
+    try:
+        async with vercel_session(
+            service_options=[BlobServiceOptions(credentials_factory=_resolve_credentials)]
+        ):
+            result = await put_blob(
+                pathname,
+                content,
+                access="public",
+                content_type=content_type,
+                add_random_suffix=False,
+                allow_overwrite=False,
+            )
+    except BlobError as exc:
+        raise AppError(502, "STORAGE_UPLOAD_FAILED", f"Blob upload failed: {exc}") from exc
+    return result.url
 
 
 @router.post("/api/v1/uploads/images")
 async def upload_image(
+    request: Request,
     file: UploadFile = File(...),
     _ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
 ):
@@ -290,7 +347,14 @@ async def upload_image(
     settings = get_settings()
     filename = f"{uuid.uuid4().hex}{ext}"
     if settings.SERVERLESS:
-        url = await _put_blob(content, f"uploads/{filename}", file.content_type or "application/octet-stream")
+        oidc_token = request.headers.get("x-vercel-oidc-token")
+        with HeadersContext(dict(request.headers)).use():
+            url = await _put_blob(
+                content,
+                f"uploads/{filename}",
+                file.content_type or "application/octet-stream",
+                oidc_token=oidc_token,
+            )
         return {"url": url}
     uploads_dir = Path(settings.UPLOADS_DIR)
     uploads_dir.mkdir(parents=True, exist_ok=True)

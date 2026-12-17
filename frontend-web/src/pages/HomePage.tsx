@@ -14,6 +14,7 @@ import {
   Store,
   Ticket,
   Timer,
+  User as UserIcon,
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -554,75 +555,188 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         </section>
       )}
 
-      {/* Lacquer Night Provider CTA */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-4">
-        <div className="relative overflow-hidden rounded-3xl bg-night border border-white/10 px-6 sm:px-12 py-12 sm:py-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-[var(--shadow-lift)]">
-          <div className="absolute inset-0 lattice-light opacity-70 pointer-events-none" aria-hidden="true" />
-          <div
-            className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-accent/25 blur-3xl pointer-events-none"
-            aria-hidden="true"
+      {/* Role-Separated Account Portals */}
+      {!currentUser ? (
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-4">
+          <SectionHeading
+            eyebrow="Cổng tài khoản theo vai trò"
+            title="Chọn vai trò để đăng nhập hoặc đăng ký"
+            subtitle="Hệ thống tách biệt không gian trải nghiệm cho Du khách (User) và không gian vận hành xưởng cho Nghệ nhân (Provider)."
           />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Customer / User Portal Card */}
+            <div className="relative overflow-hidden rounded-3xl bg-surface border border-border-warm p-7 sm:p-9 flex flex-col justify-between gap-7 shadow-[var(--shadow-card)]">
+              <div
+                className="absolute -right-20 -top-20 w-56 h-56 rounded-full bg-accent/10 blur-3xl pointer-events-none"
+                aria-hidden="true"
+              />
+              <div className="relative">
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-[11px] font-bold tracking-[0.14em] text-accent uppercase">
+                  <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                  Dành cho Du khách (User)
+                </span>
+                <h3 className="mt-4 font-display font-bold text-2xl sm:text-3xl text-ink text-balance leading-tight">
+                  Đặt suất học nghề &amp; mở sổ Hộ chiếu Di sản
+                </h3>
+                <p className="mt-3 text-sm sm:text-base text-ink-muted leading-relaxed">
+                  Giữ chỗ nguyên tử 15 phút tại các xưởng thủ công đã xác minh, nhận vé QR ký số
+                  ES256, sưu tầm dấu mộc từng làng nghề và mở khóa ưu đãi tới 15%.
+                </p>
+                <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-body">
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-accent" />
+                    <span>Giữ chỗ miễn phí 15 phút</span>
+                  </li>
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-accent" />
+                    <span>Vé QR ký số ES256 định danh</span>
+                  </li>
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-accent" />
+                    <span>Sưu tầm dấu mộc &amp; ưu đãi DISAN10/15</span>
+                  </li>
+                </ul>
+              </div>
 
-          <div className="relative max-w-2xl">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
-              Dành cho Nghệ nhân &amp; Xưởng thủ công
-            </span>
-            <h2 className="mt-4 font-display font-bold text-2xl sm:text-3xl lg:text-4xl text-white text-balance leading-tight">
-              Đưa xưởng nghề truyền thống của bạn đón khách bốn phương
-            </h2>
-            <p className="mt-3 text-sm sm:text-base text-night-text leading-relaxed">
-              Mở lịch học linh hoạt hoặc lặp định kỳ theo tuần, điểm danh khách bằng camera quét QR,
-              quản lý hàng đợi nung/giao thành phẩm và xuất sao kê đối soát minh bạch.
-            </p>
-            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-night-text">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-night-accent" />
-                Không phí khởi tạo xưởng
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-night-accent" />
-                Điểm danh QR 1 chạm tại chỗ
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-night-accent" />
-                Sao kê CSV rõ ràng từng đơn
-              </span>
+              <div className="relative flex flex-col sm:flex-row gap-3">
+                <a
+                  href="/auth?tab=signup&role=customer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/auth?tab=signup&role=customer');
+                  }}
+                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-sm transition-all whitespace-nowrap"
+                >
+                  <span>Đăng ký tài khoản Du khách</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+                <a
+                  href="/auth?role=customer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/auth?role=customer');
+                  }}
+                  className="inline-flex items-center justify-center h-12 px-6 rounded-xl border border-border bg-canvas hover:border-accent hover:text-accent text-ink text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                >
+                  Đã có tài khoản User? Đăng nhập
+                </a>
+              </div>
+            </div>
+
+            {/* Artisan / Provider Portal Card */}
+            <div className="relative overflow-hidden rounded-3xl bg-night border border-white/10 p-7 sm:p-9 flex flex-col justify-between gap-7 shadow-[var(--shadow-lift)]">
+              <div className="absolute inset-0 lattice-light opacity-70 pointer-events-none" aria-hidden="true" />
+              <div
+                className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-accent/25 blur-3xl pointer-events-none"
+                aria-hidden="true"
+              />
+
+              <div className="relative">
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
+                  <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                  Dành cho Nghệ nhân &amp; Xưởng thủ công
+                </span>
+                <h3 className="mt-4 font-display font-bold text-2xl sm:text-3xl text-white text-balance leading-tight">
+                  Đưa xưởng nghề truyền thống của bạn đón khách bốn phương
+                </h3>
+                <p className="mt-3 text-sm sm:text-base text-night-text leading-relaxed">
+                  Mở lịch học linh hoạt hoặc lặp định kỳ theo tuần, điểm danh khách bằng camera quét QR,
+                  quản lý hàng đợi nung/giao thành phẩm và xuất sao kê đối soát minh bạch.
+                </p>
+                <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-night-text">
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                    <span>Không phí khởi tạo xưởng</span>
+                  </li>
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                    <span>Điểm danh QR 1 chạm tại chỗ</span>
+                  </li>
+                  <li className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                    <span>Sao kê CSV rõ ràng từng đơn</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="relative flex flex-col sm:flex-row gap-3">
+                <a
+                  href="/auth?tab=signup&role=provider"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/auth?tab=signup&role=provider');
+                  }}
+                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-md transition-all whitespace-nowrap"
+                >
+                  <span>Đăng ký đối tác Làng nghề</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+                <a
+                  href="/auth?role=provider"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/auth?role=provider');
+                  }}
+                  className="inline-flex items-center justify-center h-12 px-6 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                >
+                  Đã có tài khoản Provider? Đăng nhập
+                </a>
+              </div>
             </div>
           </div>
+        </section>
+      ) : currentUser.role === 'provider' ? (
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-4">
+          <div className="relative overflow-hidden rounded-3xl bg-night border border-white/10 px-6 sm:px-12 py-12 sm:py-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-[var(--shadow-lift)]">
+            <div className="absolute inset-0 lattice-light opacity-70 pointer-events-none" aria-hidden="true" />
+            <div
+              className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-accent/25 blur-3xl pointer-events-none"
+              aria-hidden="true"
+            />
 
-          <div className="relative flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
-            <a
-              href={currentUser?.role === 'provider' ? '/provider' : '/auth?tab=signup&role=provider'}
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate(
-                  currentUser?.role === 'provider' ? '/provider' : '/auth?tab=signup&role=provider'
-                );
-              }}
-              className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-md transition-all whitespace-nowrap"
-            >
-              <span>
-                {currentUser?.role === 'provider'
-                  ? 'Mở Bảng điều khiển Xưởng'
-                  : 'Đăng ký đối tác Làng nghề'}
+            <div className="relative max-w-2xl">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
+                Dành cho Nghệ nhân &amp; Xưởng thủ công
               </span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-            {currentUser?.role !== 'provider' && (
+              <h2 className="mt-4 font-display font-bold text-2xl sm:text-3xl lg:text-4xl text-white text-balance leading-tight">
+                Đưa xưởng nghề truyền thống của bạn đón khách bốn phương
+              </h2>
+              <p className="mt-3 text-sm sm:text-base text-night-text leading-relaxed">
+                Mở lịch học linh hoạt hoặc lặp định kỳ theo tuần, điểm danh khách bằng camera quét QR,
+                quản lý hàng đợi nung/giao thành phẩm và xuất sao kê đối soát minh bạch.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-night-text">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                  Không phí khởi tạo xưởng
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                  Điểm danh QR 1 chạm tại chỗ
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-night-accent" />
+                  Sao kê CSV rõ ràng từng đơn
+                </span>
+              </div>
+            </div>
+
+            <div className="relative flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
               <a
-                href="/auth?role=provider"
+                href="/provider"
                 onClick={(e) => {
                   e.preventDefault();
-                  onNavigate('/auth?role=provider');
+                  onNavigate('/provider');
                 }}
-                className="inline-flex items-center justify-center h-11 px-6 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold shadow-md transition-all whitespace-nowrap"
               >
-                Đã có tài khoản Provider? Đăng nhập
+                <span>Mở Bảng điều khiển Xưởng</span>
+                <ArrowRight className="w-4 h-4" />
               </a>
-            )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 }
