@@ -119,7 +119,7 @@ export function AdminLoginPage() {
                   type="email"
                   required
                   autoComplete="username"
-                  placeholder="admin@disansong.vn"
+                  placeholder="superadmin1@disansong.vn"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className={inputCls}

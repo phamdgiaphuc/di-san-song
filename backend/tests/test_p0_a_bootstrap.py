@@ -10,7 +10,13 @@ from src import seed as seed_mod
 from src.common import db as db_mod
 from src.common.config import Settings
 from src.common.db import create_db_engine, init_db
-from src.auth.models import Role
+from src.audit.service import verify_audit_chain
+from src.auth.models import Role, User
+from src.auth.service import get_user_roles
+from src.booking.models import Booking
+from src.common.models import SystemConfig
+from src.payment.models import RefundPolicy
+from src.tour.models import Category, Provider, Tour, TourSession
 
 
 def _pem() -> str:
@@ -100,6 +106,22 @@ def test_seed_if_dev_seeds_in_dev(empty_db, monkeypatch):
     monkeypatch.setattr(seed_mod, "get_settings", lambda: Settings(_env_file=None, APP_ENV="dev"))
     seed_mod.seed_if_dev(empty_db)
     assert empty_db.query(Role).count() == 3
+    assert empty_db.query(Category).count() == 12
+    assert empty_db.query(SystemConfig).count() == 6
+    assert empty_db.query(RefundPolicy).count() == 3
+    users = empty_db.query(User).all()
+    assert len(users) == 1
+    assert users[0].email == "superadmin1@disansong.vn"
+    assert get_user_roles(empty_db, users[0].id) == ["super_admin"]
+    assert empty_db.query(Provider).count() == 0
+    assert empty_db.query(Tour).count() == 0
+    assert empty_db.query(TourSession).count() == 0
+    assert empty_db.query(Booking).count() == 0
+    assert verify_audit_chain(empty_db)["ok"] is True
+
+    # Calling a second time must be idempotent
+    seed_mod.seed_if_dev(empty_db)
+    assert empty_db.query(User).count() == 1
 
 
 def _paths(app) -> set[str]:

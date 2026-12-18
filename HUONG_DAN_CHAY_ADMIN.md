@@ -94,7 +94,7 @@ Nếu cơ sở dữ liệu Neon chưa có tài khoản `super_admin` nào, chạ
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m src.cli bootstrap --email admin@disansong.vn --phone 0900000001 --name "Super Admin"
+.\.venv\Scripts\python.exe -m src.cli bootstrap --email superadmin1@disansong.vn --phone 0900000001 --name "Nguyễn Minh Phúc (Super Admin)"
 ```
 
 Hệ thống sẽ yêu cầu nhập mật khẩu (tối thiểu 12 ký tự) và tự động tạo bảng, dữ liệu danh mục/cấu hình chuẩn cùng tài khoản `super_admin` đầu tiên (không tạo dữ liệu demo).
@@ -138,7 +138,7 @@ Mở trình duyệt truy cập: **http://localhost:3001**
 
 ## 4. Chạy toàn bộ ở chế độ Local Dev (Không đụng vào DB thật)
 
-Nếu bạn muốn thử nghiệm hoàn toàn trên máy tính bằng SQLite cục bộ và dữ liệu mẫu:
+Nếu bạn muốn thử nghiệm hoàn toàn trên máy tính bằng SQLite cục bộ:
 
 1. Tạm đổi tên `backend/.env` (ví dụ thành `backend/.env.prod.bak`) hoặc đặt `APP_ENV=dev` và `DATABASE_URL=sqlite:///./disansong.db`.
 2. Khởi chạy **4 cửa sổ PowerShell** tương ứng:
@@ -150,8 +150,8 @@ Nếu bạn muốn thử nghiệm hoàn toàn trên máy tính bằng SQLite c�
 | **3. Frontend Web** | `frontend-web` | `npm run dev` | `http://localhost:3000` |
 | **4. Frontend Admin** | `frontend-admin` | `npm run dev` | `http://localhost:3001` |
 
-Khi `APP_ENV=dev`, dữ liệu mẫu tự động được nạp lần đầu với tài khoản Super Admin mặc định:
-- **Super Admin (toàn quyền & Analyst):** `admin@disansong.vn` / `Admin@123456`
+Khi `APP_ENV=dev`, hệ thống chỉ khởi tạo dữ liệu danh mục/cấu hình mặc định và **duy nhất** tài khoản Super Admin (không tạo User/Provider/Tour/Booking mẫu):
+- **Super Admin (toàn quyền & Analyst):** `superadmin1@disansong.vn` / `Admin@123456`
 
 ---
 
@@ -162,6 +162,6 @@ Khi `APP_ENV=dev`, dữ liệu mẫu tự động được nạp lần đầu v�
 | `Unsafe secrets for APP_ENV=staging` khi bật Admin API | Thiếu 1 trong 4 secret, secret `< 32` ký tự, hoặc thiếu `CHECKIN_SIGNING_PRIVATE_KEY_PEM` trong `backend/.env`. | Kiểm tra lại đủ các biến trong `backend/.env` so với `backend/.env.example` và Vercel. |
 | `403 FORBIDDEN — Địa chỉ IP không nằm trong danh sách cho phép Admin` | Kết nối không đến từ `127.0.0.1` / `::1`. | Truy cập bằng `http://localhost:3001` trên chính máy chạy Admin API, hoặc kiểm tra `ADMIN_ALLOWED_CIDRS`. |
 | Frontend Admin báo lỗi mạng / `500` / `ECONNREFUSED` | Backend Admin (`:8001`) chưa chạy hoặc bị tắt. | Kiểm tra Terminal 1 xem `uvicorn src.main_admin:app --host 127.0.0.1 --port 8001` có đang chạy và vào `http://127.0.0.1:8001/health`. |
-| Đăng nhập báo sai tài khoản dù dùng tài khoản mẫu tự điền (`admin@disansong.vn`) | Đang kết nối vào **Neon DB thật** (không có tài khoản demo `admin@disansong.vn`). | Nhập đúng email/mật khẩu Super Admin bạn đã tạo bằng lệnh `python -m src.cli bootstrap`. |
+| Đăng nhập báo sai tài khoản trên Neon DB | Nhập sai email hoặc mật khẩu của tài khoản `super_admin` đã khởi tạo. | Nhập đúng email/mật khẩu Super Admin (`superadmin1@disansong.vn` hoặc tài khoản bạn đã tạo bằng lệnh `python -m src.cli bootstrap`). |
 | Đang dùng bị đăng xuất đột ngột | Tài khoản Admin vừa được đăng nhập ở nơi khác (Single Active Session). | Đăng nhập lại trên trình duyệt hiện tại. |
 | Thay đổi trên Admin không hiện trên Website Vercel | `DATABASE_URL` trong `backend/.env` đang trỏ vào SQLite local thay vì Neon DB của Vercel. | Kiểm tra `DATABASE_URL` trong `backend/.env` phải trùng với Neon DB mà Vercel API đang sử dụng. |

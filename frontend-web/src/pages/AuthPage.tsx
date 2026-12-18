@@ -80,20 +80,6 @@ export function AuthPage({
     onNavigate(resolveRedirect(res.user.role, res.redirectTo));
   };
 
-  const handleDemoLogin = async (demoPhone: string, demoPw: string) => {
-    setLoginError(null);
-    setLoginPhone(demoPhone);
-    setLoginPassword(demoPw);
-    setSubmitting(true);
-    const res = await login(demoPhone, demoPw);
-    setSubmitting(false);
-    if ('error' in res) {
-      setLoginError(res.error);
-      return;
-    }
-    onNavigate(resolveRedirect(res.user.role, res.redirectTo));
-  };
-
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignupError(null);
@@ -299,57 +285,6 @@ export function AuthPage({
                   {submitting ? 'Đang xác thực...' : 'Đăng nhập vào Di Sản Sống'}
                 </button>
               </form>
-
-              {import.meta.env.DEV && (
-                <div className="pt-5 border-t border-dashed border-border-warm">
-                  <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">
-                    Đăng nhập nhanh tài khoản mẫu (Môi trường Dev)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleDemoLogin('0901234567', 'password123')}
-                      className="p-3.5 rounded-2xl border border-accent-border bg-accent-soft/75 hover:border-accent text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-accent">
-                        <UserIcon className="w-3.5 h-3.5" />
-                        <span>Du khách · Minh Anh</span>
-                      </div>
-                      <p className="mt-1 font-mono text-[11px] text-ink">
-                        0901234567 · Có sẵn 3 dấu (DISAN10)
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleDemoLogin('0987654321', 'provider123')}
-                      className="p-3.5 rounded-2xl border border-border bg-canvas hover:border-accent text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                        <Store className="w-3.5 h-3.5 text-accent" />
-                        <span>Provider · Xưởng gốm Hùng</span>
-                      </div>
-                      <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                        0987654321 · Làng gốm Bát Tràng
-                      </p>
-                    </button>
-                  </div>
-                  <p className="mt-3 text-[11px] text-ink-muted">
-                    Cổng Quản trị Admin độc lập vận hành tại{' '}
-                    <a
-                      href="http://localhost:3001"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-semibold text-accent underline"
-                    >
-                      http://localhost:3001
-                    </a>
-                    .
-                  </p>
-                </div>
-              )}
             </div>
           ) : (
             <form onSubmit={handleSignupSubmit} className="space-y-4">
