@@ -5,8 +5,8 @@ import { AdminThemeToggle } from '../components/ui';
 
 export function AdminLoginPage() {
   const { login } = useAdminAuth();
-  const [email, setEmail] = useState(() => (import.meta.env.DEV ? 'admin@disansong.vn' : ''));
-  const [password, setPassword] = useState(() => (import.meta.env.DEV ? 'Admin@123456' : ''));
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);

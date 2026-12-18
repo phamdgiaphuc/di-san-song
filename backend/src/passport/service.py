@@ -2,8 +2,9 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from src.auth.models import User
 from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, get_current_week_start_vn, to_utc_iso, utc_now
 from src.tour.models import Provider, Tour
@@ -192,7 +193,15 @@ def record_provider_interaction(
     if action_type not in INTERACTION_WEIGHTS:
         raise AppError(422, "VALIDATION_ERROR", "Loại tương tác không hợp lệ.")
     provider = db.query(Provider).filter(Provider.id == provider_id).first()
-    if not provider or provider.verification_status != "approved" or not provider.is_active:
+    owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if (
+        not provider
+        or provider.verification_status != "approved"
+        or not provider.is_active
+        or not owner
+        or owner.status != "active"
+        or owner.deleted_at is not None
+    ):
         raise AppError(404, "NOT_FOUND", "Không tìm thấy làng nghề.")
     if provider.user_id == user_id:
         raise AppError(403, "SELF_INTERACTION", "Làng nghề không thể tự tương tác với chính mình.")
@@ -243,16 +252,43 @@ def compute_weekly_rankings(
     target_week = week_start or get_current_week_start_vn()
     providers = (
         db.query(Provider)
-        .filter(Provider.verification_status == "approved", Provider.is_active.is_(True))
+        .join(User, User.id == Provider.user_id)
+        .filter(
+            Provider.verification_status == "approved",
+            Provider.is_active.is_(True),
+            User.status == "active",
+            User.deleted_at.is_(None),
+        )
         .all()
     )
-    reviews_all = db.query(Review).all()
-    completed_all = db.query(Booking).filter(Booking.status == "completed").all()
+    active_provider_ids = {p.id for p in providers}
+    # Purge stale snapshot entries for providers that are no longer active/approved.
+    stale_q = db.query(WeeklyRanking).filter(
+        WeeklyRanking.subject_type == "provider",
+        WeeklyRanking.week_start == target_week,
+    )
+    if active_provider_ids:
+        stale_q = stale_q.filter(~WeeklyRanking.subject_id.in_(active_provider_ids))
+    stale_q.delete(synchronize_session=False)
+    reviews_all = (
+        db.query(Review)
+        .join(User, User.id == Review.user_id)
+        .filter(User.deleted_at.is_(None))
+        .all()
+    )
+    completed_all = (
+        db.query(Booking)
+        .join(User, User.id == Booking.user_id)
+        .filter(Booking.status == "completed", User.deleted_at.is_(None))
+        .all()
+    )
     interactions_week = (
         db.query(Interaction)
+        .join(User, User.id == Interaction.user_id)
         .filter(
             Interaction.subject_type == "provider",
             Interaction.week_start == target_week,
+            User.deleted_at.is_(None),
         )
         .all()
     )
@@ -379,11 +415,14 @@ def get_ranking_snapshot(db: Session, week_start: str | None = None) -> dict[str
     rows = (
         db.query(WeeklyRanking, Provider)
         .join(Provider, Provider.id == WeeklyRanking.subject_id)
+        .join(User, User.id == Provider.user_id)
         .filter(
             WeeklyRanking.subject_type == "provider",
             WeeklyRanking.week_start == target_week,
             Provider.verification_status == "approved",
             Provider.is_active.is_(True),
+            User.status == "active",
+            User.deleted_at.is_(None),
         )
         .order_by(WeeklyRanking.rank_position.asc())
         .all()
@@ -435,6 +474,37 @@ def serialize_review(r: Review) -> dict[str, Any]:
         "replied_at": to_utc_iso(r.replied_at),
         "created_at": to_utc_iso(r.created_at),
     }
+
+
+def list_public_reviews(
+    db: Session,
+    *,
+    tour_id: str | None = None,
+    provider_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return public reviews belonging only to active approved providers and non-deleted users."""
+    owner_user = aliased(User)
+    author_user = aliased(User)
+    query = (
+        db.query(Review)
+        .join(Provider, Provider.id == Review.provider_id)
+        .join(owner_user, owner_user.id == Provider.user_id)
+        .join(author_user, author_user.id == Review.user_id)
+        .filter(
+            Provider.verification_status == "approved",
+            Provider.is_active.is_(True),
+            owner_user.status == "active",
+            owner_user.deleted_at.is_(None),
+            author_user.status != "deleted",
+            author_user.deleted_at.is_(None),
+        )
+    )
+    if tour_id:
+        query = query.filter(Review.tour_id == tour_id)
+    if provider_id:
+        query = query.filter(Review.provider_id == provider_id)
+    rows = query.order_by(Review.created_at.desc()).all()
+    return [serialize_review(r) for r in rows]
 
 
 def submit_review(

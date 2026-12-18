@@ -18,6 +18,7 @@ from vercel.oidc import VercelOidcTokenError
 from vercel.oidc.aio import get_vercel_oidc_token
 
 from src.auth.deps import AuthPrincipal, require_provider, require_provider_profile
+from src.auth.models import User
 from src.common.cache import apply_public_cache_headers
 from src.common.config import get_settings
 from src.common.db import get_db
@@ -52,15 +53,32 @@ router = APIRouter(tags=["Tours & Providers"])
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 64 * 1024
 
 
-def _is_public_tour(tour: Tour, provider: Provider | None) -> bool:
+def _detect_image_format(data: bytes) -> tuple[str, str] | None:
+    """Detect real image type from magic bytes; returns (ext, mime) or None."""
+    if len(data) >= 3 and data[:3] == b"\xff\xd8\xff":
+        return ".jpg", "image/jpeg"
+    if len(data) >= 8 and data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png", "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None
+
+
+def _is_provider_public(db: Session, provider: Provider | None) -> bool:
+    if not provider or provider.verification_status != "approved" or not provider.is_active:
+        return False
+    owner = db.query(User).filter(User.id == provider.user_id).first()
+    return owner is not None and owner.status == "active" and owner.deleted_at is None
+
+
+def _is_public_tour(db: Session, tour: Tour, provider: Provider | None) -> bool:
     return (
         tour.status == "published"
         and tour.is_active
-        and provider is not None
-        and provider.verification_status == "approved"
-        and provider.is_active
+        and _is_provider_public(db, provider)
     )
 
 
@@ -92,7 +110,7 @@ def list_tours(
 def get_tour_detail(tour_id: str, db: Session = Depends(get_db)):
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first() if tour else None
-    if not tour or not _is_public_tour(tour, provider):
+    if not tour or not _is_public_tour(db, tour, provider):
         raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm này.")
     slots = (
         db.query(TourSession)
@@ -110,7 +128,7 @@ def get_tour_detail(tour_id: str, db: Session = Depends(get_db)):
 @router.get("/api/v1/providers/{provider_id}")
 def get_provider_public(provider_id: str, db: Session = Depends(get_db)):
     provider = db.query(Provider).filter(Provider.id == provider_id).first()
-    if not provider or provider.verification_status != "approved" or not provider.is_active:
+    if not _is_provider_public(db, provider):
         raise AppError(404, "NOT_FOUND", "Không tìm thấy làng nghề.")
     tours = (
         db.query(Tour)
@@ -338,21 +356,39 @@ async def upload_image(
     ext = Path(file.filename or "upload.jpg").suffix.lower()
     if ext not in ALLOWED_IMAGE_EXTS:
         raise AppError(422, "VALIDATION_ERROR", "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.")
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise AppError(422, "VALIDATION_ERROR", "Ảnh tải lên không được vượt quá 5MB.")
+
+    chunks: list[bytes] = []
+    total_len = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total_len += len(chunk)
+        if total_len > MAX_UPLOAD_BYTES:
+            raise AppError(422, "VALIDATION_ERROR", "Ảnh tải lên không được vượt quá 5MB.")
+        chunks.append(chunk)
+    content = b"".join(chunks)
     if not content:
         raise AppError(422, "VALIDATION_ERROR", "Tệp ảnh trống.")
 
+    detected = _detect_image_format(content)
+    if not detected:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Nội dung tệp không phải ảnh JPG, PNG hoặc WebP hợp lệ.",
+        )
+    safe_ext, safe_mime = detected
+
     settings = get_settings()
-    filename = f"{uuid.uuid4().hex}{ext}"
+    filename = f"{uuid.uuid4().hex}{safe_ext}"
     if settings.SERVERLESS:
         oidc_token = request.headers.get("x-vercel-oidc-token")
         with HeadersContext(dict(request.headers)).use():
             url = await _put_blob(
                 content,
                 f"uploads/{filename}",
-                file.content_type or "application/octet-stream",
+                safe_mime,
                 oidc_token=oidc_token,
             )
         return {"url": url}

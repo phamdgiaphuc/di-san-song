@@ -4,7 +4,7 @@ import threading
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import desc
+from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
 from src.common.time_utils import ensure_utc, utc_now
@@ -67,6 +67,8 @@ def write_audit_log(
 ) -> AuditLog:
     """Append an immutable hash-chained audit entry."""
     with _AUDIT_LOCK:
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 918273646})
         last_row = db.query(AuditLog).order_by(desc(AuditLog.id)).first()
         prev_hash = last_row.hash if last_row else GENESIS_HASH
         created_at = utc_now()

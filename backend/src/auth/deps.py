@@ -102,7 +102,11 @@ def get_current_principal(
     if not session or ensure_utc(session.expires_at) < utc_now():
         raise AppError(401, "UNAUTHORIZED", "Phiên làm việc đã hết hạn hoặc bị thu hồi.")
 
-    user = db.query(User).filter(User.id == user_id, User.status == "active").first()
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.status == "active", User.deleted_at.is_(None))
+        .first()
+    )
     if not user:
         raise AppError(401, "UNAUTHORIZED", "Tài khoản không tồn tại hoặc đã bị khóa.")
 
@@ -133,6 +137,12 @@ def require_customer(principal: AuthPrincipal = Depends(get_current_principal)) 
             "FORBIDDEN",
             "Chỉ tài khoản Khách hàng (Customer) mới được thực hiện thao tác này.",
         )
+    if get_settings().APP_ENV == "production" and not principal.user.email_verified:
+        raise AppError(
+            403,
+            "NOT_VERIFIED",
+            "Vui lòng xác thực tài khoản qua mã OTP trước khi thực hiện thao tác này.",
+        )
     return principal
 
 
@@ -146,9 +156,17 @@ def require_provider(
             "FORBIDDEN",
             "Chỉ tài khoản Làng nghề (Provider) mới được phép truy cập.",
         )
+    if get_settings().APP_ENV == "production" and not principal.user.email_verified:
+        raise AppError(
+            403,
+            "NOT_VERIFIED",
+            "Vui lòng xác thực tài khoản qua mã OTP trước khi thực hiện thao tác này.",
+        )
     provider = db.query(Provider).filter(Provider.user_id == principal.user.id).first()
     if not provider:
         raise AppError(403, "FORBIDDEN", "Không tìm thấy hồ sơ làng nghề cho tài khoản này.")
+    if not provider.is_active:
+        raise AppError(403, "FORBIDDEN", "Hồ sơ làng nghề đã bị vô hiệu hóa.")
     if provider.verification_status != "approved":
         raise AppError(
             403,
@@ -168,6 +186,8 @@ def require_provider_profile(
     provider = db.query(Provider).filter(Provider.user_id == principal.user.id).first()
     if not provider:
         raise AppError(403, "FORBIDDEN", "Không tìm thấy hồ sơ làng nghề cho tài khoản này.")
+    if not provider.is_active:
+        raise AppError(403, "FORBIDDEN", "Hồ sơ làng nghề đã bị vô hiệu hóa.")
     return principal, provider
 
 
@@ -192,14 +212,18 @@ def get_current_admin(
         )
         .first()
     )
-    if not session:
+    if not session or ensure_utc(session.expires_at) < utc_now():
         raise AppError(
             401,
             "UNAUTHORIZED",
-            "Phiên Admin đã bị thu hồi hoặc đã có phiên đăng nhập khác.",
+            "Phiên Admin đã hết hạn, bị thu hồi hoặc đã có phiên đăng nhập khác.",
         )
 
-    user = db.query(User).filter(User.id == user_id, User.status == "active").first()
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.status == "active", User.deleted_at.is_(None))
+        .first()
+    )
     if not user:
         raise AppError(401, "UNAUTHORIZED", "Tài khoản Admin không khả dụng.")
 

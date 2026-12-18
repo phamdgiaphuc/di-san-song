@@ -12,9 +12,13 @@ export function BookingsManagementTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-    const res = await adminFetch(`/api/v1/admin/bookings${q}`);
-    setBookings(res.data || []);
+    try {
+      const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+      const res = await adminFetch(`/api/v1/admin/bookings${q}`);
+      setBookings(res.data || []);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách đơn đặt.' });
+    }
   }, [statusFilter]);
 
   useEffect(() => {
@@ -59,12 +63,21 @@ export function BookingsManagementTab() {
   };
 
   const handleRunSweeper = async () => {
-    const res = await adminFetch('/api/v1/admin/jobs/run', { method: 'POST' });
-    setMsg({
-      ok: true,
-      text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds} đơn quá hạn giữ chỗ 15p, xử lý ${res.refunds_processed} hoàn tiền.`,
-    });
-    await load();
+    setMsg(null);
+    try {
+      const res = await adminFetch('/api/v1/admin/jobs/run', { method: 'POST' });
+      if (res.status === 'skipped') {
+        setMsg({ ok: true, text: 'Job định kỳ đang chạy ở phiên khác, vui lòng thử lại sau giây lát.' });
+        return;
+      }
+      setMsg({
+        ok: true,
+        text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds} đơn quá hạn giữ chỗ 15p, xử lý ${res.refunds_processed} hoàn tiền.`,
+      });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Chạy job định kỳ thất bại.' });
+    }
   };
 
   return (

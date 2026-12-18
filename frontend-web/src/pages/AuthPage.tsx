@@ -55,7 +55,13 @@ export function AuthPage({
   const activeFocusRole: UserRole = tab === 'signup' ? signupRole : initialRole;
 
   const resolveRedirect = (role: UserRole, defaultTarget: string) => {
-    if (role === 'customer' && redirectTo && redirectTo.startsWith('/')) {
+    if (
+      role === 'customer' &&
+      redirectTo &&
+      redirectTo.startsWith('/') &&
+      !redirectTo.startsWith('//') &&
+      !redirectTo.includes('\\')
+    ) {
       return redirectTo;
     }
     return defaultTarget;

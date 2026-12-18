@@ -55,6 +55,7 @@ const STATUS: Record<string, [Tone, string]> = {
   // users / providers
   active: ['success', 'Hoạt động'],
   locked: ['danger', 'Đã khóa'],
+  deleted: ['danger', 'Đã xóa'],
   suspended: ['danger', 'Tạm đình chỉ'],
 };
 

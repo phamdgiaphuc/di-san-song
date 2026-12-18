@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
 from src.booking.router import router as booking_router
@@ -17,12 +18,13 @@ from src.common.cache import apply_public_cache_headers
 from src.common.config import get_settings
 from src.common.db import SessionLocal, get_db, init_db
 from src.common.errors import register_exception_handlers
+from src.common.rate_limit import reset_rate_limiter
 from src.common.time_utils import get_current_week_start_vn
 
 logger = logging.getLogger(__name__)
-from src.passport.models import Review, WeeklyRanking
+from src.passport.models import WeeklyRanking
 from src.passport.router import router as passport_router
-from src.passport.service import serialize_review
+from src.passport.service import list_public_reviews
 from src.scheduler.jobs import run_all_jobs
 from src.seed import seed_if_dev
 from src.tour.models import Provider, Tour, TourSession
@@ -60,6 +62,7 @@ async def lifespan(_app: FastAPI):
 
 
 def create_public_app() -> FastAPI:
+    reset_rate_limiter()
     settings = get_settings()
     app = FastAPI(
         title="Di Sản Sống — Public API",
@@ -67,9 +70,14 @@ def create_public_app() -> FastAPI:
         description="Public API (:8000) for Customer, Provider, Webhooks, Check-in, Passport & Rankings",
         lifespan=lifespan,
     )
+    allow_origins = [settings.PUBLIC_WEB_URL]
+    if settings.APP_ENV in ("dev", "test"):
+        for origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+            if origin not in allow_origins:
+                allow_origins.append(origin)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.PUBLIC_WEB_URL, "http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=allow_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -125,7 +133,13 @@ def create_public_app() -> FastAPI:
         apply_public_cache_headers(response, fresh=fresh)
         providers = (
             db.query(Provider)
-            .filter(Provider.verification_status == "approved", Provider.is_active.is_(True))
+            .join(User, User.id == Provider.user_id)
+            .filter(
+                Provider.verification_status == "approved",
+                Provider.is_active.is_(True),
+                User.status == "active",
+                User.deleted_at.is_(None),
+            )
             .all()
         )
         approved_ids = {p.id for p in providers}
@@ -148,7 +162,7 @@ def create_public_app() -> FastAPI:
             .order_by(TourSession.date.asc(), TourSession.start_time.asc())
             .all()
         )
-        reviews = db.query(Review).order_by(Review.created_at.desc()).all()
+        reviews = list_public_reviews(db)
 
         target_week = get_current_week_start_vn()
         ranking_rows = (
@@ -182,7 +196,7 @@ def create_public_app() -> FastAPI:
             "providers": list(serialized_providers.values()),
             "tours": [serialize_tour(t) for t in tours],
             "slots": [serialize_session(s) for s in slots],
-            "reviews": [serialize_review(r) for r in reviews],
+            "reviews": reviews,
             "rankings": {"week_start": target_week, "entries": ranking_entries},
         }
 

@@ -4,6 +4,7 @@ import {
   apiFetch,
   clearStoredTokens,
   getStoredTokens,
+  setOnAuthInvalidated,
   storeTokens,
 } from '../api/client';
 import {
@@ -30,6 +31,7 @@ import type {
 
 const AppContext = createContext<AppContextValue | null>(null);
 const FOCUS_STALE_MS = 60_000;
+const AUTH_FOCUS_CHECK_MS = 5_000;
 
 async function fetchPublicBootstrap(fresh: boolean) {
   const suffix = fresh ? '?fresh=1' : '';
@@ -69,7 +71,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
+  const lastAuthCheckAtRef = useRef<number>(0);
+  const currentUserRef = useRef<User | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   const loadForUser = useCallback(
     async (
@@ -191,11 +199,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);
 
   useEffect(() => {
+    setOnAuthInvalidated(() => {
+      setCurrentUser(null);
+      setCurrentProvider(null);
+      setError('Phiên đăng nhập đã hết hiệu lực hoặc tài khoản đã bị khóa/xóa. Vui lòng đăng nhập lại.');
+      void loadForUser(null, { fresh: true }).catch(() => undefined);
+    });
+    return () => setOnAuthInvalidated(null);
+  }, [loadForUser]);
+
+  useEffect(() => {
     runRefresh(false);
-    // Admin actions happen in another tab/app: reload when returning if data is stale.
+    // Admin actions happen in another tab/app: reload when returning if data is stale,
+    // and re-validate active user sessions promptly so deleted/locked accounts are logged out.
     const onFocus = () => {
-      if (Date.now() - lastFetchedAtRef.current >= FOCUS_STALE_MS) {
+      const now = Date.now();
+      if (now - lastFetchedAtRef.current >= FOCUS_STALE_MS) {
         runRefresh(false);
+        return;
+      }
+      if (currentUserRef.current && now - lastAuthCheckAtRef.current >= AUTH_FOCUS_CHECK_MS) {
+        lastAuthCheckAtRef.current = now;
+        void apiFetch('/api/v1/auth/me')
+          .then((meRes) => {
+            setCurrentUser(mapUser(meRes.user));
+          })
+          .catch(() => {
+            // 401 handler clears tokens & user state automatically
+          });
       }
     };
     window.addEventListener('focus', onFocus);

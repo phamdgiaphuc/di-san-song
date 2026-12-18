@@ -6,6 +6,7 @@ import {
   clearAdminSession,
   getAdminSession,
   saveAdminSession,
+  setOnAdminUnauthorized,
 } from '../api/adminApi';
 
 export type AdminRole = 'super_admin';
@@ -58,6 +59,14 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    setOnAdminUnauthorized(() => {
+      setAdminUser(null);
+      setConfirmPrompt(null);
+    });
+    return () => setOnAdminUnauthorized(null);
   }, []);
 
   useEffect(() => {

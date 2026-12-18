@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from src.common.config import get_settings
+from src.common.errors import AppError
 
 
 @dataclass
@@ -68,14 +69,41 @@ class MockPaymentAdapter:
         expected = self.sign_webhook_bytes(raw_body)
         if not hmac.compare_digest(signature.strip(), expected):
             return None
-        data = json.loads(raw_body.decode("utf-8"))
+        try:
+            data = json.loads(raw_body.decode("utf-8"))
+            if not isinstance(data, dict):
+                return None
+            order_ref = str(data["order_ref"]).strip()
+            transaction_code = str(data["transaction_code"]).strip()
+            raw_amount = data["amount"]
+            if isinstance(raw_amount, bool):
+                return None
+            amount = int(raw_amount)
+            status = str(data["status"]).strip().upper()
+            currency = str(data.get("currency", "VND")).strip().upper()
+            event_type = str(data.get("event_type", f"payment.{status.lower()}")).strip()
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            return None
+        if (
+            not order_ref
+            or len(order_ref) > 64
+            or not transaction_code
+            or len(transaction_code) > 100
+            or not status
+            or not currency
+            or len(currency) > 10
+            or not event_type
+            or len(event_type) > 30
+            or amount <= 0
+        ):
+            return None
         return VerifiedWebhookPayload(
-            order_ref=str(data["order_ref"]),
-            transaction_code=str(data["transaction_code"]),
-            amount=int(data["amount"]),
-            currency=str(data.get("currency", "VND")),
-            status=str(data["status"]).upper(),
-            event_type=str(data.get("event_type", f"payment.{str(data['status']).lower()}")),
+            order_ref=order_ref,
+            transaction_code=transaction_code,
+            amount=amount,
+            currency=currency,
+            status=status,
+            event_type=event_type,
             raw_data=data,
         )
 
@@ -105,4 +133,11 @@ class MockPaymentAdapter:
 
 
 def get_payment_adapter() -> MockPaymentAdapter:
-    return MockPaymentAdapter()
+    settings = get_settings()
+    if settings.PAYMENT_GATEWAY == "mock" and settings.APP_ENV != "production":
+        return MockPaymentAdapter()
+    raise AppError(
+        503,
+        "PAYMENT_GATEWAY_NOT_IMPLEMENTED",
+        f"Cổng thanh toán '{settings.PAYMENT_GATEWAY}' chưa được tích hợp trên môi trường {settings.APP_ENV}.",
+    )

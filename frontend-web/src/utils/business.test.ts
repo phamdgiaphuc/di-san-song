@@ -259,3 +259,67 @@ test('generateRecurringSlots, computeProviderCashflow, computePassportRewards & 
   assert.equal(getVisibleNavTags('customer').includes('Hộ chiếu Di sản'), true);
   assert.equal(getVisibleNavTags('provider').includes('Provider'), true);
 });
+
+test('security audit: CSV export neutralizes spreadsheet formulas and workflow blocks expired holds & >2 reschedules', () => {
+  const csv = buildStatementCsv(
+    [
+      {
+        bookingId: 'b1',
+        bookingCode: 'DSS-999999',
+        date: '2026-12-01',
+        tourTitle: '=CMD|" /C calc"!A0',
+        visitorName: '+SUM(1,2)',
+        guests: 2,
+        grossAmount: 400000,
+        platformFee: 40000,
+        netPayout: 360000,
+        status: 'completed',
+      },
+    ],
+    10
+  );
+  assert.ok(csv.includes("'=CMD|"), 'Leading = must be neutralized');
+  assert.ok(csv.includes("'+SUM(1,2)"), 'Leading + must be neutralized');
+
+  const expiredPending: Booking = {
+    id: 'bk-exp',
+    code: 'DSS-EXP1',
+    tourId: 't-1',
+    slotId: 's-1',
+    providerId: 'p-1',
+    visitorId: 'u-1',
+    visitorName: 'Test',
+    visitorCccd: '001201012345',
+    visitorPhone: '0901234567',
+    guests: 1,
+    totalAmount: 200000,
+    status: 'pending',
+    paymentStatus: 'unpaid',
+    createdAt: '2026-12-01T00:00:00Z',
+    holdExpiresAt: '2026-12-01T00:15:00Z',
+  };
+  const resExpired = canUserRescheduleOrCancel(
+    expiredPending,
+    undefined,
+    new Date('2026-12-01T00:20:00Z')
+  );
+  assert.equal(resExpired.canReschedule, false);
+
+  const twiceRescheduled: Booking = {
+    ...expiredPending,
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    rescheduleCount: 2,
+  };
+  const futureSlot: TourSlot = {
+    id: 's-fut',
+    tourId: 't-1',
+    date: '2099-01-10',
+    startTime: '09:00',
+    capacity: 10,
+    bookedSeats: 1,
+  };
+  const resTwice = canUserRescheduleOrCancel(twiceRescheduled, futureSlot);
+  assert.equal(resTwice.canReschedule, false);
+  assert.equal(resTwice.canCancel, true);
+});

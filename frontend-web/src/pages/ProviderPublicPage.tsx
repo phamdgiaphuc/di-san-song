@@ -137,10 +137,12 @@ export function ProviderPublicPage({
                   <MapPin className="w-3.5 h-3.5 text-accent" />
                   {provider.address}
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-mono">
-                  <Phone className="w-3.5 h-3.5 text-accent" />
-                  {provider.phone}
-                </span>
+                {provider.phone && (
+                  <span className="inline-flex items-center gap-1.5 font-mono">
+                    <Phone className="w-3.5 h-3.5 text-accent" />
+                    {provider.phone}
+                  </span>
+                )}
               </div>
 
               <p className="mt-4 text-sm sm:text-base text-ink-body leading-relaxed">

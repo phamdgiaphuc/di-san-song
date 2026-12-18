@@ -1,8 +1,11 @@
 import csv
 import io
 from collections import defaultdict
+from datetime import datetime
 from typing import Any
 from sqlalchemy.orm import Session
+from src.audit.models import AuditLog
+from src.auth.models import User
 from src.booking.models import Booking
 from src.common.models import get_config_value
 from src.common.time_utils import VN_TZ, ensure_utc
@@ -10,37 +13,130 @@ from src.passport.models import Review
 from src.payment.models import Refund
 from src.tour.models import Provider, Tour, TourSession
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize spreadsheet formula injection (CSV/Excel DDE) on string cells."""
+    if isinstance(value, str) and value and value[0] in _FORMULA_PREFIXES:
+        return "'" + value
+    return value
+
+
+def _build_commission_history(db: Session) -> dict[str, list[tuple[datetime, int, int]]]:
+    """Build per-provider timeline of commission_rate changes from immutable audit logs."""
+    logs = (
+        db.query(AuditLog)
+        .filter(AuditLog.entity_type == "provider", AuditLog.entity_id.isnot(None))
+        .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
+        .all()
+    )
+    history: dict[str, list[tuple[datetime, int, int]]] = defaultdict(list)
+    for log in logs:
+        if not isinstance(log.old_value, dict) or not isinstance(log.new_value, dict):
+            continue
+        old_rate = log.old_value.get("commission_rate")
+        new_rate = log.new_value.get("commission_rate")
+        if old_rate is None or new_rate is None or int(old_rate) == int(new_rate):
+            continue
+        history[str(log.entity_id)].append(
+            (ensure_utc(log.created_at), int(old_rate), int(new_rate))
+        )
+    return history
+
+
+def _effective_commission_rate(
+    provider_id: str,
+    at_dt: datetime,
+    prov_map: dict[str, Provider],
+    commission_history: dict[str, list[tuple[datetime, int, int]]],
+    default_rate: int,
+) -> int:
+    events = commission_history.get(provider_id)
+    if events:
+        at_utc = ensure_utc(at_dt)
+        for change_ts, old_rate, _new_rate in events:
+            if change_ts > at_utc:
+                return old_rate
+        return events[-1][2]
+    prov = prov_map.get(provider_id)
+    return prov.commission_rate if prov else default_rate
+
+
+def _booking_retained_gross(b: Booking, refunds_for_booking: list[Refund]) -> int:
+    """Compute retained gross revenue for a booking (net of non-rejected refunds)."""
+    if b.status in ("confirmed", "checked_in", "completed", "no_show"):
+        return b.total_price
+    if b.status in ("cancelled", "refunded") and b.paid_at is not None:
+        non_rejected = sum(r.amount for r in refunds_for_booking if r.status != "rejected")
+        if non_rejected == 0 and b.status == "refunded" and b.refund_amount:
+            non_rejected = b.refund_amount
+        return max(0, b.total_price - non_rejected)
+    return 0
+
 
 def compute_admin_analytics(db: Session) -> dict[str, Any]:
     """Integrated Analyst dashboard metrics computed from real DB rows (no fake hardcoded months)."""
     bookings = db.query(Booking).all()
-    providers = db.query(Provider).all()
-    tours = db.query(Tour).all()
+    all_providers = db.query(Provider).all()
+    live_providers = (
+        db.query(Provider)
+        .join(User, User.id == Provider.user_id)
+        .filter(User.status != "deleted", User.deleted_at.is_(None))
+        .all()
+    )
+    live_provider_ids = {p.id for p in live_providers}
+    all_tours = db.query(Tour).all()
+    live_tours = [t for t in all_tours if t.provider_id in live_provider_ids]
+    live_tour_ids = {t.id for t in live_tours}
     sessions = db.query(TourSession).all()
-    reviews = db.query(Review).all()
+    live_sessions = [s for s in sessions if s.tour_id in live_tour_ids]
+    reviews = (
+        db.query(Review)
+        .join(User, User.id == Review.user_id)
+        .filter(User.deleted_at.is_(None))
+        .all()
+    )
     refunds = db.query(Refund).all()
 
-    prov_map = {p.id: p for p in providers}
-    tour_map = {t.id: t for t in tours}
+    prov_map = {p.id: p for p in all_providers}
+    tour_map = {t.id: t for t in all_tours}
     default_rate = int(get_config_value(db, "default_commission_rate", 10))
+    commission_history = _build_commission_history(db)
+
+    refunds_by_booking: dict[str, list[Refund]] = defaultdict(list)
+    for r in refunds:
+        refunds_by_booking[r.booking_id].append(r)
+
+    # Pre-compute per-booking retained gross and historical commission once for exact consistency
+    revenue_rows: list[tuple[Booking, int, int]] = []
+    for b in bookings:
+        retained = _booking_retained_gross(b, refunds_by_booking[b.id])
+        if retained <= 0:
+            continue
+        rate = _effective_commission_rate(
+            b.provider_id,
+            b.paid_at or b.created_at,
+            prov_map,
+            commission_history,
+            default_rate,
+        )
+        fee = round(retained * rate / 100)
+        revenue_rows.append((b, retained, fee))
 
     paid_statuses = {"confirmed", "checked_in", "completed"}
     paid_bookings = [b for b in bookings if b.status in paid_statuses]
 
-    gmv = sum(b.total_price for b in paid_bookings)
-    platform_commission = 0
-    for b in paid_bookings:
-        prov = prov_map.get(b.provider_id)
-        rate = prov.commission_rate if prov else default_rate
-        platform_commission += round(b.total_price * rate / 100)
+    gmv = sum(retained for _, retained, _ in revenue_rows)
+    platform_commission = sum(fee for _, _, fee in revenue_rows)
     net_payout = gmv - platform_commission
 
     status_counts: dict[str, int] = defaultdict(int)
     for b in bookings:
         status_counts[b.status] += 1
 
-    total_cap = sum(s.capacity for s in sessions)
-    total_booked = sum(s.booked_count for s in sessions)
+    total_cap = sum(s.capacity for s in live_sessions)
+    total_booked = sum(s.booked_count for s in live_sessions)
     occupancy_rate = round((total_booked / total_cap) * 100, 1) if total_cap > 0 else 0.0
 
     completed_count = status_counts["completed"]
@@ -50,7 +146,7 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
 
     # Real monthly revenue series grouped by VN month (YYYY-MM)
     monthly_map: dict[str, dict[str, Any]] = {}
-    for b in paid_bookings:
+    for b, retained, fee in revenue_rows:
         dt_vn = ensure_utc(b.paid_at or b.created_at).astimezone(VN_TZ)
         ym = dt_vn.strftime("%Y-%m")
         label = f"T{dt_vn.month}/{str(dt_vn.year)[2:]}"
@@ -63,26 +159,23 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
                 "net": 0,
                 "bookings": 0,
             }
-        prov = prov_map.get(b.provider_id)
-        rate = prov.commission_rate if prov else default_rate
-        fee = round(b.total_price * rate / 100)
-        monthly_map[ym]["gross"] += b.total_price
+        monthly_map[ym]["gross"] += retained
         monthly_map[ym]["commission"] += fee
-        monthly_map[ym]["net"] += b.total_price - fee
+        monthly_map[ym]["net"] += retained - fee
         monthly_map[ym]["bookings"] += 1
 
     monthly_series = [monthly_map[k] for k in sorted(monthly_map.keys())]
 
     # Craft category breakdown
     craft_map: dict[str, dict[str, Any]] = {}
-    for b in paid_bookings:
+    for b, retained, _ in revenue_rows:
         t = tour_map.get(b.tour_id)
         craft = t.craft if t else "Khác"
         if craft not in craft_map:
             craft_map[craft] = {"craft": craft, "bookings": 0, "guests": 0, "gross": 0}
         craft_map[craft]["bookings"] += 1
         craft_map[craft]["guests"] += b.guest_count
-        craft_map[craft]["gross"] += b.total_price
+        craft_map[craft]["gross"] += retained
     craft_breakdown = sorted(craft_map.values(), key=lambda x: x["gross"], reverse=True)
 
     # Provider performance breakdown
@@ -91,15 +184,20 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
         rev_by_prov[r.provider_id].append(r)
 
     sess_by_tour: dict[str, list[TourSession]] = defaultdict(list)
-    for s in sessions:
+    for s in live_sessions:
         sess_by_tour[s.tour_id].append(s)
 
+    rev_rows_by_prov: dict[str, list[tuple[Booking, int, int]]] = defaultdict(list)
+    for item in revenue_rows:
+        rev_rows_by_prov[item[0].provider_id].append(item)
+
     provider_perf: list[dict[str, Any]] = []
-    for p in providers:
-        p_bookings = [b for b in paid_bookings if b.provider_id == p.id]
-        p_gross = sum(b.total_price for b in p_bookings)
-        p_fee = round(p_gross * p.commission_rate / 100)
-        p_tours = [t for t in tours if t.provider_id == p.id]
+    for p in live_providers:
+        p_rev_rows = rev_rows_by_prov[p.id]
+        p_paid_bookings = [b for b in paid_bookings if b.provider_id == p.id]
+        p_gross = sum(retained for _, retained, _ in p_rev_rows)
+        p_fee = sum(fee for _, _, fee in p_rev_rows)
+        p_tours = [t for t in live_tours if t.provider_id == p.id]
         p_sessions = [s for t in p_tours for s in sess_by_tour[t.id]]
         p_cap = sum(s.capacity for s in p_sessions)
         p_booked = sum(s.booked_count for s in p_sessions)
@@ -112,8 +210,8 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
                 "craft": p.craft,
                 "verification_status": p.verification_status,
                 "commission_rate": p.commission_rate,
-                "paid_bookings": len(p_bookings),
-                "completed_bookings": sum(1 for b in p_bookings if b.status == "completed"),
+                "paid_bookings": len(p_paid_bookings),
+                "completed_bookings": sum(1 for b in p_paid_bookings if b.status == "completed"),
                 "gross_revenue": p_gross,
                 "platform_commission": p_fee,
                 "net_payout": p_gross - p_fee,
@@ -135,10 +233,10 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
             "completion_rate": completion_rate,
             "occupancy_rate": occupancy_rate,
             "pending_refunds": sum(1 for r in refunds if r.status == "pending"),
-            "pending_providers": sum(1 for p in providers if p.verification_status == "pending"),
-            "pending_tours": sum(1 for t in tours if t.status == "pending_review"),
-            "active_providers": sum(1 for p in providers if p.verification_status == "approved"),
-            "published_tours": sum(1 for t in tours if t.status == "published"),
+            "pending_providers": sum(1 for p in live_providers if p.verification_status == "pending" and p.is_active),
+            "pending_tours": sum(1 for t in live_tours if t.status == "pending_review"),
+            "active_providers": sum(1 for p in live_providers if p.verification_status == "approved" and p.is_active),
+            "published_tours": sum(1 for t in live_tours if t.status == "published" and t.is_active),
             "status_counts": dict(status_counts),
         },
         "monthly_series": monthly_series,
@@ -170,9 +268,9 @@ def export_analytics_csv(db: Session) -> str:
     for row in data["provider_performance"]:
         writer.writerow(
             [
-                row["business_name"],
-                row["craft"],
-                row["verification_status"],
+                _sanitize_csv_cell(row["business_name"]),
+                _sanitize_csv_cell(row["craft"]),
+                _sanitize_csv_cell(row["verification_status"]),
                 row["commission_rate"],
                 row["paid_bookings"],
                 row["completed_bookings"],

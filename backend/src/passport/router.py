@@ -14,13 +14,12 @@ from src.common.cache import apply_public_cache_headers
 from src.common.db import get_db
 from src.tour.models import Provider
 
-from .models import Review
 from .service import (
     compute_passport_summary,
     get_ranking_snapshot,
+    list_public_reviews,
     record_provider_interaction,
     reply_to_review,
-    serialize_review,
     submit_review,
 )
 
@@ -84,13 +83,7 @@ def list_reviews(
     db: Session = Depends(get_db),
 ):
     apply_public_cache_headers(response, fresh=fresh)
-    query = db.query(Review)
-    if tour_id:
-        query = query.filter(Review.tour_id == tour_id)
-    if provider_id:
-        query = query.filter(Review.provider_id == provider_id)
-    rows = query.order_by(Review.created_at.desc()).all()
-    return {"reviews": [serialize_review(r) for r in rows]}
+    return {"reviews": list_public_reviews(db, tour_id=tour_id, provider_id=provider_id)}
 
 
 @router.post("/api/v1/reviews", status_code=201)

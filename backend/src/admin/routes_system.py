@@ -1,6 +1,7 @@
 """Admin routes: analytics, rankings, config, refund policies, audit logs, scheduler jobs."""
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from src.audit.models import AuditLog
 from src.audit.service import verify_audit_chain, write_audit_log
@@ -10,7 +11,7 @@ from src.auth.deps import (
 )
 from src.common.db import get_db
 from src.common.time_utils import to_utc_iso
-from src.passport.service import compute_weekly_rankings
+from src.passport.service import compute_weekly_rankings, get_ranking_snapshot
 from src.payment.models import RefundPolicy
 from src.scheduler.jobs import run_all_jobs
 from .service import (
@@ -83,9 +84,7 @@ def admin_get_rankings(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
-    entries = compute_weekly_rankings(db, week_start=week_start)
-    db.commit()
-    return {"week_start": entries[0]["week_start"] if entries else None, "entries": entries}
+    return get_ranking_snapshot(db, week_start=week_start)
 
 
 @router.post("/rankings/recalculate")
@@ -217,4 +216,11 @@ def admin_run_scheduler_jobs(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
+    if db.get_bind().dialect.name == "postgresql":
+        acquired = db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
+        ).scalar()
+        if not acquired:
+            db.rollback()
+            return {"status": "skipped", "reason": "jobs already running"}
     return run_all_jobs(db)

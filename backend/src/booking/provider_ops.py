@@ -1,5 +1,6 @@
 from datetime import timedelta
 from typing import Any
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from src.common.errors import AppError
 from src.common.models import get_config_value
@@ -26,6 +27,12 @@ def provider_checkin_booking(
             raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất từ mã QR.")
         if booking.provider_id != provider.id:
             raise AppError(403, "NOT_OWNER", "Đơn đặt suất này thuộc một làng nghề khác.")
+        if payload.get("sid") != booking.session_id:
+            raise AppError(
+                409,
+                "TOKEN_STALE",
+                "Mã QR không khớp suất học hiện tại (đơn có thể đã được đổi lịch).",
+            )
         if booking.checkin_jti != jti or booking.checkin_jti_used:
             raise AppError(409, "TOKEN_REUSED", "Mã QR này đã được sử dụng để check-in trước đó.")
     elif code and code.strip():
@@ -62,18 +69,33 @@ def provider_checkin_booking(
                 "CHECKIN_WINDOW",
                 "Chỉ check-in được trong khoảng từ trước giờ bắt đầu đến sau giờ kết thúc suất (có thời gian ân hạn).",
             )
-    booking.status = "checked_in"
-    booking.checked_in_at = now
-    booking.checkin_jti_used = True
+    update_vals: dict[str, Any] = {
+        "status": "checked_in",
+        "checked_in_at": now,
+        "checkin_jti_used": True,
+        "updated_at": now,
+    }
     if booking.craft_status == "none":
-        booking.craft_status = "crafting"
-        booking.craft_updated_at = now
+        update_vals["craft_status"] = "crafting"
+        update_vals["craft_updated_at"] = now
+    claim = db.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking.id,
+            Booking.status == "confirmed",
+            Booking.checkin_jti_used.is_(False),
+        )
+        .values(**update_vals)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise AppError(409, "TOKEN_REUSED", f"Đơn {booking.code} đã được check-in trước đó hoặc thay đổi trạng thái.")
     db.commit()
     db.refresh(booking)
     return {
         "ok": True,
         "message": f"Check-in thành công cho khách {booking.visitor_name} ({booking.guest_count} khách · {booking.code}).",
-        "booking": serialize_booking(db, booking),
+        "booking": serialize_booking(db, booking, mask_provider_pii=True),
     }
 
 
@@ -97,10 +119,22 @@ def provider_complete_booking(
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     if session and now < ensure_utc(session.start_at):
         raise AppError(409, "COMPLETE_WINDOW", "Chưa thể hoàn tất khi suất trải nghiệm chưa bắt đầu.")
-    booking.status = "completed"
-    booking.completed_at = now
+    complete_vals: dict[str, Any] = {
+        "status": "completed",
+        "completed_at": now,
+        "updated_at": now,
+    }
     if artisan_notes:
-        booking.artisan_notes = artisan_notes.strip()
+        complete_vals["artisan_notes"] = artisan_notes.strip()
+    claim = db.execute(
+        update(Booking)
+        .where(Booking.id == booking.id, Booking.status == "checked_in")
+        .values(**complete_vals)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise AppError(409, "BAD_STATE", f"Đơn {booking.code} không còn ở trạng thái checked_in.")
+    db.refresh(booking)
 
     enqueue_event(
         db,
@@ -119,7 +153,7 @@ def provider_complete_booking(
     return {
         "ok": True,
         "message": f"Đã hoàn tất buổi trải nghiệm & đóng dấu Hộ chiếu Di sản cho đơn {booking.code}.",
-        "booking": serialize_booking(db, booking),
+        "booking": serialize_booking(db, booking, mask_provider_pii=True),
     }
 
 
@@ -136,10 +170,16 @@ def provider_update_craft_status(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
     if booking.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu đơn đặt suất này.")
+    if booking.status not in ("checked_in", "completed"):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Chỉ có thể cập nhật trạng thái sản phẩm khi khách đã check-in hoặc hoàn tất trải nghiệm.",
+        )
     booking.craft_status = craft_status
     if craft_note is not None:
         booking.craft_note = craft_note.strip()
     booking.craft_updated_at = utc_now()
     db.commit()
     db.refresh(booking)
-    return {"booking": serialize_booking(db, booking)}
+    return {"booking": serialize_booking(db, booking, mask_provider_pii=True)}

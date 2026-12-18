@@ -153,7 +153,7 @@ def provider_list_bookings(
         .order_by(Booking.created_at.desc())
         .all()
     )
-    return {"bookings": [serialize_booking(db, b) for b in rows]}
+    return {"bookings": [serialize_booking(db, b, mask_provider_pii=True) for b in rows]}
 
 
 @router.post("/api/v1/provider/checkin")

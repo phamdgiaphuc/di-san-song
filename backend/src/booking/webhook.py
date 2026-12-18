@@ -1,13 +1,16 @@
 import json
 import uuid
 from typing import Any
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from src.auth.models import User
 from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment, PaymentWebhookEvent, Refund
+from src.tour.models import Provider, Tour
 from src.tour.service import release_seats
 from .models import Booking
 from src.booking.service import confirm_booking_in_txn
@@ -87,6 +90,12 @@ def handle_payment_webhook(
         db.commit()
         return {"ok": True, "outcome": "rejected", "booking_id": None}
 
+    if verified.status not in ("PAID", "FAILED"):
+        wh_event.outcome = "rejected"
+        wh_event.processed_at = utc_now()
+        db.commit()
+        return {"ok": True, "outcome": "rejected", "booking_id": booking.id}
+
     if verified.status == "FAILED":
         if payment.status != "pending":
             # Already paid/refunded: a stray or reordered FAILED event must not downgrade it.
@@ -102,14 +111,19 @@ def handle_payment_webhook(
         db.commit()
         return {"ok": True, "outcome": "failed", "booking_id": booking.id}
 
-    if verified.amount != payment.amount:
+    expected_currency = (payment.currency or "VND").upper()
+    if verified.amount != payment.amount or verified.currency.upper() != expected_currency:
         wh_event.outcome = "rejected"
         wh_event.processed_at = utc_now()
         db.commit()
         return {"ok": True, "outcome": "rejected", "booking_id": booking.id}
 
     now = utc_now()
-    if booking.status in ("confirmed", "checked_in", "completed"):
+    if booking.status in ("confirmed", "checked_in", "completed", "no_show", "refunded") or payment.status in (
+        "paid",
+        "refunded",
+        "partially_refunded",
+    ):
         wh_event.outcome = "duplicate"
         wh_event.processed_at = now
         db.commit()
@@ -117,54 +131,105 @@ def handle_payment_webhook(
 
     hold_valid = ensure_utc(booking.hold_expires_at) >= now and not simulate_late
 
-    if booking.status == "pending" and hold_valid:
-        confirm_booking_in_txn(
-            db,
-            booking=booking,
-            payment=payment,
-            transaction_code=verified.transaction_code,
-            gateway_response=verified.raw_data,
-        )
-        wh_event.outcome = "confirmed"
-        wh_event.processed_at = now
-        relay_pending_events(db)
-        db.commit()
-        return {"ok": True, "outcome": "confirmed", "booking_id": booking.id}
+    # Verify customer, tour, and provider remain active before confirming a hold.
+    customer = db.query(User).filter(User.id == booking.user_id).first()
+    tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
+    provider = db.query(Provider).filter(Provider.id == booking.provider_id).first()
+    provider_owner = (
+        db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    )
+    entities_active = (
+        customer is not None
+        and customer.status == "active"
+        and customer.deleted_at is None
+        and tour is not None
+        and tour.status == "published"
+        and tour.is_active
+        and provider is not None
+        and provider.verification_status == "approved"
+        and provider.is_active
+        and provider_owner is not None
+        and provider_owner.status == "active"
+        and provider_owner.deleted_at is None
+    )
 
-    # Late payment: hold expired (or already expired/cancelled while payment in flight)
+    if booking.status == "pending" and hold_valid and entities_active:
+        try:
+            confirm_booking_in_txn(
+                db,
+                booking=booking,
+                payment=payment,
+                transaction_code=verified.transaction_code,
+                gateway_response=verified.raw_data,
+            )
+            wh_event.outcome = "confirmed"
+            wh_event.processed_at = now
+            relay_pending_events(db)
+            db.commit()
+            return {"ok": True, "outcome": "confirmed", "booking_id": booking.id}
+        except AppError as exc:
+            if exc.code != "BAD_STATE":
+                raise
+            db.refresh(booking)
+            if booking.status in ("confirmed", "checked_in", "completed", "no_show", "refunded"):
+                wh_event.outcome = "duplicate"
+                wh_event.processed_at = now
+                db.commit()
+                return {"ok": True, "outcome": "duplicate", "booking_id": booking.id}
+
+    # Late payment or entity deactivated while payment was in flight: atomically expire hold and refund
     if booking.status == "pending":
-        booking.status = "expired"
-        release_seats(db, booking.session_id, booking.guest_count)
-        enqueue_event(
-            db,
-            topic="booking.expired",
-            payload={"booking_id": booking.id, "booking_code": booking.code, "user_id": booking.user_id},
+        claim = db.execute(
+            update(Booking)
+            .where(Booking.id == booking.id, Booking.status == "pending")
+            .values(status="expired", updated_at=now)
+            .execution_options(synchronize_session=False)
         )
+        if claim.rowcount == 1:
+            db.refresh(booking)
+            release_seats(db, booking.session_id, booking.guest_count)
+            enqueue_event(
+                db,
+                topic="booking.expired",
+                payload={"booking_id": booking.id, "booking_code": booking.code, "user_id": booking.user_id},
+            )
+        else:
+            db.refresh(booking)
+            if booking.status in ("confirmed", "checked_in", "completed", "no_show", "refunded"):
+                wh_event.outcome = "duplicate"
+                wh_event.processed_at = now
+                db.commit()
+                return {"ok": True, "outcome": "duplicate", "booking_id": booking.id}
 
     payment.status = "paid"
     payment.transaction_code = verified.transaction_code
     payment.paid_at = now
     payment.gateway_response = verified.raw_data
 
-    # Create late_payment refund in pending state (Super Admin approves per D22)
+    # Create pending refund (Super Admin approves per D22) if no non-rejected refund exists yet
     existing_refund = (
         db.query(Refund)
         .filter(
             Refund.booking_id == booking.id,
-            Refund.reason == "late_payment",
             Refund.status != "rejected",
         )
         .first()
     )
     if not existing_refund:
+        refund_reason = "late_payment" if not hold_valid else "provider_cancel"
+        refund_notes = (
+            "Thanh toán đến sau khi hết thời gian giữ chỗ 15 phút."
+            if not hold_valid
+            else "Tour hoặc tài khoản đã ngưng hoạt động trong lúc thanh toán đang xử lý."
+        )
         db.add(
             Refund(
                 booking_id=booking.id,
                 payment_id=payment.id,
                 amount=verified.amount,
-                reason="late_payment",
+                reason=refund_reason,
                 status="pending",
-                notes="Thanh toán đến sau khi hết thời gian giữ chỗ 15 phút.",
+                notes=refund_notes,
             )
         )
     wh_event.outcome = "late_payment"

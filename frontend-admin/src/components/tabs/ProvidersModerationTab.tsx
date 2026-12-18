@@ -14,8 +14,12 @@ export function ProvidersModerationTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await adminFetch('/api/v1/admin/providers');
-    setProviders(res.data || []);
+    try {
+      const res = await adminFetch('/api/v1/admin/providers');
+      setProviders(res.data || []);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách làng nghề.' });
+    }
   }, []);
 
   useEffect(() => {

@@ -3,11 +3,19 @@ from sqlalchemy.orm import Session
 
 from src.common.db import get_db
 from src.common.errors import AppError
+from src.common.rate_limit import rate_limiter
 
 from .deps import AuthPrincipal, extract_client_ip, get_current_principal
-from .schemas import LoginRequest, RefreshRequest, RegisterRequest, VerifyOtpRequest
+from .schemas import (
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    ResendOtpRequest,
+    VerifyOtpRequest,
+)
 from .service import (
     build_user_profile,
+    issue_otp,
     login_public_user,
     logout_session,
     refresh_public_session,
@@ -80,6 +88,24 @@ def verify_otp(
         raise AppError(403, "FORBIDDEN", "Không thể xác thực OTP cho tài khoản khác.")
     verify_otp_code(db, principal.user, body.channel, body.otp)
     return {"verified": True, "user": build_user_profile(db, principal.user)}
+
+
+@router.post("/resend-otp")
+def resend_otp(
+    body: ResendOtpRequest | None = None,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    db: Session = Depends(get_db),
+):
+    channel = body.channel if body else "email"
+    rate_limiter.hit(
+        f"otp_resend:{principal.user.id}:{channel}",
+        limit=3,
+        window_seconds=600,
+        message="Bạn đã yêu cầu gửi lại OTP quá nhiều lần. Vui lòng thử lại sau 10 phút.",
+    )
+    issue_otp(db, principal.user, channel)
+    db.commit()
+    return {"sent": True, "channel": channel}
 
 
 @router.post("/logout")

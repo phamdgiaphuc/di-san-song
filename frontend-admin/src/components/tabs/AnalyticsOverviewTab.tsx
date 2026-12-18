@@ -18,7 +18,7 @@ export function AnalyticsOverviewTab() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [rankings, setRankings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -29,6 +29,8 @@ export function AnalyticsOverviewTab() {
       ]);
       setAnalytics(anRes);
       setRankings(rkRes.entries || []);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được dữ liệu phân tích.' });
     } finally {
       setLoading(false);
     }
@@ -40,22 +42,35 @@ export function AnalyticsOverviewTab() {
 
   const handleRecalcRankings = async () => {
     if (!(await confirmAction('Tính lại Bảng xếp hạng tuần (PRD FR-010)'))) return;
-    await adminFetch('/api/v1/admin/rankings/recalculate', {
-      method: 'POST',
-    });
-    setMsg('Đã tính lại bảng xếp hạng tuần và cập nhật cờ chống gian lận tương tác.');
-    await loadData();
+    setMsg(null);
+    try {
+      await adminFetch('/api/v1/admin/rankings/recalculate', {
+        method: 'POST',
+      });
+      setMsg({
+        ok: true,
+        text: 'Đã tính lại bảng xếp hạng tuần và cập nhật cờ chống gian lận tương tác.',
+      });
+      await loadData();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Tính lại bảng xếp hạng thất bại.' });
+    }
   };
 
   const handleExportCsv = async () => {
-    const csv = await adminFetch<string>('/api/v1/admin/analytics/export.csv');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'disansong-analytics.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    setMsg(null);
+    try {
+      const csv = await adminFetch<string>('/api/v1/admin/analytics/export.csv');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'disansong-analytics.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Xuất báo cáo CSV thất bại.' });
+    }
   };
 
   if (loading || !analytics) {
@@ -107,7 +122,7 @@ export function AnalyticsOverviewTab() {
         }
       />
 
-      {msg && <AlertNotice ok text={msg} onClose={() => setMsg(null)} />}
+      {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
       {/* Executive KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

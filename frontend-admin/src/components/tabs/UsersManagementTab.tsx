@@ -18,8 +18,12 @@ export function UsersManagementTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await adminFetch('/api/v1/admin/users');
-    setUsers(res.data || []);
+    try {
+      const res = await adminFetch('/api/v1/admin/users');
+      setUsers(res.data || []);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách người dùng.' });
+    }
   }, []);
 
   useEffect(() => {
@@ -164,6 +168,10 @@ export function UsersManagementTab() {
                       <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-surface-muted text-[11px] font-medium text-ink-muted">
                         Tài khoản hiện tại
                       </span>
+                    ) : u.status === 'deleted' ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-danger-soft text-[11px] font-semibold text-danger">
+                        Đã xóa vĩnh viễn
+                      </span>
                     ) : (
                       <div className="inline-flex flex-wrap justify-end gap-1.5">
                         {u.status === 'active' ? (
@@ -174,7 +182,7 @@ export function UsersManagementTab() {
                           >
                             <Lock className="w-3 h-3" /> Khóa
                           </button>
-                        ) : (
+                        ) : u.status === 'locked' ? (
                           <button
                             type="button"
                             onClick={() => handleAction(u, 'unlock')}
@@ -182,7 +190,7 @@ export function UsersManagementTab() {
                           >
                             <Unlock className="w-3 h-3" /> Mở khóa
                           </button>
-                        )}
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => handleAction(u, 'delete')}

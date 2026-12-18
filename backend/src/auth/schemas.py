@@ -31,6 +31,10 @@ class VerifyOtpRequest(BaseModel):
     channel: Literal["email", "sms"] = "email"
 
 
+class ResendOtpRequest(BaseModel):
+    channel: Literal["email", "sms"] = "email"
+
+
 class AdminLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Eye, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
-import { EmptyState, PageHeader } from '../ui';
+import { AlertNotice, EmptyState, PageHeader } from '../ui';
 
 export function AuditLogsTab() {
   const [logs, setLogs] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [onlyPii, setOnlyPii] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
   const [chainResult, setChainResult] = useState<{
     ok: boolean;
     total_checked: number;
@@ -15,8 +16,12 @@ export function AuditLogsTab() {
   } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await adminFetch('/api/v1/admin/audit-logs?limit=100');
-    setLogs(res.data || []);
+    try {
+      const res = await adminFetch('/api/v1/admin/audit-logs?limit=100');
+      setLogs(res.data || []);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Không tải được nhật ký audit.');
+    }
   }, []);
 
   useEffect(() => {
@@ -25,11 +30,14 @@ export function AuditLogsTab() {
 
   const handleVerifyChain = async () => {
     setVerifying(true);
+    setErrMsg(null);
     try {
       const res = await adminFetch('/api/v1/admin/audit-logs/verify-chain', {
         method: 'POST',
       });
       setChainResult(res);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Kiểm định chuỗi băm thất bại.');
     } finally {
       setVerifying(false);
     }
@@ -67,6 +75,8 @@ export function AuditLogsTab() {
           </button>
         }
       />
+
+      {errMsg && <AlertNotice ok={false} text={errMsg} onClose={() => setErrMsg(null)} />}
 
       {chainResult && (
         <div

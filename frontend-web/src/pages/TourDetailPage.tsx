@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Calendar, ChevronRight, Info, QrCode, ShieldCheck, Sparkles, Timer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
@@ -92,6 +92,7 @@ export function TourDetailPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
+  const bookingIdemRef = useRef<{ sig: string; key: string } | null>(null);
 
   useEffect(() => {
     if (!selectedSlotId && firstBookable) {
@@ -186,6 +187,25 @@ export function TourDetailPage({
       setErrorMsg('Vui lòng chọn khung giờ tham gia.');
       return;
     }
+    const sig = JSON.stringify({
+      tourId: tour.id,
+      slotId: selectedSlot.id,
+      guests,
+      visitorName: visitorName.trim(),
+      visitorCccd: visitorCccd.trim(),
+      visitorPhone: visitorPhone.trim(),
+      visitorEmail: visitorEmail.trim(),
+      selectedAddonIds: [...selectedAddonIds].sort(),
+      companions,
+      voucherCode: cleanVoucher || '',
+    });
+    if (!bookingIdemRef.current || bookingIdemRef.current.sig !== sig) {
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 20)
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      bookingIdemRef.current = { sig, key: `bk-${rand}` };
+    }
     setSubmitting(true);
     const res = await createBooking({
       tourId: tour.id,
@@ -198,12 +218,14 @@ export function TourDetailPage({
       selectedAddonIds,
       companions,
       voucherCode: cleanVoucher || undefined,
+      idempotencyKey: bookingIdemRef.current.key,
     });
     setSubmitting(false);
     if ('error' in res) {
       setErrorMsg(res.error);
       return;
     }
+    bookingIdemRef.current = null;
     setActiveBookingId(res.booking.id);
   };
 

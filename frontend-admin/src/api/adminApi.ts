@@ -1,5 +1,11 @@
 const ADMIN_TOKEN_KEY = 'disansong_admin_token_v1';
 
+let onAdminUnauthorized: (() => void) | null = null;
+
+export function setOnAdminUnauthorized(cb: (() => void) | null) {
+  onAdminUnauthorized = cb;
+}
+
 export class AdminApiError extends Error {
   status: number;
   code: string;
@@ -63,6 +69,10 @@ export async function adminFetch<T = any>(
       body = await res.json();
     } catch {
       body = {};
+    }
+    if (res.status === 401 && !options.skipAuth) {
+      clearAdminSession();
+      onAdminUnauthorized?.();
     }
     throw new AdminApiError(
       res.status,

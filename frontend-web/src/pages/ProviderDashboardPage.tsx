@@ -153,8 +153,8 @@ export function ProviderDashboardPage({
               Hồ sơ xưởng đang ở trạng thái: {currentProvider.verificationStatus}.
             </p>
             <p className="mt-0.5 text-ink-body">
-              Bạn vẫn có thể thiết kế nội dung trải nghiệm nháp và chuẩn bị lịch suất, nhưng cần
-              Super Admin phê duyệt hồ sơ trước khi phát hành công khai.
+              Hồ sơ làng nghề cần được Super Admin phê duyệt trước khi tạo tour, mở lịch suất và
+              đón khách đặt chỗ công khai.
             </p>
           </div>
         </div>

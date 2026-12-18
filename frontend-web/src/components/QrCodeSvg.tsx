@@ -9,10 +9,12 @@ export function QrCodeSvg({
   value,
   size = 136,
   accent = '#1F1712',
+  label,
 }: {
   value: string;
   size?: number;
   accent?: string;
+  label?: string;
 }) {
   const qr = useMemo(() => {
     try {
@@ -55,7 +57,7 @@ export function QrCodeSvg({
       height={size}
       viewBox={`0 0 ${total} ${total}`}
       role="img"
-      aria-label={`Mã QR ${value}`}
+      aria-label={label || 'Mã QR xác thực'}
       className="bg-white rounded-xl border border-border-warm shadow-xs"
     >
       <rect width={total} height={total} fill="#FFFFFF" />

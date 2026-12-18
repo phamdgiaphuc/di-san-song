@@ -3,6 +3,11 @@ const REFRESH_TOKEN_KEY = 'disansong_refresh_token_v4';
 
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
+let onAuthInvalidated: (() => void) | null = null;
+
+export function setOnAuthInvalidated(handler: (() => void) | null) {
+  onAuthInvalidated = handler;
+}
 
 function clearLegacyPersistedTokens() {
   try {
@@ -102,9 +107,11 @@ export async function apiFetch<T = any>(
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  let hadAuthToken = false;
   if (!options.skipAuth) {
     const { accessToken } = getStoredTokens();
     if (accessToken) {
+      hadAuthToken = true;
       headers.set('Authorization', `Bearer ${accessToken}`);
     }
   }
@@ -115,6 +122,10 @@ export async function apiFetch<T = any>(
     if (nextToken) {
       headers.set('Authorization', `Bearer ${nextToken}`);
       res = await fetch(path, { ...options, headers });
+    }
+    if (res.status === 401 && hadAuthToken) {
+      clearStoredTokens();
+      onAuthInvalidated?.();
     }
   }
 

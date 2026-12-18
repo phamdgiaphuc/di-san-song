@@ -140,7 +140,7 @@ def test_serverless_upload_unconfigured_returns_503(test_env, monkeypatch):
     res = pub.post(
         "/api/v1/uploads/images",
         headers={"Authorization": f"Bearer {token}"},
-        files={"file": ("tour.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+        files={"file": ("tour.jpg", b"\xff\xd8\xff\xe0fake-jpeg-bytes", "image/jpeg")},
     )
     assert res.status_code == 503
     assert res.json()["code"] == "STORAGE_NOT_CONFIGURED"
@@ -182,7 +182,7 @@ def test_serverless_upload_uses_oidc_with_blob_store_id(test_env, monkeypatch):
             "Authorization": f"Bearer {token}",
             "x-vercel-oidc-token": "oidc-jwt-from-header",
         },
-        files={"file": ("craft.png", b"png-bytes", "image/png")},
+        files={"file": ("craft.png", b"\x89PNG\r\n\x1a\npng-bytes", "image/png")},
     )
     assert res.status_code == 200, res.text
     assert res.json()["url"].startswith("https://")
@@ -226,7 +226,7 @@ def test_serverless_upload_falls_back_to_rw_token(test_env, monkeypatch):
     res = pub.post(
         "/api/v1/uploads/images",
         headers={"Authorization": f"Bearer {token}"},
-        files={"file": ("craft.webp", b"webp-bytes", "image/webp")},
+        files={"file": ("craft.webp", b"RIFF\x00\x00\x00\x00WEBPwebp-bytes", "image/webp")},
     )
     assert res.status_code == 200, res.text
     assert captured["access"] == "public"
@@ -254,7 +254,7 @@ def test_serverless_upload_blob_error_returns_502(test_env, monkeypatch):
             "Authorization": f"Bearer {token}",
             "x-vercel-oidc-token": "oidc-jwt-from-header",
         },
-        files={"file": ("craft.jpg", b"jpg-bytes", "image/jpeg")},
+        files={"file": ("craft.jpg", b"\xff\xd8\xff\xe0jpg-bytes", "image/jpeg")},
     )
     assert res.status_code == 502
     assert res.json()["code"] == "STORAGE_UPLOAD_FAILED"

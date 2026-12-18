@@ -14,9 +14,13 @@ export function RefundsManagementTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await adminFetch('/api/v1/admin/refunds');
-    setRefunds(res.data || []);
-    setThreshold(res.large_threshold_vnd ?? null);
+    try {
+      const res = await adminFetch('/api/v1/admin/refunds');
+      setRefunds(res.data || []);
+      setThreshold(res.large_threshold_vnd ?? null);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách hoàn tiền.' });
+    }
   }, []);
 
   useEffect(() => {
@@ -78,11 +82,21 @@ export function RefundsManagementTab() {
 
   const handleProcessApproved = async () => {
     if (!(await confirmAction('Thực thi giải ngân các lệnh hoàn tiền đã duyệt (approved)'))) return;
-    const res = await adminFetch('/api/v1/admin/refunds/process-approved', {
-      method: 'POST',
-    });
-    setMsg({ ok: true, text: `Đã xử lý ${res.processed} yêu cầu hoàn tiền qua cổng thanh toán.` });
-    await load();
+    setMsg(null);
+    try {
+      const res = await adminFetch('/api/v1/admin/refunds/process-approved', {
+        method: 'POST',
+      });
+      setMsg({
+        ok: true,
+        text: res.skipped
+          ? 'Tiến trình giải ngân đang chạy ở phiên khác, vui lòng thử lại sau.'
+          : `Đã xử lý ${res.processed} yêu cầu hoàn tiền qua cổng thanh toán.`,
+      });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thực thi giải ngân thất bại.' });
+    }
   };
 
   const submitReconcile = async (refundId: string, outcome: 'done' | 'failed') => {
@@ -113,12 +127,17 @@ export function RefundsManagementTab() {
 
   const handleRetry = async (refundId: string) => {
     if (!(await confirmAction('Đưa lệnh hoàn tiền thất bại về pending để duyệt lại'))) return;
-    await adminFetch(`/api/v1/admin/refunds/${refundId}/retry`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: 'Thử lại sau lỗi cổng thanh toán' }),
-    });
-    setMsg({ ok: true, text: 'Đã đưa yêu cầu hoàn tiền về trạng thái pending.' });
-    await load();
+    setMsg(null);
+    try {
+      await adminFetch(`/api/v1/admin/refunds/${refundId}/retry`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Thử lại sau lỗi cổng thanh toán' }),
+      });
+      setMsg({ ok: true, text: 'Đã đưa yêu cầu hoàn tiền về trạng thái pending.' });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thử lại hoàn tiền thất bại.' });
+    }
   };
 
   return (

@@ -35,16 +35,20 @@ export function SystemConfigTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const [cfgRes, polRes] = await Promise.all([
-      adminFetch('/api/v1/admin/config'),
-      adminFetch('/api/v1/admin/refund-policies'),
-    ]);
-    const list = cfgRes.configs || [];
-    setConfigs(list);
-    setPolicies(polRes.policies || []);
-    const map: Record<string, string> = {};
-    for (const c of list) map[c.key] = String(c.value);
-    setDraftValues(map);
+    try {
+      const [cfgRes, polRes] = await Promise.all([
+        adminFetch('/api/v1/admin/config'),
+        adminFetch('/api/v1/admin/refund-policies'),
+      ]);
+      const list = cfgRes.configs || [];
+      setConfigs(list);
+      setPolicies(polRes.policies || []);
+      const map: Record<string, string> = {};
+      for (const c of list) map[c.key] = String(c.value);
+      setDraftValues(map);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được cấu hình hệ thống.' });
+    }
   }, []);
 
   useEffect(() => {
@@ -59,19 +63,24 @@ export function SystemConfigTab() {
       return;
     }
     if (!(await confirmAction(`Cập nhật tham số hệ thống "${key}" = ${numVal}`))) return;
-    await adminFetch('/api/v1/admin/config', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        key,
-        value: numVal,
-        reason: `Cập nhật ${key} qua Admin Dashboard`,
-      }),
-    });
-    setMsg({
-      ok: true,
-      text: `Đã lưu ${key} = ${numVal} (nâng phiên bản cấu hình và ghi nhận vào Audit Log).`,
-    });
-    await load();
+    setMsg(null);
+    try {
+      await adminFetch('/api/v1/admin/config', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          key,
+          value: numVal,
+          reason: `Cập nhật ${key} qua Admin Dashboard`,
+        }),
+      });
+      setMsg({
+        ok: true,
+        text: `Đã lưu ${key} = ${numVal} (nâng phiên bản cấu hình và ghi nhận vào Audit Log).`,
+      });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Lưu cấu hình thất bại.' });
+    }
   };
 
   const handleSavePolicies = async () => {

@@ -51,3 +51,24 @@ test('tokens stay in memory only and do not persist in localStorage across visit
   assert.equal(store.get('disansong_access_token_v4'), undefined);
   assert.equal(store.get('disansong_refresh_token_v4'), undefined);
 });
+
+test('failed refresh on 401 clears tokens and triggers auth invalidation callback', async () => {
+  const { apiFetch, storeTokens, getStoredTokens, setOnAuthInvalidated } = await import('./client');
+  storeTokens('revoked-access', 'revoked-refresh');
+
+  let invalidated = 0;
+  setOnAuthInvalidated(() => {
+    invalidated += 1;
+  });
+
+  (globalThis as any).fetch = async () =>
+    new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'revoked' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  await assert.rejects(() => apiFetch('/api/v1/auth/me'));
+  assert.equal(invalidated, 1);
+  assert.deepEqual(getStoredTokens(), { accessToken: null, refreshToken: null });
+  setOnAuthInvalidated(null);
+});

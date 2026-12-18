@@ -3,9 +3,10 @@ import unicodedata
 import uuid
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import case, update
 from sqlalchemy.orm import Session
 
+from src.auth.models import User
 from src.common.errors import AppError
 from src.common.time_utils import to_utc_iso, utc_now
 
@@ -138,7 +139,13 @@ def list_public_catalog(
 ) -> dict[str, Any]:
     providers = (
         db.query(Provider)
-        .filter(Provider.verification_status == "approved", Provider.is_active.is_(True))
+        .join(User, User.id == Provider.user_id)
+        .filter(
+            Provider.verification_status == "approved",
+            Provider.is_active.is_(True),
+            User.status == "active",
+            User.deleted_at.is_(None),
+        )
         .all()
     )
     approved_ids = {p.id for p in providers}
@@ -213,18 +220,55 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> TourSession:
     return session
 
 
+def _validate_image_url(url: str | None) -> str | None:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 1000 or any(ord(ch) < 32 for ch in cleaned):
+        raise AppError(422, "VALIDATION_ERROR", "Đường dẫn ảnh không hợp lệ.")
+    lower = cleaned.lower()
+    if lower.startswith("//"):
+        raise AppError(422, "VALIDATION_ERROR", "Đường dẫn ảnh không hợp lệ.")
+    allowed_prefixes = ("https://", "http://", "/uploads/", "/src/assets/")
+    if not any(lower.startswith(prefix) for prefix in allowed_prefixes):
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Đường dẫn ảnh chỉ chấp nhận https://, http:// hoặc ảnh đã tải lên hệ thống.",
+        )
+    return cleaned
+
+
 def release_seats(db: Session, session_id: str, guests: int) -> None:
     """Atomically release seats back to tour_sessions without going negative."""
     if guests <= 0:
         return
-    session = db.query(TourSession).filter(TourSession.id == session_id).first()
-    if not session:
-        return
-    new_count = max(0, session.booked_count - guests)
-    session.booked_count = new_count
-    if session.status == "full" and new_count < session.capacity:
-        session.status = "open"
-    session.updated_at = utc_now()
+    now = utc_now()
+    db.execute(
+        update(TourSession)
+        .where(TourSession.id == session_id)
+        .values(
+            booked_count=case(
+                (TourSession.booked_count > guests, TourSession.booked_count - guests),
+                else_=0,
+            ),
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(TourSession)
+        .where(
+            TourSession.id == session_id,
+            TourSession.status == "full",
+            TourSession.booked_count < TourSession.capacity,
+        )
+        .values(status="open", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    session = db.get(TourSession, session_id)
+    if session is not None:
+        db.refresh(session)
     db.flush()
 
 
@@ -270,7 +314,7 @@ def create_provider_tour(db: Session, provider: Provider, body: Any) -> dict[str
         duration_minutes=body.duration_minutes,
         status=status,
         is_active=True,
-        image_url=(body.image_url or "").strip() or DEFAULT_IMAGE_BY_CRAFT.get(body.craft),
+        image_url=_validate_image_url(body.image_url) or DEFAULT_IMAGE_BY_CRAFT.get(body.craft),
         highlights=[h.strip() for h in body.highlights if h.strip()],
         addons=addons,
         group_discount_min_guests=body.group_discount_min_guests,
@@ -302,7 +346,7 @@ def _collect_tour_changes(body: Any) -> dict[str, Any]:
     if body.highlights is not None:
         changes["highlights"] = [h.strip() for h in body.highlights if h.strip()]
     if body.image_url is not None:
-        changes["image_url"] = body.image_url.strip() or None
+        changes["image_url"] = _validate_image_url(body.image_url)
     if body.group_discount_min_guests is not None or body.group_discount_percent is not None:
         changes["group_discount_min_guests"] = body.group_discount_min_guests
         changes["group_discount_percent"] = body.group_discount_percent
@@ -340,6 +384,12 @@ def update_provider_tour(
         raise AppError(403, "NOT_OWNER", "Bạn không có quyền sửa tour của làng nghề khác.")
     if tour.status == "archived":
         raise AppError(409, "TOUR_ARCHIVED", "Tour đã lưu trữ ở chế độ chỉ đọc.")
+    if tour.status == "pending_review":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Tour đang chờ Admin duyệt, không thể chỉnh sửa trong lúc chờ xét duyệt.",
+        )
 
     changes = _collect_tour_changes(body)
 
@@ -388,6 +438,12 @@ def toggle_tour_active(db: Session, provider: Provider, tour_id: str) -> dict[st
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
+    if tour.status in ("archived", "suspended"):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Không thể bật/tắt tour đang ở trạng thái {tour.status}.",
+        )
     tour.is_active = not tour.is_active
     db.commit()
     return serialize_tour(tour, include_private=True)

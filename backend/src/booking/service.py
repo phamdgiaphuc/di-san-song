@@ -6,9 +6,13 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.audit.models import AuditLog
+from src.audit.service import write_audit_log
+from src.auth.models import User
 from src.auth.service import is_plausible_cccd, normalize_cccd, normalize_phone
 from src.common.errors import AppError
 from src.common.models import get_config_value
@@ -20,6 +24,7 @@ from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment, Refund
 from src.payment.service import get_refund_percent_for_hours
 from src.security.checkin_qr import sign_checkin_token
+from src.security.pii import mask_cccd, mask_email, mask_phone
 from src.tour.models import Provider, Tour, TourSession
 from src.tour.service import release_seats, reserve_seats
 
@@ -27,6 +32,7 @@ from .models import Booking
 from .state_machine import assert_booking_transition, derive_payment_status
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+MAX_RESCHEDULES_PER_BOOKING = 2
 
 
 def _generate_unique_booking_code(db: Session) -> str:
@@ -50,6 +56,7 @@ def serialize_booking(
     *,
     include_checkin_token: bool = False,
     include_payment_url: bool = False,
+    mask_provider_pii: bool = False,
 ) -> dict[str, Any]:
     payments = db.query(Payment).filter(Payment.booking_id == b.id).order_by(Payment.created_at.desc()).all()
     refunds = db.query(Refund).filter(Refund.booking_id == b.id).order_by(Refund.created_at.desc()).all()
@@ -82,6 +89,23 @@ def serialize_booking(
     ):
         payment_url = latest_payment.payment_url
 
+    visitor_cccd = b.visitor_cccd
+    visitor_phone = b.visitor_phone
+    visitor_email = b.visitor_email
+    companions_out = b.companions or []
+    if mask_provider_pii:
+        visitor_cccd = mask_cccd(b.visitor_cccd) or ""
+        if b.status not in ("confirmed", "checked_in", "completed"):
+            visitor_phone = mask_phone(b.visitor_phone) or ""
+            visitor_email = mask_email(b.visitor_email)
+            companions_out = [
+                {
+                    **c,
+                    "phone": mask_phone(c.get("phone")) or "" if isinstance(c, dict) else "",
+                }
+                for c in companions_out
+            ]
+
     return {
         "id": b.id,
         "code": b.code,
@@ -91,15 +115,15 @@ def serialize_booking(
         "provider_id": b.provider_id,
         "visitor_id": b.user_id,
         "visitor_name": b.visitor_name,
-        "visitor_cccd": b.visitor_cccd,
-        "visitor_phone": b.visitor_phone,
-        "visitor_email": b.visitor_email,
+        "visitor_cccd": visitor_cccd,
+        "visitor_phone": visitor_phone,
+        "visitor_email": visitor_email,
         "guests": b.guest_count,
         "total_amount": b.total_price,
         "discount_amount": b.discount_amount,
         "voucher_code": b.voucher_code,
         "selected_addons": b.selected_addons or [],
-        "companions": b.companions or [],
+        "companions": companions_out,
         "status": b.status,
         "payment_status": payment_status,
         "order_ref": latest_payment.order_ref if latest_payment else None,
@@ -132,6 +156,9 @@ def create_booking(
     """Create a pending booking with 15-minute hold and atomic seat reservation.
     Returns (serialized_booking, is_replay).
     """
+    if len(idempotency_key) > 64:
+        raise AppError(422, "VALIDATION_ERROR", "Idempotency-Key không được vượt quá 64 ký tự.")
+
     req_hash = _compute_request_hash(body.model_dump())
 
     # 1. Idempotency check
@@ -186,8 +213,16 @@ def create_booking(
         raise AppError(409, "BAD_STATE", "Trải nghiệm hiện không mở đặt chỗ.")
 
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
-    if not provider or provider.verification_status != "approved":
-        raise AppError(409, "BAD_STATE", "Làng nghề chưa được duyệt hoạt động.")
+    prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if (
+        not provider
+        or provider.verification_status != "approved"
+        or not provider.is_active
+        or not prov_owner
+        or prov_owner.status != "active"
+        or prov_owner.deleted_at is not None
+    ):
+        raise AppError(409, "BAD_STATE", "Làng nghề chưa được duyệt hoặc đã ngừng hoạt động.")
 
     if slot.is_locked or slot.status != "open" or ensure_utc(slot.start_at) <= now:
         raise AppError(409, "SLOT_UNAVAILABLE", "Suất trải nghiệm đã đóng, đã bắt đầu hoặc tạm khóa.")
@@ -206,7 +241,7 @@ def create_booking(
         and tour.group_discount_percent
         and body.guests >= tour.group_discount_min_guests
     ):
-        pct = min(50, tour.group_discount_percent)
+        pct = max(0, min(50, tour.group_discount_percent))
         group_discount = round(base_subtotal * pct / 100)
 
     valid_voucher, voucher_pct = validate_voucher_for_user(db, user_id, body.voucher_code)
@@ -215,7 +250,15 @@ def create_booking(
     total_discount = group_discount + voucher_discount
 
     addon_map = {a["id"]: a for a in (tour.addons or []) if "id" in a}
-    selected_addons = [addon_map[aid] for aid in body.selected_addon_ids if aid in addon_map]
+    dedup_addon_ids = list(dict.fromkeys(body.selected_addon_ids))
+    invalid_addons = [aid for aid in dedup_addon_ids if aid not in addon_map]
+    if invalid_addons:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            f"Dịch vụ bổ sung không thuộc tour này: {', '.join(invalid_addons)}",
+        )
+    selected_addons = [addon_map[aid] for aid in dedup_addon_ids]
     addons_total = sum(max(0, int(a.get("price", 0))) for a in selected_addons)
 
     total_price = max(1000, base_subtotal - total_discount + addons_total)
@@ -297,6 +340,19 @@ def create_booking(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        existing_after = (
+            db.query(Booking)
+            .filter(Booking.user_id == user_id, Booking.idempotency_key == idempotency_key)
+            .first()
+        )
+        if existing_after:
+            if existing_after.request_hash != req_hash:
+                raise AppError(
+                    422,
+                    "IDEMPOTENCY_KEY_REUSED",
+                    "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
+                ) from exc
+            return serialize_booking(db, existing_after, include_payment_url=True), True
         if valid_voucher:  # lost the race on the single-use voucher index
             raise AppError(409, "VOUCHER_ALREADY_USED", f"Mã {valid_voucher} chỉ được dùng 1 lần cho mỗi tài khoản.") from exc
         raise
@@ -315,10 +371,22 @@ def confirm_booking_in_txn(
     """Confirm a pending booking within its active hold and issue checkin_jti."""
     assert_booking_transition(booking.status, "confirmed")
     now = utc_now()
-    booking.status = "confirmed"
-    booking.paid_at = now
-    booking.checkin_jti = str(uuid.uuid4())
-    booking.checkin_jti_used = False
+    jti = str(uuid.uuid4())
+    claim = db.execute(
+        update(Booking)
+        .where(Booking.id == booking.id, Booking.status == "pending")
+        .values(
+            status="confirmed",
+            paid_at=now,
+            checkin_jti=jti,
+            checkin_jti_used=False,
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise AppError(409, "BAD_STATE", "Đơn không còn ở trạng thái chờ thanh toán.")
+    db.refresh(booking)
 
     if payment:
         payment.status = "paid"
@@ -365,15 +433,46 @@ def cancel_booking_by_user(
             else 48.0
         )
         refund_percent = get_refund_percent_for_hours(db, hours_until)
+        # Prevent reschedule-then-cancel refund policy bypass: cap refund_percent at the
+        # lowest policy percentage that applied prior to any earlier reschedule of this booking.
+        if booking.reschedule_count > 0:
+            resched_logs = (
+                db.query(AuditLog)
+                .filter(
+                    AuditLog.action == "BOOKING_RESCHEDULE",
+                    AuditLog.entity_type == "booking",
+                    AuditLog.entity_id == booking.id,
+                )
+                .all()
+            )
+            prior_caps = [
+                int(log.old_value["max_refund_percent"])
+                for log in resched_logs
+                if isinstance(log.old_value, dict)
+                and log.old_value.get("max_refund_percent") is not None
+            ]
+            if prior_caps:
+                refund_percent = min(refund_percent, min(prior_caps))
         refund_amount = round(booking.total_price * refund_percent / 100)
 
     old_status = booking.status
     assert_booking_transition(old_status, "cancelled")
-    booking.status = "cancelled"
-    booking.cancelled_reason = "customer"
-    booking.cancelled_by = user_id
-    booking.cancelled_at = now
-    booking.refund_amount = refund_amount
+    claim = db.execute(
+        update(Booking)
+        .where(Booking.id == booking.id, Booking.status == old_status)
+        .values(
+            status="cancelled",
+            cancelled_reason="customer",
+            cancelled_by=user_id,
+            cancelled_at=now,
+            refund_amount=refund_amount,
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise AppError(409, "BAD_STATE", "Trạng thái đơn đã thay đổi, vui lòng tải lại.")
+    db.refresh(booking)
 
     release_seats(db, booking.session_id, booking.guest_count)
 
@@ -386,22 +485,28 @@ def cancel_booking_by_user(
         if pending_pay:
             pending_pay.status = "failed"
     elif refund_amount > 0:
-        paid_pay = (
-            db.query(Payment)
-            .filter(Payment.booking_id == booking.id, Payment.status == "paid")
+        existing_refund = (
+            db.query(Refund)
+            .filter(Refund.booking_id == booking.id, Refund.status != "rejected")
             .first()
         )
-        db.add(
-            Refund(
-                booking_id=booking.id,
-                payment_id=paid_pay.id if paid_pay else None,
-                amount=refund_amount,
-                reason="customer",
-                status="pending",
-                requested_by=user_id,
-                notes=f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền).",
+        if not existing_refund:
+            paid_pay = (
+                db.query(Payment)
+                .filter(Payment.booking_id == booking.id, Payment.status == "paid")
+                .first()
             )
-        )
+            db.add(
+                Refund(
+                    booking_id=booking.id,
+                    payment_id=paid_pay.id if paid_pay else None,
+                    amount=refund_amount,
+                    reason="customer",
+                    status="pending",
+                    requested_by=user_id,
+                    notes=f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền).",
+                )
+            )
 
     enqueue_event(
         db,
@@ -454,11 +559,28 @@ def reschedule_booking_by_user(
     new_tour = db.query(Tour).filter(Tour.id == new_slot.tour_id).first()
     if not new_tour or new_tour.status != "published" or not new_tour.is_active:
         raise AppError(409, "BAD_STATE", "Trải nghiệm hiện không mở đặt chỗ.")
+    provider = db.query(Provider).filter(Provider.id == new_tour.provider_id).first()
+    prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if (
+        not provider
+        or provider.verification_status != "approved"
+        or not provider.is_active
+        or not prov_owner
+        or prov_owner.status != "active"
+        or prov_owner.deleted_at is not None
+    ):
+        raise AppError(409, "BAD_STATE", "Làng nghề hiện không còn hoạt động.")
     hours_until = (
         (ensure_utc(old_slot.start_at) - now).total_seconds() / 3600.0
         if old_slot
         else 48.0
     )
+    if booking.reschedule_count >= MAX_RESCHEDULES_PER_BOOKING:
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Mỗi đơn chỉ được đổi lịch tối đa {MAX_RESCHEDULES_PER_BOOKING} lần.",
+        )
     if hours_until < 24 and booking.reschedule_count >= 1:
         raise AppError(
             409,
@@ -466,11 +588,60 @@ def reschedule_booking_by_user(
             "Dưới 24 giờ trước suất học và bạn đã sử dụng lượt hỗ trợ đổi lịch.",
         )
 
+    old_slot_id = booking.session_id
+    old_status = booking.status
+    old_reschedule_count = booking.reschedule_count
+    old_refund_pct = (
+        get_refund_percent_for_hours(db, hours_until)
+        if old_status == "confirmed"
+        else None
+    )
+
     # Atomic reserve on new slot first; raises 409 SLOT_UNAVAILABLE if full/locked
     reserve_seats(db, new_slot.id, booking.guest_count)
-    release_seats(db, booking.session_id, booking.guest_count)
-    booking.session_id = new_slot.id
-    booking.reschedule_count += 1
+    update_vals: dict[str, Any] = {
+        "session_id": new_slot.id,
+        "reschedule_count": old_reschedule_count + 1,
+        "updated_at": now,
+    }
+    if old_status == "confirmed":
+        # Rotate checkin_jti so any QR issued for the old slot is immediately invalidated.
+        update_vals["checkin_jti"] = str(uuid.uuid4())
+        update_vals["checkin_jti_used"] = False
+    claim = db.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking.id,
+            Booking.status == old_status,
+            Booking.session_id == old_slot_id,
+            Booking.reschedule_count == old_reschedule_count,
+        )
+        .values(**update_vals)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất vừa thay đổi trạng thái, vui lòng tải lại và thử lại.",
+        )
+    release_seats(db, old_slot_id, booking.guest_count)
+    write_audit_log(
+        db,
+        actor_id=user_id,
+        action="BOOKING_RESCHEDULE",
+        entity_type="booking",
+        entity_id=booking.id,
+        old_value={
+            "session_id": old_slot_id,
+            "max_refund_percent": old_refund_pct,
+        },
+        new_value={
+            "session_id": new_slot.id,
+            "reschedule_count": old_reschedule_count + 1,
+        },
+    )
     db.commit()
     db.refresh(booking)
     return {

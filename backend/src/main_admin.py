@@ -7,6 +7,7 @@ from src.admin.router import router as admin_router
 from src.common.config import get_settings
 from src.common.db import SessionLocal, init_db
 from src.common.errors import register_exception_handlers
+from src.common.rate_limit import reset_rate_limiter
 from src.seed import seed_if_dev
 
 
@@ -19,6 +20,7 @@ async def lifespan(_app: FastAPI):
 
 
 def create_admin_app() -> FastAPI:
+    reset_rate_limiter()
     settings = get_settings()
     app = FastAPI(
         title="Di Sản Sống — Admin API",
@@ -26,9 +28,14 @@ def create_admin_app() -> FastAPI:
         description="Isolated Admin Application Layer (:8001) with IP allowlist and single active session, integrated Super Admin + Analyst. Runs only on the owner's machine.",
         lifespan=lifespan,
     )
+    allow_origins = [settings.ADMIN_WEB_URL]
+    if settings.APP_ENV in ("dev", "test"):
+        for origin in ("http://localhost:3001", "http://127.0.0.1:3001"):
+            if origin not in allow_origins:
+                allow_origins.append(origin)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.ADMIN_WEB_URL, "http://localhost:3001", "http://127.0.0.1:3001"],
+        allow_origins=allow_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

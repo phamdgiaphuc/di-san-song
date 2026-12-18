@@ -32,8 +32,8 @@ class UpdateTourRequest(BaseModel):
     description: str | None = Field(default=None, min_length=5, max_length=4000)
     highlights: list[str] | None = None
     image_url: str | None = None
-    group_discount_min_guests: int | None = None
-    group_discount_percent: int | None = None
+    group_discount_min_guests: int | None = Field(default=None, ge=2, le=50)
+    group_discount_percent: int | None = Field(default=None, ge=1, le=50)
     addons: list[TourAddonIn] | None = None
 
 

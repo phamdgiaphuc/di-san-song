@@ -1,5 +1,6 @@
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
@@ -77,6 +78,42 @@ def _is_large_refund(db: Session, amount: int) -> bool:
     return amount > threshold
 
 
+def _compute_refundable_remaining(db: Session, refund: Refund) -> tuple[int, int]:
+    """Return (captured_amount, refundable_remaining) for a refund's booking/payment."""
+    payment = None
+    if refund.payment_id:
+        payment = (
+            db.query(Payment)
+            .filter(
+                Payment.id == refund.payment_id,
+                Payment.status.in_(["paid", "partially_refunded", "refunded"]),
+            )
+            .first()
+        )
+    if not payment:
+        payment = (
+            db.query(Payment)
+            .filter(
+                Payment.booking_id == refund.booking_id,
+                Payment.status.in_(["paid", "partially_refunded", "refunded"]),
+            )
+            .first()
+        )
+    captured_amount = payment.amount if payment else 0
+    other_non_rejected = sum(
+        r.amount
+        for r in db.query(Refund)
+        .filter(
+            Refund.booking_id == refund.booking_id,
+            Refund.id != refund.id,
+            Refund.status != "rejected",
+        )
+        .all()
+    )
+    refundable_remaining = max(0, captured_amount - other_non_rejected)
+    return captured_amount, refundable_remaining
+
+
 def dry_run_refund(
     db: Session,
     *,
@@ -91,23 +128,13 @@ def dry_run_refund(
     if refund.status != "pending":
         raise AppError(409, "BAD_STATE", f"Chỉ có thể chạy dry-run khi hoàn tiền ở trạng thái pending (hiện tại: {refund.status}).")
 
-    payment = (
-        db.query(Payment)
-        .filter(Payment.booking_id == refund.booking_id, Payment.status.in_(["paid", "partially_refunded", "refunded"]))
-        .first()
-    )
-    captured_amount = payment.amount if payment else refund.amount
-    other_non_rejected = sum(
-        r.amount
-        for r in db.query(Refund)
-        .filter(
-            Refund.booking_id == refund.booking_id,
-            Refund.id != refund.id,
-            Refund.status != "rejected",
+    captured_amount, refundable_remaining = _compute_refundable_remaining(db, refund)
+    if refund.amount > refundable_remaining:
+        raise AppError(
+            409,
+            "OVER_REFUND",
+            f"Số tiền hoàn ({refund.amount:,}đ) vượt quá số tiền có thể hoàn còn lại ({refundable_remaining:,}đ).",
         )
-        .all()
-    )
-    refundable_remaining = max(0, captured_amount - other_non_rejected)
     is_large = _is_large_refund(db, refund.amount)
     ttl = int(get_config_value(db, "refund_preview_ttl_minutes", 15))
     preview_token, expires_at = sign_refund_preview_token(
@@ -194,6 +221,14 @@ def decide_refund(
     if refund.requested_by and refund.requested_by == admin_id:
         raise AppError(409, "SAME_APPROVER", "Người tạo yêu cầu hoàn tiền không thể tự duyệt.")
 
+    _, refundable_remaining = _compute_refundable_remaining(db, refund)
+    if refund.amount > refundable_remaining:
+        raise AppError(
+            409,
+            "OVER_REFUND",
+            f"Số tiền hoàn ({refund.amount:,}đ) vượt quá số tiền có thể hoàn còn lại ({refundable_remaining:,}đ).",
+        )
+
     if is_large:
         if not preview_token:
             raise AppError(422, "PREVIEW_STALE", "Hoàn tiền giá trị lớn bắt buộc chạy dry-run và gửi preview_token.")
@@ -241,14 +276,66 @@ def decide_refund(
     return serialize_refund(refund, threshold)
 
 
+def _sync_payment_refund_status(db: Session, payment: Payment | None, booking_id: str) -> None:
+    if not payment:
+        return
+    total_done = sum(
+        x.amount
+        for x in db.query(Refund)
+        .filter(Refund.booking_id == booking_id, Refund.status == "done")
+        .all()
+    )
+    if total_done >= payment.amount:
+        payment.status = "refunded"
+    elif total_done > 0:
+        payment.status = "partially_refunded"
+
+
+def finalize_completed_refunds(db: Session, completed_refunds: list[Refund]) -> None:
+    """Update eligible bookings to 'refunded' with cumulative done refund_amount and enqueue outbox event."""
+    from src.booking.models import Booking
+
+    for r in completed_refunds:
+        booking = db.query(Booking).filter(Booking.id == r.booking_id).first()
+        if not booking:
+            continue
+        total_refunded = sum(
+            x.amount
+            for x in db.query(Refund)
+            .filter(Refund.booking_id == booking.id, Refund.status == "done")
+            .all()
+        )
+        if booking.status in ("expired", "cancelled", "no_show", "refunded"):
+            booking.status = "refunded"
+            booking.refund_amount = total_refunded
+            enqueue_event(
+                db,
+                topic="booking.refunded",
+                payload={
+                    "booking_id": booking.id,
+                    "booking_code": booking.code,
+                    "user_id": booking.user_id,
+                    "refund_id": r.id,
+                },
+            )
+
+
 def process_approved_refunds(db: Session) -> list[Refund]:
-    """Scheduler job: approved -> processing -> done|failed via PaymentAdapter."""
+    """Scheduler job: atomically claim approved -> processing -> done|failed via PaymentAdapter."""
     adapter = get_payment_adapter()
     approved = db.query(Refund).filter(Refund.status == "approved").all()
     completed: list[Refund] = []
     for r in approved:
-        r.status = "processing"
-        db.flush()
+        # Atomic claim prevents double gateway refund if two workers overlap.
+        claim = db.execute(
+            update(Refund)
+            .where(Refund.id == r.id, Refund.status == "approved")
+            .values(status="processing")
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            continue
+        db.refresh(r)
 
         payment = db.query(Payment).filter(Payment.id == r.payment_id).first() if r.payment_id else None
         payment_ref = (payment.transaction_code or payment.order_ref) if payment else r.booking_id
@@ -263,8 +350,8 @@ def process_approved_refunds(db: Session) -> list[Refund]:
             r.status = "done"
             r.gateway_refund_id = res.gateway_refund_id
             r.processed_at = utc_now()
-            if payment:
-                payment.status = "refunded" if r.amount >= payment.amount else "partially_refunded"
+            db.flush()
+            _sync_payment_refund_status(db, payment, r.booking_id)
             completed.append(r)
         elif res.outcome == "failed":
             r.status = "failed"
@@ -305,9 +392,9 @@ def reconcile_refund(
     became_done = False
     if outcome == "done":
         refund.gateway_refund_id = gateway_refund_id.strip() if gateway_refund_id else None
+        db.flush()
         payment = db.query(Payment).filter(Payment.id == refund.payment_id).first() if refund.payment_id else None
-        if payment:
-            payment.status = "refunded" if refund.amount >= payment.amount else "partially_refunded"
+        _sync_payment_refund_status(db, payment, refund.booking_id)
         became_done = True
 
     write_audit_log(

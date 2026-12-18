@@ -260,8 +260,11 @@ export function buildStatementCsv(
   commissionPercent = 10
 ): string {
   const escapeCell = (val: string | number): string => {
-    const str = String(val);
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    let str = String(val);
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;

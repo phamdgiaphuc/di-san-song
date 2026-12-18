@@ -1,6 +1,7 @@
 """Admin routes: bookings and refunds."""
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from src.audit.service import write_audit_log
 from src.auth.deps import (
@@ -11,10 +12,12 @@ from src.booking.models import Booking
 from src.booking.service import serialize_booking
 from src.common.db import get_db
 from src.common.models import get_config_value
+from src.outbox.service import relay_pending_events
 from src.payment.models import Refund
 from src.payment.service import (
     decide_refund,
     dry_run_refund,
+    finalize_completed_refunds,
     process_approved_refunds,
     reconcile_refund,
     retry_refund,
@@ -158,10 +161,8 @@ def admin_reconcile_refund(
         user_agent=principal.user_agent,
     )
     if became_done:
-        booking = db.query(Booking).filter(Booking.id == refund.booking_id).first()
-        if booking and booking.status in ("expired", "cancelled", "no_show"):
-            booking.status = "refunded"
-            booking.refund_amount = refund.amount
+        finalize_completed_refunds(db, [refund])
+        relay_pending_events(db)
     db.commit()
     raw_thresh = get_config_value(db, "refund_large_threshold_vnd", None)
     threshold = int(raw_thresh) if raw_thresh is not None else None
@@ -192,12 +193,17 @@ def admin_trigger_refund_processor(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
+    if db.get_bind().dialect.name == "postgresql":
+        acquired = db.execute(
+            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
+        ).scalar()
+        if not acquired:
+            db.rollback()
+            return {"processed": 0, "skipped": True, "reason": "jobs already running"}
     completed = process_approved_refunds(db)
-    for r in completed:
-        booking = db.query(Booking).filter(Booking.id == r.booking_id).first()
-        if booking and booking.status in ("expired", "cancelled", "no_show"):
-            booking.status = "refunded"
-            booking.refund_amount = r.amount
+    if completed:
+        finalize_completed_refunds(db, completed)
+        relay_pending_events(db)
     db.commit()
     return {"processed": len(completed)}
 

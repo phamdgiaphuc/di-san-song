@@ -88,20 +88,39 @@ export function canUserRescheduleOrCancel(
     };
   }
 
+  const rescheduleCount = booking.rescheduleCount || 0;
+  const maxReschedules = 2;
+
   if (booking.status === 'pending') {
+    const holdExpired =
+      Boolean(booking.holdExpiresAt) &&
+      new Date(booking.holdExpiresAt).getTime() <= now.getTime();
+    if (holdExpired) {
+      return {
+        canReschedule: false,
+        canCancel: true,
+        isFreeWindow: true,
+        refundPercent: 0,
+        hoursUntilSlot: 0,
+        policyNote: 'Đơn đã hết hạn giữ chỗ 15 phút: không thể đổi suất, bạn có thể hủy để đặt lại.',
+      };
+    }
+    const canReschedule = rescheduleCount < maxReschedules;
     return {
-      canReschedule: true,
+      canReschedule,
       canCancel: true,
       isFreeWindow: true,
       refundPercent: 0,
       hoursUntilSlot: 48,
-      policyNote: 'Đơn đang chờ thanh toán: có thể hủy miễn phí hoặc đổi suất.',
+      policyNote: canReschedule
+        ? 'Đơn đang chờ thanh toán: có thể hủy miễn phí hoặc đổi suất.'
+        : 'Đơn đã đạt giới hạn đổi suất (tối đa 2 lần), bạn vẫn có thể hủy miễn phí.',
     };
   }
 
   if (!slot) {
     return {
-      canReschedule: true,
+      canReschedule: rescheduleCount < maxReschedules,
       canCancel: true,
       isFreeWindow: true,
       refundPercent: 100,
@@ -114,27 +133,43 @@ export function canUserRescheduleOrCancel(
     ? new Date(slot.startAt)
     : new Date(`${slot.date}T${slot.startTime}:00+07:00`);
   const diffHours = (slotDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
-  const rescheduleCount = booking.rescheduleCount || 0;
+
+  if (diffHours <= 0) {
+    return {
+      canReschedule: false,
+      canCancel: false,
+      isFreeWindow: false,
+      refundPercent: 0,
+      hoursUntilSlot: 0,
+      policyNote: 'Suất trải nghiệm đã bắt đầu nên không thể đổi suất hoặc hủy đơn.',
+    };
+  }
 
   if (diffHours >= 48) {
+    const canReschedule = rescheduleCount < maxReschedules;
     return {
-      canReschedule: true,
+      canReschedule,
       canCancel: true,
       isFreeWindow: true,
       refundPercent: 100,
       hoursUntilSlot: Math.round(diffHours),
-      policyNote: 'Đổi lịch miễn phí · Hủy trước ≥ 48 giờ được hoàn 100%.',
+      policyNote: canReschedule
+        ? 'Đổi lịch miễn phí · Hủy trước ≥ 48 giờ được hoàn 100%.'
+        : 'Đã đạt giới hạn 2 lần đổi lịch · Hủy trước ≥ 48 giờ được hoàn 100%.',
     };
   }
 
   if (diffHours >= 24) {
+    const canReschedule = rescheduleCount < maxReschedules;
     return {
-      canReschedule: true,
+      canReschedule,
       canCancel: true,
       isFreeWindow: false,
       refundPercent: 50,
       hoursUntilSlot: Math.round(diffHours),
-      policyNote: 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50%, hoặc đổi suất miễn phí.',
+      policyNote: canReschedule
+        ? 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50%, hoặc đổi suất miễn phí.'
+        : 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50% (đã đạt giới hạn 2 lần đổi suất).',
     };
   }
 

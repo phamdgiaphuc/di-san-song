@@ -3,17 +3,20 @@ import hmac
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
 from src.common.config import get_settings
 from src.common.errors import AppError
 from src.common.models import get_config_value
+from src.common.rate_limit import rate_limiter
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.security.jwt_tokens import (
+    ADMIN_SESSION_HOURS,
     PUBLIC_REFRESH_DAYS,
     create_admin_access_token,
     create_public_access_token,
@@ -25,11 +28,13 @@ from src.security.passwords import hash_password, verify_password
 from .models import AuthSession, OtpCode, Role, User, UserRole
 
 ADMIN_ROLES = {"super_admin"}
-# AuthSession.expires_at is NOT NULL. Admin sessions never expire by time (only logout or a newer
-# login revokes them), so a fixed far-future value is stored.
-ADMIN_SESSION_NO_EXPIRY = datetime(9999, 12, 31, tzinfo=timezone.utc)
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
+PUBLIC_LOGIN_MAX_FAILS = 8
+ADMIN_LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW_SECONDS = 300
+REGISTER_MAX_PER_IP = 20
+REGISTER_WINDOW_SECONDS = 600
 
 logger = logging.getLogger("disansong.otp")
 
@@ -125,6 +130,13 @@ def register_public_user(
 ) -> dict[str, Any]:
     from src.tour.models import Provider
 
+    rate_limiter.hit(
+        f"pub_reg:{ip_address or 'unknown'}",
+        limit=REGISTER_MAX_PER_IP,
+        window_seconds=REGISTER_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu đăng ký từ địa chỉ IP này. Vui lòng thử lại sau ít phút.",
+    )
+
     clean_phone = normalize_phone(phone)
     if not re.match(r"^0\d{9,10}$", clean_phone):
         raise AppError(
@@ -138,9 +150,9 @@ def register_public_user(
     if clean_cccd and not is_plausible_cccd(clean_cccd):
         raise AppError(422, "VALIDATION_ERROR", "Số CCCD không hợp lệ (cần 12 chữ số đúng cấu trúc).")
 
-    if db.query(User).filter(User.phone == clean_phone).first():
+    if db.query(User).filter(User.phone == clean_phone, User.deleted_at.is_(None)).first():
         raise AppError(409, "CONFLICT", "Số điện thoại này đã được đăng ký.")
-    if db.query(User).filter(User.email == clean_email).first():
+    if db.query(User).filter(User.email == clean_email, User.deleted_at.is_(None)).first():
         raise AppError(409, "CONFLICT", "Email này đã được đăng ký.")
 
     if role == "provider":
@@ -217,18 +229,25 @@ def _hash_otp(user_id: str, channel: str, code: str) -> str:
 
 
 def issue_otp(db: Session, user: User, channel: str = "email") -> str:
-    """Create a random 6-digit OTP (TTL + attempt limit). Returns the raw code for the delivery adapter.
-
-    Real email/SMS delivery arrives with the notification adapters (roadmap P2); until then the
-    code is only logged in dev/test and never in staging/production.
-    """
+    """Create a random 6-digit OTP (TTL + attempt limit), invalidating prior unconsumed OTPs."""
+    now = utc_now()
+    db.execute(
+        update(OtpCode)
+        .where(
+            OtpCode.user_id == user.id,
+            OtpCode.channel == channel,
+            OtpCode.consumed_at.is_(None),
+        )
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
     code = f"{secrets.randbelow(1_000_000):06d}"
     db.add(
         OtpCode(
             user_id=user.id,
             channel=channel,
             code_hash=_hash_otp(user.id, channel, code),
-            expires_at=utc_now() + timedelta(minutes=OTP_TTL_MINUTES),
+            expires_at=now + timedelta(minutes=OTP_TTL_MINUTES),
         )
     )
     db.flush()
@@ -238,6 +257,7 @@ def issue_otp(db: Session, user: User, channel: str = "email") -> str:
 
 
 def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
+    now = utc_now()
     otp = (
         db.query(OtpCode)
         .filter(OtpCode.user_id == user.id, OtpCode.channel == channel, OtpCode.consumed_at.is_(None))
@@ -245,13 +265,29 @@ def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
         .first()
     )
     invalid = AppError(400, "VALIDATION_ERROR", "Mã OTP không hợp lệ hoặc đã hết hạn.")
-    if not otp or otp.attempts >= OTP_MAX_ATTEMPTS or ensure_utc(otp.expires_at) < utc_now():
+    if not otp or otp.attempts >= OTP_MAX_ATTEMPTS or ensure_utc(otp.expires_at) < now:
         raise invalid
     if not hmac.compare_digest(otp.code_hash, _hash_otp(user.id, channel, code)):
-        otp.attempts += 1
-        db.commit()  # persist the failed attempt before raising
+        db.execute(
+            update(OtpCode)
+            .where(OtpCode.id == otp.id, OtpCode.consumed_at.is_(None))
+            .values(attempts=OtpCode.attempts + 1)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()  # persist the failed attempt atomically before raising
         raise invalid
-    otp.consumed_at = utc_now()
+    claim = db.execute(
+        update(OtpCode)
+        .where(
+            OtpCode.id == otp.id,
+            OtpCode.consumed_at.is_(None),
+            OtpCode.attempts < OTP_MAX_ATTEMPTS,
+        )
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise invalid
     if channel == "email":
         user.email_verified = True
     else:
@@ -287,6 +323,32 @@ def _issue_public_session(
     }
 
 
+def revoke_user_sessions(
+    db: Session, user_id: str, *, now: datetime | None = None
+) -> int:
+    """Immediately revoke all active sessions (access/refresh) and unconsumed OTPs for a user."""
+    ts = now or utc_now()
+    active_sessions = (
+        db.query(AuthSession)
+        .filter(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .all()
+    )
+    for sess in active_sessions:
+        sess.revoked_at = ts
+        sess.refresh_hash = None
+
+    pending_otps = (
+        db.query(OtpCode)
+        .filter(OtpCode.user_id == user_id, OtpCode.consumed_at.is_(None))
+        .all()
+    )
+    for otp in pending_otps:
+        otp.consumed_at = ts
+
+    db.flush()
+    return len(active_sessions)
+
+
 def login_public_user(
     db: Session,
     *,
@@ -296,12 +358,24 @@ def login_public_user(
     user_agent: str | None = None,
 ) -> dict[str, Any]:
     clean = normalize_phone(identifier)
+    rl_key = f"pub_login:{ip_address or 'unknown'}:{clean}"
+    rate_limiter.check(
+        rl_key,
+        limit=PUBLIC_LOGIN_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
     user = (
         db.query(User)
-        .filter((User.email == clean) | (User.phone == clean))
+        .filter(
+            (User.email == clean) | (User.phone == clean),
+            User.status != "deleted",
+            User.deleted_at.is_(None),
+        )
         .first()
     )
     if not user or not verify_password(password, user.password_hash):
+        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
         write_audit_log(
             db,
             actor_id=user.id if user else None,
@@ -314,7 +388,9 @@ def login_public_user(
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
 
-    if user.status != "active":
+    rate_limiter.clear(rl_key)
+
+    if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản đang bị khóa hoặc đã xóa.")
     if not user.email_verified:
         raise AppError(403, "NOT_VERIFIED", "Tài khoản chưa xác thực email/OTP.")
@@ -367,15 +443,31 @@ def refresh_public_session(
     )
     if not session:
         raise AppError(401, "UNAUTHORIZED", "Refresh token không hợp lệ hoặc đã bị thu hồi.")
-    if session.expires_at.replace(tzinfo=None) < utc_now().replace(tzinfo=None):
+    if ensure_utc(session.expires_at) < utc_now():
         raise AppError(401, "UNAUTHORIZED", "Refresh token đã hết hạn.")
 
-    user = db.query(User).filter(User.id == session.user_id).first()
-    if not user or user.status != "active":
+    user = (
+        db.query(User)
+        .filter(User.id == session.user_id, User.status == "active", User.deleted_at.is_(None))
+        .first()
+    )
+    if not user:
+        session.revoked_at = utc_now()
+        session.refresh_hash = None
+        db.commit()
         raise AppError(401, "UNAUTHORIZED", "Tài khoản không khả dụng.")
 
-    # Rotate refresh token
-    session.revoked_at = utc_now()
+    # Rotate refresh token atomically so concurrent refresh calls cannot mint duplicate sessions
+    now = utc_now()
+    claim = db.execute(
+        update(AuthSession)
+        .where(AuthSession.id == session.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now, refresh_hash=None)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise AppError(401, "UNAUTHORIZED", "Refresh token đã được sử dụng hoặc đã bị thu hồi.")
     tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
     db.commit()
     return {
@@ -408,8 +500,24 @@ def login_admin_user(
     user_agent: str | None = None,
 ) -> dict[str, Any]:
     clean_email = email.strip().lower()
-    user = db.query(User).filter(User.email == clean_email).first()
+    rl_key = f"adm_login:{ip_address or 'unknown'}:{clean_email}"
+    rate_limiter.check(
+        rl_key,
+        limit=ADMIN_LOGIN_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Đăng nhập Admin thất bại quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
+    user = (
+        db.query(User)
+        .filter(
+            User.email == clean_email,
+            User.status != "deleted",
+            User.deleted_at.is_(None),
+        )
+        .first()
+    )
     if not user or not verify_password(password, user.password_hash):
+        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
         write_audit_log(
             db,
             actor_id=user.id if user else None,
@@ -422,7 +530,9 @@ def login_admin_user(
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Email hoặc mật khẩu Admin không đúng.")
 
-    if user.status != "active":
+    rate_limiter.clear(rl_key)
+
+    if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")
 
     roles = get_user_roles(db, user.id)
@@ -459,7 +569,7 @@ def login_admin_user(
         refresh_hash=None,
         ip_address=ip_address,
         user_agent=(user_agent or "")[:255] or None,
-        expires_at=ADMIN_SESSION_NO_EXPIRY,
+        expires_at=now + timedelta(hours=ADMIN_SESSION_HOURS),
     )
     db.add(session)
     db.flush()

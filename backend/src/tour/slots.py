@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from src.common.errors import AppError
-from src.common.time_utils import parse_vn_slot_datetime, utc_now
+from src.common.time_utils import ensure_utc, parse_vn_slot_datetime, utc_now
 from .models import Provider, Tour, TourSession
 from src.tour.service import serialize_session
 
@@ -36,6 +36,8 @@ def create_provider_slot(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
+    if tour.status in ("archived", "suspended"):
+        raise AppError(409, "BAD_STATE", f"Không thể tạo suất cho tour ở trạng thái {tour.status}.")
 
     start_at = _parse_future_slot_start(date_str, start_time)
     _check_slot_capacity(tour, capacity)
@@ -89,6 +91,8 @@ def create_recurring_slots(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
+    if tour.status in ("archived", "suspended"):
+        raise AppError(409, "BAD_STATE", f"Không thể tạo suất lặp lại cho tour ở trạng thái {tour.status}.")
 
     try:
         start_d = datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -152,6 +156,8 @@ def toggle_slot_locked(db: Session, provider: Provider, slot_id: str) -> dict[st
     tour = db.query(Tour).filter(Tour.id == slot.tour_id).first()
     if not tour or tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
+    if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
+        raise AppError(409, "BAD_STATE", "Không thể khóa hoặc mở khóa suất đã bắt đầu, đã đóng hoặc đã hủy.")
     slot.is_locked = not slot.is_locked
     db.commit()
     return serialize_session(slot)
@@ -166,7 +172,9 @@ def update_slot_capacity(
     tour = db.query(Tour).filter(Tour.id == slot.tour_id).first()
     if not tour or tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
-    next_cap = max(slot.booked_count, min(tour.max_capacity, slot.capacity + delta))
+    if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
+        raise AppError(409, "BAD_STATE", "Không thể điều chỉnh sức chứa cho suất đã bắt đầu, đã đóng hoặc đã hủy.")
+    next_cap = max(1, slot.booked_count, min(tour.max_capacity, slot.capacity + delta))
     slot.capacity = next_cap
     if slot.status == "full" and slot.booked_count < slot.capacity:
         slot.status = "open"

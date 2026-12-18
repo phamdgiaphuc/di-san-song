@@ -15,8 +15,12 @@ export function ToursModerationTab() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await adminFetch('/api/v1/admin/tours');
-    setTours(res.data || []);
+    try {
+      const res = await adminFetch('/api/v1/admin/tours');
+      setTours(res.data || []);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách tour.' });
+    }
   }, []);
 
   useEffect(() => {
