@@ -188,6 +188,8 @@ def call_embeddings(
         "model": s.AI_EMBED_MODEL,
         "input": inputs,
     }
+    if int(s.AI_EMBED_DIM) > 0:
+        kwargs["dimensions"] = int(s.AI_EMBED_DIM)
     extra_body = _gateway_extra_body(feature)
     if extra_body is not None:
         kwargs["extra_body"] = extra_body

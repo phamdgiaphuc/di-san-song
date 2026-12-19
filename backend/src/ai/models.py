@@ -1,12 +1,52 @@
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from src.common.config import get_settings
 from src.common.db import Base
 from src.common.time_utils import utc_now
+
+logger = logging.getLogger(__name__)
+_ensured_engines: set[int] = set()
+
+
+def reset_ai_schema_cache() -> None:
+    _ensured_engines.clear()
+
+
+def ensure_ai_schema(eng) -> bool:
+    """Idempotently ensure AI tables (and best-effort Postgres pgvector column) exist."""
+    if eng is None:
+        return False
+    eid = id(eng)
+    if eid in _ensured_engines:
+        return True
+
+    Base.metadata.create_all(
+        bind=eng,
+        tables=[AiUsage.__table__, AiCache.__table__, TourEmbedding.__table__],
+        checkfirst=True,
+    )
+    if eng.dialect.name == "postgresql":
+        try:
+            embed_dim = int(get_settings().AI_EMBED_DIM)
+            with eng.begin() as conn:
+                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                conn.execute(
+                    text(
+                        f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
+                    )
+                )
+        except Exception as exc:
+            logger.warning(
+                "pgvector extension unavailable; using JSON cosine fallback: %s", exc
+            )
+    _ensured_engines.add(eid)
+    return True
 
 
 class AiUsage(Base):

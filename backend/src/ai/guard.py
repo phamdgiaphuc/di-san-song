@@ -10,7 +10,7 @@ from src.common.errors import AppError
 from src.common.time_utils import VN_TZ, ensure_utc, get_vn_today, utc_now
 from src.security.pii import mask_cccd, mask_email, mask_phone
 
-from .models import AiCache, AiUsage
+from .models import AiCache, AiUsage, ensure_ai_schema
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?<!\d)(?:\+84|84|0)(?:[\s.\-]?\d){8,10}(?!\d)")
@@ -43,6 +43,7 @@ def _vn_day_start_utc() -> datetime:
 
 
 def ensure_quota(db: Session, user_id: str | None) -> None:
+    ensure_ai_schema(db.get_bind())
     s = get_settings()
     day_start = _vn_day_start_utc()
     total_expr = func.coalesce(func.sum(AiUsage.input_tokens + AiUsage.output_tokens), 0)

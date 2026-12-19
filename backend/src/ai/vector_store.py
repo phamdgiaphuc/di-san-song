@@ -32,7 +32,7 @@ def _vector_literal(vec: list[float]) -> str:
     return "[" + ",".join(f"{float(x):.8f}" for x in vec) + "]"
 
 
-def _has_pgvector_column(db: Session) -> bool:
+def has_pgvector_column(db: Session) -> bool:
     try:
         bind = db.get_bind()
         if bind is None or bind.dialect.name != "postgresql":
@@ -52,6 +52,9 @@ def _has_pgvector_column(db: Session) -> bool:
         return row is not None
     except Exception:
         return False
+
+
+_has_pgvector_column = has_pgvector_column
 
 
 def upsert(

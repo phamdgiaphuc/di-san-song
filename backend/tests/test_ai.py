@@ -903,3 +903,59 @@ def test_t6_admin_ai_usage_and_moderation_hints(test_env, monkeypatch):
         assert after_status == before_status
     finally:
         s.close()
+
+
+def test_embeddings_forward_dimensions_and_run_jobs_reports_pgvector(test_env, monkeypatch):
+    from types import SimpleNamespace as _NS
+    from src import main_api
+    from src.ai import models as ai_models
+
+    _enable_ai(monkeypatch, AI_EMBED_DIM="1536")
+    captured_kwargs: dict = {}
+
+    class _DimCaptureEmbeddings:
+        def create(self, **kwargs):
+            captured_kwargs.update(kwargs)
+            return SimpleNamespace(
+                model=kwargs["model"],
+                data=[SimpleNamespace(index=0, embedding=[0.1, 0.2, 0.3, 0.4])],
+                usage=_make_usage(10, 0),
+            )
+
+    monkeypatch.setattr(
+        ai_client_mod,
+        "get_ai_client",
+        lambda: SimpleNamespace(embeddings=_DimCaptureEmbeddings()),
+    )
+
+    s = test_env["SessionLocal"]()
+    try:
+        vecs = ai_client_mod.call_embeddings(s, feature="search", user_id=None, inputs=["gốm"])
+        assert len(vecs) == 1
+        assert captured_kwargs.get("dimensions") == 1536
+    finally:
+        s.close()
+
+    # Verify /internal/run-jobs invokes ensure_ai_schema and reports pgvector_enabled
+    called = {"count": 0}
+    real_ensure = ai_models.ensure_ai_schema
+
+    def _spy(eng):
+        called["count"] += 1
+        return real_ensure(eng)
+
+    monkeypatch.setattr(main_api, "ensure_ai_schema", _spy)
+    stub = _NS(
+        JOBS_SECRET="j" * 32,
+        SERVERLESS=True,
+        PUBLIC_WEB_URL="http://localhost:3000",
+        UPLOADS_DIR="uploads",
+    )
+    monkeypatch.setattr(main_api, "get_settings", lambda: stub)
+    res = test_env["public"].post("/internal/run-jobs", headers={"X-Jobs-Secret": "j" * 32})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "ok"
+    assert "pgvector_enabled" in body
+    assert body["pgvector_enabled"] is False  # SQLite test env
+    assert called["count"] == 1

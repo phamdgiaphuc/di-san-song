@@ -12,7 +12,7 @@ from src.tour.service import strip_accents
 from . import vector_store
 from .client import call_embeddings
 from .guard import AIUnavailable, cache_get, cache_set, clip, ensure_enabled, scrub
-from .models import TourEmbedding
+from .models import TourEmbedding, ensure_ai_schema
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ def compute_tour_content_hash(tour: Tour, provider: Provider) -> str:
 
 def refresh_tour_embeddings(db: Session, limit: int = 50) -> int:
     """Embed published eligible tours whose content_hash or model changed. Returns refreshed count."""
+    ensure_ai_schema(db.get_bind())
     s = get_settings()
     if not s.AI_ENABLED:
         return 0

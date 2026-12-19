@@ -10,7 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.ai.models import ensure_ai_schema
 from src.ai.router import router as ai_router
+from src.ai.vector_store import has_pgvector_column
 from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
@@ -115,6 +117,7 @@ def create_public_app() -> FastAPI:
             raise HTTPException(401, "invalid jobs secret")
         # Serialize concurrent pings: transaction-scoped advisory lock works on
         # Postgres/PgBouncer and is released by the commit inside run_all_jobs.
+        ensure_ai_schema(db.get_bind())
         if db.get_bind().dialect.name == "postgresql":
             acquired = db.execute(
                 text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
@@ -123,8 +126,9 @@ def create_public_app() -> FastAPI:
                 db.rollback()
                 return {"status": "skipped", "reason": "jobs already running"}
         result = run_all_jobs(db)
-        logger.info("run-jobs completed: %s", result)
-        return {"status": "ok", **result}
+        pgvector_enabled = has_pgvector_column(db)
+        logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
+        return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
 
     @app.get("/api/v1/bootstrap")
     def get_public_bootstrap(
