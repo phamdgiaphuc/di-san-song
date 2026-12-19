@@ -1,9 +1,11 @@
+import logging
 from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from src.ai.search import refresh_tour_embeddings
 from src.booking.models import Booking
 from src.booking.state_machine import assert_booking_transition
 from src.common.models import get_config_value
@@ -15,6 +17,8 @@ from src.passport.service import refresh_rankings_if_stale
 from src.payment.service import finalize_completed_refunds, process_approved_refunds
 from src.tour.models import TourSession
 from src.tour.service import release_seats
+
+logger = logging.getLogger(__name__)
 
 
 def sweep_expired_holds(db: Session) -> int:
@@ -131,6 +135,12 @@ def run_all_jobs(db: Session) -> dict[str, Any]:
     relayed = relay_pending_events(db)
     dispatched = dispatch_due_notifications(db)
     db.commit()
+    try:
+        embeddings_refreshed = refresh_tour_embeddings(db, limit=50)
+    except Exception as exc:
+        logger.warning("tour embeddings refresh failed: %s", exc)
+        db.rollback()
+        embeddings_refreshed = 0
     return {
         "expired_holds": expired,
         "sessions_closed": lifecycle["closed"],
@@ -140,4 +150,5 @@ def run_all_jobs(db: Session) -> dict[str, Any]:
         "rankings_refreshed": rankings_refreshed,
         "outbox_relayed": relayed,
         "notifications_sent": dispatched,
+        "tour_embeddings_refreshed": embeddings_refreshed,
     }

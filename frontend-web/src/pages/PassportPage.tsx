@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -11,17 +11,43 @@ import {
   Stamp,
   Tag,
 } from 'lucide-react';
+import { aiRecommendations } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
+import { formatVND } from '../utils/business';
 import { BrandSealIcon, CraftGlyph, HeritageStampSeal } from '../components/HeritageVisuals';
 
 const ROTATIONS = ['-rotate-3', 'rotate-2', '-rotate-2', 'rotate-3', '-rotate-1', 'rotate-1'];
 
 export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void }) {
-  const { data, currentUser } = useApp();
+  const { data, currentUser, aiStatus } = useApp();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
+
+  const stampsCount = data.passport?.stamps?.length || 0;
+  useEffect(() => {
+    let active = true;
+    if (!aiStatus.enabled || !currentUser || currentUser.role !== 'customer' || stampsCount === 0) {
+      setRecommendedIds([]);
+      return;
+    }
+    aiRecommendations(4)
+      .then((res) => {
+        if (active) setRecommendedIds(res.tour_ids || []);
+      })
+      .catch(() => {
+        if (active) setRecommendedIds([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [aiStatus.enabled, currentUser, stampsCount]);
 
   if (!currentUser || currentUser.role !== 'customer') return null;
+
+  const recommendedTours = recommendedIds
+    .map((id) => data.tours.find((t) => t.id === id))
+    .filter((t): t is NonNullable<typeof t> => Boolean(t));
 
   const passport = data.passport;
   const stamps = passport?.stamps || [];
@@ -333,6 +359,41 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
           </div>
         )}
       </section>
+
+      {recommendedTours.length > 0 && (
+        <section className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] space-y-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-accent" />
+            <h2 className="font-display font-bold text-2xl text-ink">
+              Gợi ý trải nghiệm tiếp theo cho bạn
+            </h2>
+          </div>
+          <p className="text-xs text-ink-muted">
+            Dựa trên các con dấu làng nghề bạn đã trải nghiệm (không tốn lượt AI).
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {recommendedTours.map((tour) => (
+              <button
+                key={tour.id}
+                type="button"
+                onClick={() => onNavigate(`/tours/${tour.id}`)}
+                className="text-left rounded-2xl border border-border-warm bg-canvas hover:border-accent p-4 transition-colors cursor-pointer space-y-2"
+              >
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
+                  <CraftGlyph craft={tour.craft} className="w-3 h-3" />
+                  <span>{tour.craft}</span>
+                </span>
+                <p className="font-display font-bold text-sm text-ink line-clamp-2">
+                  {tour.title}
+                </p>
+                <p className="font-mono text-xs font-semibold text-accent">
+                  {formatVND(tour.pricePerPerson)}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

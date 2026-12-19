@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { CalendarCheck2, RotateCcw, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { aiSearch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
 import { getSlotRemaining } from '../utils/business';
@@ -27,13 +28,39 @@ export function ToursPage({
   initialCraft?: 'Tất cả' | CraftCategory;
   onNavigate: (to: string) => void;
 }) {
-  const { data, loading } = useApp();
+  const { data, loading, aiStatus } = useApp();
   const [query, setQuery] = useState(initialQuery);
   const [selectedCraft, setSelectedCraft] = useState<'Tất cả' | CraftCategory>(
     initialCraft
   );
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [aiOrderedIds, setAiOrderedIds] = useState<string[] | null>(null);
+  const [aiMode, setAiMode] = useState<'semantic' | 'keyword' | null>(null);
+  const [aiSearching, setAiSearching] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const runAiSearch = async () => {
+    const clean = query.trim();
+    if (!clean || !aiStatus.enabled) return;
+    setAiSearching(true);
+    setAiError(null);
+    try {
+      const res = await aiSearch(
+        clean,
+        12,
+        selectedCraft !== 'Tất cả' ? selectedCraft : undefined
+      );
+      setAiOrderedIds((res.results || []).map((r) => r.tour_id));
+      setAiMode(res.mode);
+    } catch (err) {
+      setAiOrderedIds(null);
+      setAiMode(null);
+      setAiError(err instanceof Error ? err.message : 'Tìm kiếm AI tạm thời gián đoạn.');
+    } finally {
+      setAiSearching(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedCraft(initialCraft);
@@ -81,12 +108,15 @@ export function ToursPage({
 
   const filteredTours = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = activeTours.filter((tour) => {
+    let list = activeTours.filter((tour) => {
       if (selectedCraft !== 'Tất cả' && tour.craft !== selectedCraft) {
         return false;
       }
       if (onlyAvailable && (openSeatsByTour.get(tour.id) || 0) <= 0) {
         return false;
+      }
+      if (aiOrderedIds !== null) {
+        return aiOrderedIds.includes(tour.id);
       }
       if (!q) return true;
       const prov = data.providers.find((p) => p.id === tour.providerId);
@@ -97,6 +127,11 @@ export function ToursPage({
         (prov?.address.toLowerCase().includes(q) ?? false)
       );
     });
+
+    if (aiOrderedIds !== null && sortBy === 'default') {
+      const rank = new Map(aiOrderedIds.map((id, idx) => [id, idx]));
+      list = [...list].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+    }
 
     if (sortBy === 'price_asc') {
       return [...list].sort((a, b) => a.pricePerPerson - b.pricePerPerson);
@@ -122,6 +157,7 @@ export function ToursPage({
     openSeatsByTour,
     sortBy,
     avgRatingByTour,
+    aiOrderedIds,
   ]);
 
   const hasFilters =
@@ -132,6 +168,9 @@ export function ToursPage({
     setSelectedCraft('Tất cả');
     setOnlyAvailable(false);
     setSortBy('default');
+    setAiOrderedIds(null);
+    setAiMode(null);
+    setAiError(null);
   };
 
   return (
@@ -159,30 +198,65 @@ export function ToursPage({
 
         {/* Search, Availability Toggle & Sort Controls */}
         <div className="relative mt-6 pt-6 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-lg">
-            <Search
-              className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Tìm kiếm trải nghiệm"
-              placeholder="Tìm tên buổi học, làng nghề, nghệ nhân, địa điểm..."
-              className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
-            />
-            {query && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (aiStatus.enabled && query.trim()) {
+                void runAiSearch();
+              }
+            }}
+            className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl"
+          >
+            <div className="relative flex-1 min-w-[220px]">
+              <Search
+                className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (aiOrderedIds !== null) {
+                    setAiOrderedIds(null);
+                    setAiMode(null);
+                  }
+                }}
+                aria-label="Tìm kiếm trải nghiệm"
+                placeholder={
+                  aiStatus.enabled
+                    ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần cho bé)...'
+                    : 'Tìm tên buổi học, làng nghề, nghệ nhân, địa điểm...'
+                }
+                className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Xóa từ khóa"
+                  onClick={() => {
+                    setQuery('');
+                    setAiOrderedIds(null);
+                    setAiMode(null);
+                    setAiError(null);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {aiStatus.enabled && (
               <button
-                type="button"
-                aria-label="Xóa từ khóa"
-                onClick={() => setQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                type="submit"
+                disabled={aiSearching || !query.trim()}
+                className="h-11 px-3.5 rounded-xl bg-accent-soft border border-accent-border hover:bg-accent/15 disabled:opacity-50 text-accent text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}</span>
               </button>
             )}
-          </div>
+          </form>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -230,6 +304,26 @@ export function ToursPage({
             )}
           </div>
         </div>
+        {(aiMode || aiError) && (
+          <div className="relative mt-3 flex flex-wrap items-center gap-2 text-xs">
+            {aiMode === 'semantic' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent font-semibold">
+                <Sparkles className="w-3 h-3" />
+                <span>Kết quả sắp xếp theo ngữ nghĩa AI</span>
+              </span>
+            )}
+            {aiMode === 'keyword' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-muted border border-border text-ink-body font-medium">
+                <span>Tìm theo từ khóa</span>
+              </span>
+            )}
+            {aiError && (
+              <span className="text-warning-strong bg-warning-soft border border-warning-border px-3 py-1 rounded-full font-medium">
+                {aiError}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* All 12 Craft Village Category Filter Tabs */}

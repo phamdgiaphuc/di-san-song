@@ -99,10 +99,10 @@ async function requestNewAccessToken(): Promise<string | null> {
   }
 }
 
-export async function apiFetch<T = any>(
+export async function fetchWithAuth(
   path: string,
   options: RequestInit & { skipAuth?: boolean } = {}
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -128,6 +128,14 @@ export async function apiFetch<T = any>(
       onAuthInvalidated?.();
     }
   }
+  return res;
+}
+
+export async function apiFetch<T = any>(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {}
+): Promise<T> {
+  const res = await fetchWithAuth(path, options);
 
   if (!res.ok) {
     let errBody: any = {};
@@ -155,4 +163,171 @@ export async function apiFetch<T = any>(
     return {} as T;
   }
   return res.json() as Promise<T>;
+}
+
+export interface AiStatus {
+  enabled: boolean;
+  features: string[];
+}
+
+export interface TourDraftResult {
+  title: string;
+  short_description: string;
+  description: string;
+  itinerary: Array<{ time: string; activity: string }>;
+  highlights: string[];
+  what_to_bring: string[];
+}
+
+export interface AiSearchResult {
+  mode: 'semantic' | 'keyword';
+  results: Array<{ tour_id: string; score: number }>;
+}
+
+export interface ReviewSummaryResult {
+  available: boolean;
+  review_count: number;
+  summary: string | null;
+  pros: string[];
+  notes: string[];
+  cached?: boolean;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiChatCard {
+  tour_id: string;
+  slot_id?: string;
+}
+
+export function aiStatus(): Promise<AiStatus> {
+  return apiFetch<AiStatus>('/api/v1/ai/status', { skipAuth: true });
+}
+
+export function aiTourDraft(payload: {
+  notes: string;
+  craft: string;
+  duration_minutes?: number;
+  max_guests?: number;
+}): Promise<TourDraftResult> {
+  return apiFetch<TourDraftResult>('/api/v1/ai/provider/tour-draft', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function aiReviewReply(reviewId: string): Promise<{ suggestions: string[] }> {
+  return apiFetch<{ suggestions: string[] }>('/api/v1/ai/provider/review-reply', {
+    method: 'POST',
+    body: JSON.stringify({ review_id: reviewId }),
+  });
+}
+
+export function aiSearch(q: string, limit = 8, craft?: string): Promise<AiSearchResult> {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  if (craft && craft !== 'Tất cả') params.set('craft', craft);
+  return apiFetch<AiSearchResult>(`/api/v1/ai/search?${params.toString()}`);
+}
+
+export function aiReviewSummary(tourId: string): Promise<ReviewSummaryResult> {
+  return apiFetch<ReviewSummaryResult>(`/api/v1/ai/tours/${encodeURIComponent(tourId)}/review-summary`, {
+    skipAuth: true,
+  });
+}
+
+export function aiRecommendations(limit = 4): Promise<{ tour_ids: string[]; scores: Array<{ tour_id: string; score: number }> }> {
+  return apiFetch(`/api/v1/ai/recommendations?limit=${encodeURIComponent(String(limit))}`);
+}
+
+export async function aiChatStream(
+  messages: AiChatMessage[],
+  handlers: {
+    onToken: (text: string) => void;
+    onTourCards: (cards: AiChatCard[]) => void;
+    onDone: () => void;
+    onError: (message: string, code?: string) => void;
+  },
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetchWithAuth('/api/v1/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify({ messages }),
+    signal,
+  });
+
+  if (!res.ok) {
+    let errBody: any = {};
+    try {
+      errBody = await res.json();
+    } catch {
+      errBody = {};
+    }
+    handlers.onError(
+      errBody.message || 'Trợ lý AI tạm hết lượt, vui lòng thử lại sau.',
+      errBody.code
+    );
+    return;
+  }
+
+  const contentType = res.headers.get('Content-Type') || '';
+  if (!contentType.includes('text/event-stream') || !res.body) {
+    const data = await res.json();
+    if (data.reply) handlers.onToken(String(data.reply));
+    if (Array.isArray(data.tour_cards)) handlers.onTourCards(data.tour_cards);
+    handlers.onDone();
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchBlock = (block: string) => {
+    const lines = block.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    let payload: any = {};
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      payload = {};
+    }
+    if (eventName === 'token' && typeof payload.text === 'string') {
+      handlers.onToken(payload.text);
+    } else if (eventName === 'tour_cards' && Array.isArray(payload.cards)) {
+      handlers.onTourCards(payload.cards);
+    } else if (eventName === 'error') {
+      handlers.onError(
+        payload.message || 'Trợ lý AI tạm hết lượt, vui lòng thử lại sau.',
+        payload.code
+      );
+    } else if (eventName === 'done') {
+      handlers.onDone();
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() || '';
+    for (const part of parts) {
+      if (part.trim()) dispatchBlock(part);
+    }
+  }
+  if (buffer.trim()) {
+    dispatchBlock(buffer);
+  }
 }

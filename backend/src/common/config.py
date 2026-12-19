@@ -47,6 +47,23 @@ class Settings(BaseSettings):
     ADMIN_WEB_URL: str = "http://localhost:3001"
     UPLOADS_DIR: str = str(BACKEND_ROOT / "uploads")
 
+    # AI Assistant (provider-neutral OpenAI-compatible; default Vercel AI Gateway free tier)
+    AI_ENABLED: bool = False
+    AI_BASE_URL: str = "https://ai-gateway.vercel.sh/v1"
+    AI_API_KEY: str = ""
+    AI_GATEWAY_API_KEY: str = ""
+    AI_CHAT_MODEL: str = ""
+    AI_FALLBACK_MODELS: str = ""
+    AI_EMBED_MODEL: str = ""
+    AI_EMBED_DIM: int = 1536
+    AI_DAILY_TOKEN_LIMIT_PER_USER: int = 20000
+    AI_GLOBAL_DAILY_TOKEN_LIMIT: int = 400000
+    AI_TIMEOUT_SECONDS: int = 25
+
+    @property
+    def ai_fallback_models_list(self) -> list[str]:
+        return [m.strip() for m in self.AI_FALLBACK_MODELS.split(",") if m.strip()]
+
     @field_validator("CHECKIN_SIGNING_PRIVATE_KEY_PEM")
     @classmethod
     def _unescape_pem_newlines(cls, v: str) -> str:
@@ -69,6 +86,22 @@ class Settings(BaseSettings):
                 )
         elif not self.CHECKIN_SIGNING_PRIVATE_KEY_PEM:
             self.CHECKIN_SIGNING_PRIVATE_KEY_PEM = _load_or_create_dev_ec_key()
+        if not self.AI_API_KEY and self.AI_GATEWAY_API_KEY:
+            self.AI_API_KEY = self.AI_GATEWAY_API_KEY
+        if self.AI_ENABLED:
+            missing: list[str] = []
+            if not self.AI_API_KEY.strip():
+                missing.append("AI_API_KEY / AI_GATEWAY_API_KEY")
+            if not self.AI_CHAT_MODEL.strip():
+                missing.append("AI_CHAT_MODEL")
+            if not self.AI_EMBED_MODEL.strip():
+                missing.append("AI_EMBED_MODEL")
+            if self.AI_EMBED_DIM <= 0:
+                missing.append("AI_EMBED_DIM (> 0)")
+            if missing:
+                raise ValueError(
+                    "AI_ENABLED=true requires valid AI configuration: " + ", ".join(missing)
+                )
         return self
 
     def _require_strong_secrets(self) -> None:

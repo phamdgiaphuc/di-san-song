@@ -91,6 +91,7 @@ export interface AppContextValue {
   error: string | null;
   currentUser: User | null;
   currentProvider: Provider | null;
+  aiStatus: { enabled: boolean; features: string[] };
   refreshAll: () => Promise<void>;
   login: (
     phoneOrEmail: string,

@@ -51,9 +51,11 @@ function SlotPreview({ slots }: { slots: TourSlot[] }) {
 
 export function TourDetailPage({
   tourId,
+  initialSlotId,
   onNavigate,
 }: {
   tourId: string;
+  initialSlotId?: string;
   onNavigate: (to: string) => void;
 }) {
   const { data, currentUser, createBooking, loading } = useApp();
@@ -70,8 +72,17 @@ export function TourDetailPage({
   const firstBookable = slots.find(
     (s) => !s.isLocked && (!s.status || s.status === 'open') && getSlotRemaining(s) > 0
   );
+  const preferredSlot = initialSlotId
+    ? slots.find(
+        (s) =>
+          s.id === initialSlotId &&
+          !s.isLocked &&
+          (!s.status || s.status === 'open') &&
+          getSlotRemaining(s) > 0
+      )
+    : undefined;
   const [selectedSlotId, setSelectedSlotId] = useState<string>(
-    firstBookable?.id || slots[0]?.id || ''
+    preferredSlot?.id || firstBookable?.id || slots[0]?.id || ''
   );
   const [guests, setGuests] = useState(2);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);

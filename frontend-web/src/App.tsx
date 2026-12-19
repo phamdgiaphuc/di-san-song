@@ -3,6 +3,7 @@ import { AlertCircle, ShieldAlert, X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
+import { ChatWidget } from './components/ai/ChatWidget';
 import { HomePage } from './pages/HomePage';
 import {
   CRAFT_CATEGORIES,
@@ -171,7 +172,13 @@ function AppRouter() {
     );
   } else if (pathname.startsWith('/tours/')) {
     const tourId = pathname.replace('/tours/', '');
-    content = <TourDetailPage tourId={tourId} onNavigate={navigate} />;
+    content = (
+      <TourDetailPage
+        tourId={tourId}
+        initialSlotId={searchParams.get('slot') || undefined}
+        onNavigate={navigate}
+      />
+    );
   } else if (pathname === '/leaderboard') {
     content = <LeaderboardPage onNavigate={navigate} />;
   } else if (pathname.startsWith('/providers/')) {
@@ -246,6 +253,7 @@ function AppRouter() {
         <Suspense fallback={<PageFallback />}>{content}</Suspense>
       </main>
       <SiteFooter onNavigate={navigate} />
+      <ChatWidget onNavigate={navigate} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Calendar, Eye, EyeOff, Lock, Pencil, Plus, Send, Unlock, Upload } from 'lucide-react';
+import { Calendar, Eye, EyeOff, Lock, Pencil, Plus, Send, Sparkles, Unlock, Upload } from 'lucide-react';
+import { aiTourDraft } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory, type Tour, type TourSlot } from '../../types/domain';
 import { formatDuration, formatSlotDate, formatVND } from '../../utils/business';
@@ -25,6 +26,7 @@ export function ProviderToursTab({
 }) {
   const {
     currentProvider,
+    aiStatus,
     createProviderTour,
     updateProviderTour,
     submitTourForReview,
@@ -48,6 +50,10 @@ export function ProviderToursTab({
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [tourError, setTourError] = useState<string | null>(null);
+  const [showAiDraftBox, setShowAiDraftBox] = useState(false);
+  const [aiNotes, setAiNotes] = useState('');
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiNotice, setAiNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [slotTourId, setSlotTourId] = useState(tours[0]?.id || '');
   const [slotDate, setSlotDate] = useState(() => getVnDateString(1));
@@ -67,7 +73,57 @@ export function ProviderToursTab({
     setHighlightsText('');
     setImageUrl('');
     setTourError(null);
+    setShowAiDraftBox(false);
+    setAiNotes('');
+    setAiNotice(null);
     setShowTourForm(true);
+  };
+
+  const handleAiGenerateDraft = async () => {
+    const cleanNotes = aiNotes.trim();
+    if (!cleanNotes) {
+      setAiNotice({ ok: false, text: 'Vui lòng nhập vài dòng ghi chú về trải nghiệm để AI gợi ý.' });
+      return;
+    }
+    setAiDrafting(true);
+    setAiNotice(null);
+    try {
+      const draft = await aiTourDraft({
+        notes: cleanNotes,
+        craft,
+        duration_minutes: Number(duration) || undefined,
+        max_guests: Number(capacity) || undefined,
+      });
+      if (draft.title) setTitle(draft.title);
+      const parts: string[] = [];
+      if (draft.short_description) parts.push(draft.short_description);
+      if (draft.description) parts.push(draft.description);
+      if (draft.itinerary && draft.itinerary.length > 0) {
+        parts.push(
+          'Lịch trình gợi ý:\n' +
+            draft.itinerary.map((it) => `- ${it.time}: ${it.activity}`).join('\n')
+        );
+      }
+      if (draft.what_to_bring && draft.what_to_bring.length > 0) {
+        parts.push('Nên mang theo:\n' + draft.what_to_bring.map((w) => `- ${w}`).join('\n'));
+      }
+      if (parts.length > 0) setDesc(parts.join('\n\n'));
+      if (draft.highlights && draft.highlights.length > 0) {
+        setHighlightsText(draft.highlights.join('\n'));
+      }
+      setAiNotice({
+        ok: true,
+        text: 'Đã điền bản nháp gợi ý từ AI. Bạn hãy kiểm tra, chỉnh sửa trước khi lưu và gửi duyệt.',
+      });
+      setShowAiDraftBox(false);
+    } catch (err) {
+      setAiNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Trợ lý AI tạm hết lượt, vui lòng thử lại sau.',
+      });
+    } finally {
+      setAiDrafting(false);
+    }
   };
 
   const startEdit = (t: Tour) => {
@@ -186,18 +242,73 @@ export function ProviderToursTab({
           onSubmit={handleSaveTour}
           className="rounded-3xl border border-accent bg-surface p-6 space-y-4 shadow-[var(--shadow-card)]"
         >
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-border-warm">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-warm">
             <h3 className="font-display font-bold text-lg text-ink">
               {editingTourId ? 'Chỉnh sửa nội dung trải nghiệm' : 'Thêm trải nghiệm thủ công mới'}
             </h3>
-            <button
-              type="button"
-              onClick={() => setShowTourForm(false)}
-              className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
-            >
-              Đóng
-            </button>
+            <div className="flex items-center gap-3">
+              {aiStatus.enabled && currentProvider?.verificationStatus === 'approved' && (
+                <button
+                  type="button"
+                  onClick={() => setShowAiDraftBox((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent-soft border border-accent-border text-accent text-xs font-semibold hover:bg-accent/15 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Gợi ý bằng AI</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowTourForm(false)}
+                className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
           </div>
+
+          {aiNotice && (
+            <p
+              role="status"
+              className={`text-xs font-medium px-3.5 py-2.5 rounded-xl border ${
+                aiNotice.ok
+                  ? 'text-success-strong bg-success-soft border-success/30'
+                  : 'text-warning-strong bg-warning-soft border-warning-border'
+              }`}
+            >
+              {aiNotice.text}
+            </p>
+          )}
+
+          {showAiDraftBox && (
+            <div className="rounded-2xl border border-accent-border bg-cream/80 p-4 space-y-2.5">
+              <label className="block text-xs font-semibold text-ink">
+                Ghi chú nhanh về buổi trải nghiệm (sản phẩm, độ tuổi, hoạt động chính...)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={aiNotes}
+                onChange={(e) => setAiNotes(e.target.value)}
+                placeholder="VD: Buổi học làm gốm men lam 2 tiếng cho gia đình có trẻ em, nặn tay và vẽ hoa văn, tặng 1 chén nung gửi sau..."
+                className="w-full p-2.5 rounded-xl bg-surface border border-border text-xs text-ink"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={aiDrafting}
+                  onClick={() => void handleAiGenerateDraft()}
+                  className="px-3.5 h-9 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{aiDrafting ? 'Đang soạn bản nháp...' : 'Tạo bản nháp vào biểu mẫu'}</span>
+                </button>
+                <span className="text-[11px] text-ink-muted">
+                  Nội dung vẫn phải qua Admin duyệt trước khi hiển thị.
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="sm:col-span-2 lg:col-span-3">

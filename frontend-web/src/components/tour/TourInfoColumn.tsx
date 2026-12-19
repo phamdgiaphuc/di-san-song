@@ -1,14 +1,17 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
   MapPin,
   ShieldCheck,
+  Sparkles,
   Stamp,
   Star,
   Users,
 } from 'lucide-react';
+import { aiReviewSummary, type ReviewSummaryResult } from '../../api/client';
+import { useApp } from '../../context/AppContext';
 import { formatDuration } from '../../utils/business';
 import { CraftGlyph, CraftImage, HeritageStampSeal } from '../HeritageVisuals';
 import type { Provider, Review, Tour } from '../../types/domain';
@@ -28,6 +31,27 @@ export function TourInfoColumn({
   avgRating,
   tourReviews,
 }: TourInfoColumnProps) {
+  const { aiStatus } = useApp();
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummaryResult | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!aiStatus.enabled || tourReviews.length < 3) {
+      setReviewSummary(null);
+      return;
+    }
+    aiReviewSummary(tour.id)
+      .then((res) => {
+        if (active && res.available && res.summary) setReviewSummary(res);
+      })
+      .catch(() => {
+        if (active) setReviewSummary(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [aiStatus.enabled, tour.id, tourReviews.length]);
+
   return (
     <div className="lg:col-span-7 space-y-7">
       {/* Main Visual Frame */}
@@ -181,6 +205,35 @@ export function TourInfoColumn({
             </span>
           )}
         </div>
+
+        {reviewSummary && reviewSummary.summary && (
+          <div className="mb-5 rounded-2xl border border-accent-border bg-accent-soft/45 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-accent">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Tóm tắt đánh giá bằng AI ({reviewSummary.review_count} đánh giá)</span>
+              </p>
+            </div>
+            <p className="text-xs text-ink-body leading-relaxed">{reviewSummary.summary}</p>
+            {reviewSummary.pros.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {reviewSummary.pros.map((pro, i) => (
+                  <span
+                    key={i}
+                    className="px-2.5 py-1 rounded-full bg-surface border border-border-warm text-[11px] font-medium text-ink"
+                  >
+                    + {pro}
+                  </span>
+                ))}
+              </div>
+            )}
+            {reviewSummary.notes.length > 0 && (
+              <p className="text-[11px] text-ink-muted">
+                Lưu ý: {reviewSummary.notes.join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
 
         {tourReviews.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface p-8 text-center text-sm text-ink-muted">

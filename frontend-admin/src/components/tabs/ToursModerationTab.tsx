@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, CheckCircle2, PauseCircle, RotateCcw, Search, XCircle } from 'lucide-react';
+import { Archive, CheckCircle2, PauseCircle, RotateCcw, Search, Sparkles, XCircle } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
@@ -12,7 +12,27 @@ export function ToursModerationTab() {
   const [filter, setFilter] = useState<TourFilter>('all');
   const [search, setSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [aiReviews, setAiReviews] = useState<Record<string, any>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleAiReview = async (tour: any) => {
+    setAiLoadingId(tour.id);
+    setMsg(null);
+    try {
+      const res = await adminFetch(`/api/v1/admin/tours/${tour.id}/ai-review`, {
+        method: 'POST',
+      });
+      setAiReviews((prev) => ({ ...prev, [tour.id]: res }));
+    } catch (err) {
+      setMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'AI rà soát tạm không khả dụng.',
+      });
+    } finally {
+      setAiLoadingId(null);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -242,6 +262,15 @@ export function ToursModerationTab() {
                     </button>
                   )}
 
+                    <button
+                      type="button"
+                      disabled={aiLoadingId === t.id}
+                      onClick={() => void handleAiReview(t)}
+                      className="h-10 px-3 rounded-xl border border-accent-border bg-accent-soft hover:bg-accent/15 disabled:opacity-60 text-accent text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{aiLoadingId === t.id ? 'Đang rà soát...' : 'AI rà soát'}</span>
+                    </button>
                   {t.status !== 'archived' && (
                     <button
                       type="button"
@@ -254,6 +283,43 @@ export function ToursModerationTab() {
                   )}
                 </div>
               </div>
+
+              {aiReviews[t.id] && (
+                <div className="rounded-xl border border-accent-border bg-accent-soft/40 p-4 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-accent">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gợi ý rà soát từ AI (Admin tự quyết định)</span>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
+                        aiReviews[t.id].risk_level === 'high'
+                          ? 'bg-danger-soft text-danger'
+                          : aiReviews[t.id].risk_level === 'medium'
+                            ? 'bg-warning-soft text-warning-strong'
+                            : 'bg-success-soft text-success-strong'
+                      }`}
+                    >
+                      Rủi ro: {aiReviews[t.id].risk_level}
+                    </span>
+                  </div>
+                  <p className="text-ink-body">{aiReviews[t.id].summary}</p>
+                  {(aiReviews[t.id].warnings || []).length > 0 && (
+                    <ul className="list-disc pl-4 text-warning-strong space-y-0.5">
+                      {aiReviews[t.id].warnings.map((w: string, i: number) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {(aiReviews[t.id].suggestions || []).length > 0 && (
+                    <ul className="list-disc pl-4 text-ink-muted space-y-0.5">
+                      {aiReviews[t.id].suggestions.map((s: string, i: number) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
               {t.has_pending_revision && (
                 <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-4 text-xs space-y-2.5">

@@ -65,6 +65,7 @@ def init_db(target_engine=None) -> None:
     eng = target_engine or engine
 
     # Import all ORM models so metadata registers every table before create_all.
+    from src.ai import models as _ai_models  # noqa: F401
     from src.audit import models as _audit_models  # noqa: F401
     from src.auth import models as _auth_models  # noqa: F401
     from src.booking import models as _booking_models  # noqa: F401
@@ -136,4 +137,22 @@ def init_db(target_engine=None) -> None:
                     FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()
                     """
                 )
+            )
+        # Best-effort pgvector setup: falls back cleanly to JSON + Python cosine if unavailable.
+        try:
+            import logging
+
+            embed_dim = int(get_settings().AI_EMBED_DIM)
+            with eng.begin() as conn:
+                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                conn.execute(
+                    text(
+                        f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
+                    )
+                )
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "pgvector extension unavailable; using JSON cosine fallback: %s", exc
             )

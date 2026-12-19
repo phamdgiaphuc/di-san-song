@@ -5,6 +5,7 @@ import {
   Download,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   TrendingUp,
   Users,
   Wallet,
@@ -17,18 +18,21 @@ export function AnalyticsOverviewTab() {
   const { confirmAction } = useAdminAuth();
   const [analytics, setAnalytics] = useState<any>(null);
   const [rankings, setRankings] = useState<any[]>([]);
+  const [aiUsage, setAiUsage] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [anRes, rkRes] = await Promise.all([
+      const [anRes, rkRes, aiRes] = await Promise.all([
         adminFetch('/api/v1/admin/analytics/overview'),
         adminFetch('/api/v1/admin/rankings'),
+        adminFetch('/api/v1/admin/ai/usage?days=14').catch(() => null),
       ]);
       setAnalytics(anRes);
       setRankings(rkRes.entries || []);
+      setAiUsage(aiRes);
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được dữ liệu phân tích.' });
     } finally {
@@ -332,6 +336,109 @@ export function AnalyticsOverviewTab() {
           </table>
         </div>
       </div>
+
+      {/* AI Assistant Token Usage */}
+      {aiUsage && (
+        <div className="rounded-2xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-soft)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-accent" />
+              <span>AI Assistant · Thống kê token ({aiUsage.days} ngày)</span>
+            </h3>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                aiUsage.ai_enabled
+                  ? 'bg-success-soft text-success-strong'
+                  : 'bg-surface-muted text-ink-muted'
+              }`}
+            >
+              {aiUsage.ai_enabled ? 'Đang bật' : 'Đang tắt'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-2">
+              <p className="text-ink-muted font-semibold">Hạn mức hôm nay</p>
+              <p className="font-mono font-bold text-lg text-ink tabular-nums">
+                {Number(aiUsage.today_tokens || 0).toLocaleString('vi-VN')} /{' '}
+                {Number(aiUsage.global_daily_limit || 0).toLocaleString('vi-VN')}
+              </p>
+              <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-accent transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        ((Number(aiUsage.today_tokens || 0)) /
+                          Math.max(1, Number(aiUsage.global_daily_limit || 1))) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-1">
+              <p className="text-ink-muted font-semibold">Tổng lượt gọi ({aiUsage.days} ngày)</p>
+              <p className="font-mono font-bold text-lg text-ink tabular-nums">
+                {Number(aiUsage.total_requests || 0).toLocaleString('vi-VN')} lượt
+              </p>
+              <p className="text-ink-muted">
+                Tổng token: {Number(aiUsage.total_tokens || 0).toLocaleString('vi-VN')}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-1.5">
+              <p className="text-ink-muted font-semibold">Theo tính năng</p>
+              {(aiUsage.by_feature || []).length === 0 ? (
+                <p className="text-ink-muted">Chưa có lượt gọi AI nào.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {(aiUsage.by_feature || []).slice(0, 5).map((f: any) => (
+                    <li key={f.feature} className="flex justify-between gap-2">
+                      <span className="font-mono text-[11px] text-ink-body truncate">{f.feature}</span>
+                      <span className="font-mono font-semibold text-accent tabular-nums">
+                        {Number(f.total_tokens || 0).toLocaleString('vi-VN')} ({f.requests})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {(aiUsage.by_day || []).length > 0 && (
+            <div className="overflow-x-auto pt-2">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-cream border-b border-border-warm text-ink-muted">
+                    <th className="py-2 px-3">Ngày</th>
+                    <th className="py-2 px-3 text-right">Lượt gọi</th>
+                    <th className="py-2 px-3 text-right">Token vào</th>
+                    <th className="py-2 px-3 text-right">Token ra</th>
+                    <th className="py-2 px-3 text-right">Tổng token</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-warm/60">
+                  {(aiUsage.by_day || []).slice(-7).map((d: any) => (
+                    <tr key={d.date}>
+                      <td className="py-2 px-3 font-mono">{d.date}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums">{d.requests}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums">{d.input_tokens}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums">{d.output_tokens}</td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-accent tabular-nums">
+                        {d.total_tokens}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

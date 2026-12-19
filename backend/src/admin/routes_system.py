@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from src.ai.admin_service import get_ai_usage_stats
 from src.audit.models import AuditLog
 from src.audit.service import verify_audit_chain, write_audit_log
 from src.auth.deps import (
@@ -224,3 +225,13 @@ def admin_run_scheduler_jobs(
             db.rollback()
             return {"status": "skipped", "reason": "jobs already running"}
     return run_all_jobs(db)
+
+
+# ---- AI Usage Analytics (Super Admin ONLY) ----
+@router.get("/ai/usage")
+def admin_ai_usage(
+    days: int = Query(default=14, ge=1, le=90),
+    _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    return get_ai_usage_stats(db, days=days)

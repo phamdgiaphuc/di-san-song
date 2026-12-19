@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.ai.router import router as ai_router
 from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
@@ -93,6 +94,7 @@ def create_public_app() -> FastAPI:
     app.include_router(tour_router)
     app.include_router(booking_router)
     app.include_router(passport_router)
+    app.include_router(ai_router)
     if settings.APP_ENV == "dev":
         app.include_router(booking_dev_router)
 

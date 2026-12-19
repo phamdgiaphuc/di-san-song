@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { MessageSquare, Send, Star } from 'lucide-react';
+import { MessageSquare, Send, Sparkles, Star } from 'lucide-react';
+import { aiReviewReply } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import type { Review, Tour } from '../../types/domain';
 
@@ -10,8 +11,32 @@ export function ProviderReviewsTab({
   reviews: Review[];
   tours: Tour[];
 }) {
-  const { replyToReview } = useApp();
+  const { replyToReview, aiStatus } = useApp();
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [aiSuggestions, setAiSuggestions] = useState<Record<string, string[]>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
+  const [aiErrors, setAiErrors] = useState<Record<string, string>>({});
+
+  const handleSuggestReplies = async (reviewId: string) => {
+    setAiLoadingId(reviewId);
+    setAiErrors((prev) => {
+      const next = { ...prev };
+      delete next[reviewId];
+      return next;
+    });
+    try {
+      const res = await aiReviewReply(reviewId);
+      setAiSuggestions((prev) => ({ ...prev, [reviewId]: res.suggestions || [] }));
+    } catch (err) {
+      setAiErrors((prev) => ({
+        ...prev,
+        [reviewId]:
+          err instanceof Error ? err.message : 'Trợ lý AI tạm hết lượt, vui lòng thử lại sau.',
+      }));
+    } finally {
+      setAiLoadingId(null);
+    }
+  };
 
   const tourMap = new Map(tours.map((t) => [t.id, t]));
   const avg =
@@ -89,28 +114,67 @@ export function ProviderReviewsTab({
                   {rev.providerReply}
                 </div>
               ) : (
-                <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={replyDrafts[rev.id] || ''}
-                    onChange={(e) =>
-                      setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
-                    }
-                    placeholder="Viết lời cảm ơn hoặc phản hồi dành cho du khách..."
-                    className="flex-1 h-10 px-3.5 rounded-xl bg-canvas border border-border text-xs text-ink"
-                  />
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const txt = (replyDrafts[rev.id] || '').trim();
-                      if (!txt) return;
-                      await replyToReview(rev.id, txt);
-                    }}
-                    className="px-4 h-10 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Gửi phản hồi</span>
-                  </button>
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={replyDrafts[rev.id] || ''}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
+                      }
+                      placeholder="Viết lời cảm ơn hoặc phản hồi dành cho du khách..."
+                      className="flex-1 h-10 px-3.5 rounded-xl bg-canvas border border-border text-xs text-ink"
+                    />
+                    {aiStatus.enabled && (
+                      <button
+                        type="button"
+                        disabled={aiLoadingId === rev.id}
+                        onClick={() => void handleSuggestReplies(rev.id)}
+                        className="px-3.5 h-10 rounded-xl border border-accent-border bg-accent-soft hover:bg-accent/15 disabled:opacity-60 text-accent text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{aiLoadingId === rev.id ? 'Đang gợi ý...' : 'Gợi ý trả lời'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const txt = (replyDrafts[rev.id] || '').trim();
+                        if (!txt) return;
+                        await replyToReview(rev.id, txt);
+                      }}
+                      className="px-4 h-10 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Gửi phản hồi</span>
+                    </button>
+                  </div>
+                  {aiErrors[rev.id] && (
+                    <p className="text-[11px] font-medium text-warning-strong bg-warning-soft border border-warning-border px-3 py-1.5 rounded-xl">
+                      {aiErrors[rev.id]}
+                    </p>
+                  )}
+                  {aiSuggestions[rev.id] && aiSuggestions[rev.id].length > 0 && (
+                    <div className="space-y-1.5 rounded-xl bg-cream/70 border border-border-warm p-2.5">
+                      <p className="text-[11px] font-semibold text-ink-muted">
+                        Chọn 1 gợi ý để điền vào ô trả lời:
+                      </p>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {aiSuggestions[rev.id].map((sug, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() =>
+                              setReplyDrafts((prev) => ({ ...prev, [rev.id]: sug }))
+                            }
+                            className="text-left text-xs text-ink-body bg-surface hover:border-accent border border-border-warm rounded-lg px-3 py-2 transition-colors cursor-pointer"
+                          >
+                            {sug}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </article>

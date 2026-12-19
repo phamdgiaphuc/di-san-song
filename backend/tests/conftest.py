@@ -11,6 +11,7 @@ os.environ.update(
     APP_ENV="dev",
     PAYMENT_GATEWAY="mock",
     SERVERLESS="false",
+    AI_ENABLED="false",
     DATABASE_URL="sqlite:///./.pytest_unused.db",
 )
 from sqlalchemy import text

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
+from src.ai.admin_service import review_tour_for_moderation
 from src.audit.service import write_audit_log
 from src.auth.deps import (
     AuthPrincipal,
@@ -135,6 +136,15 @@ def admin_list_tours(
         }
         out.append(item)
     return {"data": out}
+
+
+@router.post("/tours/{tour_id}/ai-review")
+def admin_ai_review_tour(
+    tour_id: str,
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    return review_tour_for_moderation(db, admin_id=principal.user.id, tour_id=tour_id)
 
 
 @router.patch("/tours/{tour_id}/moderate")

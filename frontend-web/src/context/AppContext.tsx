@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
+  type AiStatus,
+  aiStatus as fetchAiStatus,
   apiFetch,
   clearStoredTokens,
   getStoredTokens,
@@ -68,6 +70,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentProvider, setCurrentProvider] = useState<Provider | null>(null);
+  const [aiStatusState, setAiStatusState] = useState<AiStatus>({ enabled: false, features: [] });
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
@@ -168,6 +171,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setError(null);
         try {
           const publicPromise = fetchPublicBootstrap(fresh);
+          const aiStatusPromise = fetchAiStatus().catch(() => ({ enabled: false, features: [] }));
           const { accessToken } = getStoredTokens();
           const authPromise: Promise<User | null> = accessToken
             ? apiFetch('/api/v1/auth/me')
@@ -178,7 +182,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 })
             : Promise.resolve(null);
 
-          const [user, prefetchedPublic] = await Promise.all([authPromise, publicPromise]);
+          const [user, prefetchedPublic, nextAiStatus] = await Promise.all([
+            authPromise,
+            publicPromise,
+            aiStatusPromise,
+          ]);
+          setAiStatusState(nextAiStatus);
           setCurrentUser(user);
           await loadForUser(user, { fresh, prefetchedPublic });
         } catch (err) {
@@ -286,6 +295,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore network error on logout
     }
     clearStoredTokens();
+    try {
+      sessionStorage.removeItem('disansong_ai_chat_v1');
+    } catch {
+      // ignore
+    }
     setCurrentUser(null);
     setCurrentProvider(null);
     await loadForUser(null, { fresh: true });
@@ -578,6 +592,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         error,
         currentUser,
         currentProvider,
+        aiStatus: aiStatusState,
         refreshAll,
         login,
         register,
