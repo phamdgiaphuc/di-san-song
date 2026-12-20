@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -48,6 +48,7 @@ export function JourneyPage({
     currentUser,
     cancelBookingByUser,
     rescheduleBooking,
+    demoPayBooking,
     submitReview,
   } = useApp();
 
@@ -60,6 +61,38 @@ export function JourneyPage({
   const [comment, setComment] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [zoomQrBooking, setZoomQrBooking] = useState<Booking | null>(null);
+  const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
+  const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
+
+  const handlePendingQrClick = (bk: Booking) => {
+    if (bk.status !== 'pending' || demoPayingId === bk.id) return;
+    const now = Date.now();
+    const prev = qrClicksRef.current.get(bk.id);
+    const nextCount = prev && now - prev.lastAt <= 1500 ? prev.count + 1 : 1;
+    if (nextCount < 3) {
+      qrClicksRef.current.set(bk.id, { count: nextCount, lastAt: now });
+      return;
+    }
+    qrClicksRef.current.delete(bk.id);
+    setDemoPayingId(bk.id);
+    setFeedback(null);
+    void demoPayBooking(bk.id).then((res) => {
+      setDemoPayingId((cur) => (cur === bk.id ? null : cur));
+      if ('error' in res) {
+        setFeedback({ ok: false, text: res.error });
+      } else if (res.outcome === 'confirmed') {
+        setFeedback({
+          ok: true,
+          text: 'Thanh toán thành công! Vé QR Check-in ES256 đã được phát hành.',
+        });
+      } else if (res.outcome === 'late_payment') {
+        setFeedback({
+          ok: false,
+          text: 'Thanh toán đến sau khi hết hạn giữ chỗ: đơn chuyển sang expired và tạo lệnh hoàn tiền.',
+        });
+      }
+    });
+  };
 
   const myBookings = useMemo(
     () => [...data.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -383,6 +416,29 @@ export function JourneyPage({
                   </div>
 
                   {/* Right Perforated QR Ticket Stub */}
+                  {bk.status === 'pending' && (
+                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0">
+                      <div
+                        className="select-none"
+                        onClick={() => handlePendingQrClick(bk)}
+                        onMouseDown={(e) => {
+                          if (e.detail > 1) e.preventDefault();
+                        }}
+                      >
+                        <QrCodeSvg
+                          value={`VIETQR:${bk.orderRef || bk.code}:${bk.totalAmount}`}
+                          size={120}
+                        />
+                      </div>
+                      <span className="mt-2 font-mono font-bold text-xs text-accent">
+                        {formatVND(bk.totalAmount)}
+                      </span>
+                      <span className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                        CK: <strong className="text-ink">{bk.code}</strong>
+                      </span>
+                    </div>
+                  )}
+
                   {bk.status === 'confirmed' && bk.checkinToken && (
                     <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0">
                       <QrCodeSvg value={bk.checkinToken} size={120} />

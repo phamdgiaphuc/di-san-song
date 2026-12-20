@@ -76,3 +76,60 @@ def test_invalid_system_config_values_are_rejected(test_env):
         assert r.status_code == 422, (key, bad, r.status_code, r.text)
     ok = adm.patch("/api/v1/admin/config", headers=h, json={"key": "booking_hold_minutes", "value": 20, "reason": "test"})
     assert ok.status_code == 200, ok.text
+
+
+def test_demo_pay_owner_idempotent_staging_and_guards(test_env, monkeypatch):
+    from src.booking import router as booking_router
+    from src.common.config import Settings
+
+    pub = test_env["public"]
+    h_owner = _customer(pub)
+    h_other = _h(login_public(pub, "thuha@example.vn", "password123")["access_token"])
+
+    res = _book(pub, h_owner, "slot-3", "demo-pay-1")
+    assert res.status_code == 201, res.text
+    bid = res.json()["booking"]["id"]
+
+    # Another customer cannot demo-pay someone else's booking
+    r_other = pub.post(f"/api/v1/bookings/{bid}/demo-pay", headers=h_other)
+    assert r_other.status_code == 403
+    assert r_other.json()["code"] == "NOT_OWNER"
+
+    # Staging with mock gateway allows demo-pay
+    staging_mock = Settings(
+        _env_file=None,
+        APP_ENV="staging",
+        PAYMENT_GATEWAY="mock",
+        JWT_SECRET_KEY="a" * 32,
+        ADMIN_JWT_SECRET_KEY="b" * 32,
+        REFUND_PREVIEW_SECRET="c" * 32,
+        MOCK_GATEWAY_SECRET="d" * 32,
+        CHECKIN_SIGNING_PRIVATE_KEY_PEM="test-pem",
+    )
+    monkeypatch.setattr(booking_router, "get_settings", lambda: staging_mock)
+    # Also ensure payment adapter uses mock in this test context
+    from src.payment import adapter as pay_adapter
+
+    monkeypatch.setattr(pay_adapter, "get_settings", lambda: staging_mock)
+    r_pay = pub.post(f"/api/v1/bookings/{bid}/demo-pay", headers=h_owner)
+    assert r_pay.status_code == 200, r_pay.text
+    body = r_pay.json()
+    assert body["outcome"] == "confirmed"
+    assert body["booking"]["status"] == "confirmed"
+    assert body["booking"]["checkin_token"]
+
+    # Idempotent on repeat call
+    r_repeat = pub.post(f"/api/v1/bookings/{bid}/demo-pay", headers=h_owner)
+    assert r_repeat.status_code == 200, r_repeat.text
+    assert r_repeat.json()["outcome"] == "confirmed"
+    assert r_repeat.json()["booking"]["status"] == "confirmed"
+
+    # Blocked when PAYMENT_GATEWAY != mock
+    staging_momo = staging_mock.model_copy(update={"PAYMENT_GATEWAY": "momo"})
+    monkeypatch.setattr(booking_router, "get_settings", lambda: staging_momo)
+    assert pub.post(f"/api/v1/bookings/{bid}/demo-pay", headers=h_owner).status_code == 404
+
+    # Blocked when APP_ENV == production
+    prod_like = staging_mock.model_copy(update={"APP_ENV": "production", "PAYMENT_GATEWAY": "momo"})
+    monkeypatch.setattr(booking_router, "get_settings", lambda: prod_like)
+    assert pub.post(f"/api/v1/bookings/{bid}/demo-pay", headers=h_owner).status_code == 404

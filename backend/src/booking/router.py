@@ -136,6 +136,74 @@ def post_reschedule_booking(
     )
 
 
+@router.post("/api/v1/bookings/{booking_id}/demo-pay")
+def post_demo_pay_booking(
+    booking_id: str,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if settings.APP_ENV == "production" or settings.PAYMENT_GATEWAY != "mock":
+        raise AppError(404, "NOT_FOUND", "Endpoint không khả dụng.")
+
+    booking = db.query(Booking).filter(Booking.id == booking_id).first()
+    if not booking:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
+    if booking.user_id != principal.user.id:
+        raise AppError(403, "NOT_OWNER", "Bạn không có quyền thanh toán đơn của người khác.")
+    if booking.status == "confirmed":
+        return {
+            "ok": True,
+            "outcome": "confirmed",
+            "booking_id": booking.id,
+            "booking": serialize_booking(
+                db,
+                booking,
+                include_checkin_token=True,
+                include_payment_url=True,
+            ),
+        }
+    if booking.status != "pending":
+        raise AppError(409, "BAD_STATE", "Đơn không còn ở trạng thái chờ thanh toán.")
+
+    payment = (
+        db.query(Payment)
+        .filter(Payment.booking_id == booking.id)
+        .order_by(Payment.created_at.desc())
+        .first()
+    )
+    if not payment:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy giao dịch.")
+
+    payload = {
+        "order_ref": payment.order_ref,
+        "transaction_code": f"DEMOTXN-{uuid.uuid4().hex[:10].upper()}",
+        "amount": payment.amount,
+        "currency": payment.currency,
+        "status": "PAID",
+        "event_type": "payment.paid",
+    }
+    raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    adapter = get_payment_adapter()
+    sig = adapter.sign_webhook_bytes(raw_body)
+    wh_res = handle_payment_webhook(
+        db,
+        signature=sig,
+        raw_body=raw_body,
+        simulate_late=False,
+    )
+    db.refresh(booking)
+    return {
+        **wh_res,
+        "booking": serialize_booking(
+            db,
+            booking,
+            include_checkin_token=(booking.status == "confirmed"),
+            include_payment_url=(booking.status == "pending"),
+        ),
+    }
+
+
 @router.get("/api/v1/checkin/keys")
 def checkin_public_keys():
     return get_public_checkin_keys()

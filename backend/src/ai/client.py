@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any, TypeVar
 
 import openai
@@ -10,6 +11,7 @@ from src.common.config import get_settings
 
 from .guard import AIUnavailable, ensure_enabled, ensure_quota, record_usage
 
+logger = logging.getLogger(__name__)
 TModel = TypeVar("TModel", bound=BaseModel)
 
 _client_cache: tuple[tuple[str, str, int], OpenAI] | None = None
@@ -47,6 +49,7 @@ def _gateway_extra_body(feature: str) -> dict[str, Any] | None:
 
 
 def _map_openai_error(exc: Exception) -> None:
+    logger.warning("Upstream AI error (%s): %s", type(exc).__name__, exc)
     if isinstance(
         exc,
         (

@@ -25,10 +25,33 @@ function loadSavedMessages(): UiMessage[] {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-20) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is UiMessage =>
+          Boolean(m) &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0
+      )
+      .slice(-20);
   } catch {
     return [];
   }
+}
+
+function renderFormattedText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void }) {
@@ -78,7 +101,10 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
     const userMsg: UiMessage = { id: `u-${Date.now()}`, role: 'user', content: text };
     const assistantId = `a-${Date.now() + 1}`;
     const nextHistory: AiChatMessage[] = [
-      ...messages.filter((m) => !m.error).slice(-9).map((m) => ({ role: m.role, content: m.content })),
+      ...messages
+        .filter((m) => !m.error && m.content.trim().length > 0)
+        .slice(-9)
+        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 1000) })),
       { role: 'user', content: text },
     ];
 
@@ -215,7 +241,13 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
                           : 'bg-surface text-ink-body border border-border-warm rounded-bl-sm'
                     }`}
                   >
-                    {m.content || (sending ? 'Đang tra cứu thông tin...' : '')}
+                    {m.content
+                      ? m.role === 'assistant' && !m.error
+                        ? renderFormattedText(m.content)
+                        : m.content
+                      : sending
+                        ? 'Đang tra cứu thông tin...'
+                        : ''}
                   </div>
                   {m.cards && m.cards.length > 0 && (
                     <div className="mt-2 w-[88%] space-y-1.5">

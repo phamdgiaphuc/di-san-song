@@ -72,3 +72,32 @@ test('failed refresh on 401 clears tokens and triggers auth invalidation callbac
   assert.deepEqual(getStoredTokens(), { accessToken: null, refreshToken: null });
   setOnAuthInvalidated(null);
 });
+
+test('aiChatStream invokes onError when SSE stream closes abruptly without events', async () => {
+  const { aiChatStream } = await import('./client');
+  (globalThis as any).fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+    );
+
+  let gotError = '';
+  let gotDone = false;
+  await aiChatStream([{ role: 'user', content: 'Xin chào' }], {
+    onToken: () => undefined,
+    onTourCards: () => undefined,
+    onDone: () => {
+      gotDone = true;
+    },
+    onError: (msg) => {
+      gotError = msg;
+    },
+  });
+
+  assert.equal(gotDone, false);
+  assert.ok(gotError.length > 0);
+});

@@ -111,6 +111,9 @@ export interface AppContextValue {
     bookingId: string,
     newSlotId: string
   ) => Promise<{ ok: boolean; message: string }>;
+  demoPayBooking: (
+    bookingId: string
+  ) => Promise<{ ok: true; outcome: string; booking?: Booking } | { ok: false; error: string }>;
   checkInBooking: (params: {
     token?: string;
     code?: string;

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, ShieldCheck } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { formatVND } from '../../utils/business';
+import { useTripleClick } from '../../utils/useTripleClick';
 import { BOOKING_STATUS_META } from '../../utils/workflow';
 import { QrCodeSvg } from '../QrCodeSvg';
 import { HoldCountdown } from './HoldCountdown';
@@ -17,7 +19,29 @@ export function ActiveBookingCard({
   onNavigate,
   setActiveBookingId,
 }: ActiveBookingCardProps) {
+  const { demoPayBooking } = useApp();
   const [copied, setCopied] = useState(false);
+  const [demoPaying, setDemoPaying] = useState(false);
+  const [demoMsg, setDemoMsg] = useState<string | null>(null);
+
+  const handleQrBypass = async () => {
+    if (activeBooking.status !== 'pending' || demoPaying) return;
+    setDemoPaying(true);
+    setDemoMsg(null);
+    const res = await demoPayBooking(activeBooking.id);
+    setDemoPaying(false);
+    if ('error' in res) {
+      setDemoMsg(res.error);
+    } else if (res.outcome === 'late_payment') {
+      setDemoMsg(
+        'Thanh toán đến sau khi hết hạn giữ chỗ: đơn chuyển sang expired và tạo lệnh hoàn tiền.'
+      );
+    }
+  };
+
+  const qrTripleClick = useTripleClick(() => {
+    void handleQrBypass();
+  });
 
   const copyCode = () => {
     navigator.clipboard?.writeText(activeBooking.code).catch(() => undefined);
@@ -60,10 +84,12 @@ export function ActiveBookingCard({
           </div>
 
           <div className="flex flex-col items-center gap-2 py-3.5 px-3 bg-surface rounded-xl border border-border-warm">
-            <QrCodeSvg
-              value={`VIETQR:${activeBooking.orderRef || activeBooking.code}:${activeBooking.totalAmount}`}
-              size={144}
-            />
+            <div className="select-none" {...qrTripleClick}>
+              <QrCodeSvg
+                value={`VIETQR:${activeBooking.orderRef || activeBooking.code}:${activeBooking.totalAmount}`}
+                size={144}
+              />
+            </div>
             <div className="text-center">
               <p className="font-mono font-bold text-sm text-accent">
                 {formatVND(activeBooking.totalAmount)}
@@ -73,6 +99,15 @@ export function ActiveBookingCard({
               </p>
             </div>
           </div>
+
+          {demoMsg && (
+            <p
+              role="status"
+              className="text-xs text-danger bg-danger-soft border border-danger-border rounded-xl px-3 py-2"
+            >
+              {demoMsg}
+            </p>
+          )}
 
           <p className="text-[11px] text-ink-body leading-relaxed">
             Để đảm bảo an toàn, vé QR check-in chỉ được phát hành tự động sau khi cổng thanh

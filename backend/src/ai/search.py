@@ -215,7 +215,8 @@ def semantic_search_tours(
                 raise AIUnavailable()
             q_vec = vectors[0]
             cache_set(db, ckey, "search", q_vec, SEARCH_CACHE_TTL_SECONDS)
-    except AIUnavailable:
+    except Exception as exc:
+        logger.warning("Semantic search embedding failed; falling back to keyword search: %s", exc)
         return {
             "mode": "keyword",
             "results": keyword_search_tours(eligible, cleaned_q, limit=limit),

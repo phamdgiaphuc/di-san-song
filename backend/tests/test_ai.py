@@ -959,3 +959,140 @@ def test_embeddings_forward_dimensions_and_run_jobs_reports_pgvector(test_env, m
     assert "pgvector_enabled" in body
     assert body["pgvector_enabled"] is False  # SQLite test env
     assert called["count"] == 1
+
+
+def test_chat_preserves_extra_content_and_omits_empty_assistant_content(test_env, monkeypatch):
+    _enable_ai(monkeypatch)
+    pub = test_env["public"]
+
+    seen_calls: list[list[dict]] = []
+
+    def fake_create(step: int, **kwargs):
+        seen_calls.append(json.loads(json.dumps(kwargs["messages"])))
+        if step == 1:
+            tc = SimpleNamespace(
+                id="call-sig-1",
+                type="function",
+                function=SimpleNamespace(name="get_refund_policy", arguments="{}"),
+                extra_content={"google": {"thought_signature": "sig-abc-123"}},
+            )
+            return SimpleNamespace(
+                model="gemini-3.1-flash-lite",
+                usage=_make_usage(80, 20),
+                choices=[SimpleNamespace(message=SimpleNamespace(content="", tool_calls=[tc]))],
+            )
+        return SimpleNamespace(
+            model="gemini-3.1-flash-lite",
+            usage=_make_usage(120, 40),
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="Hoàn 100% trước >= 48 giờ.", tool_calls=[])
+                )
+            ],
+        )
+
+    fake_client = FakeOpenAIClient(create_fn=fake_create)
+    monkeypatch.setattr(ai_client_mod, "get_ai_client", lambda: fake_client)
+    cust_tok = login_public(pub, "minhanh@example.vn", "password123")["access_token"]
+    res = pub.post(
+        "/api/v1/ai/chat?stream=false",
+        json={"messages": [{"role": "user", "content": "Chính sách hoàn tiền thế nào?"}]},
+        headers=_auth_header(cust_tok),
+    )
+    assert res.status_code == 200, res.text
+    assert "48 giờ" in res.json()["reply"]
+    assert len(seen_calls) == 2
+
+    assistant_msg = next(m for m in seen_calls[1] if m["role"] == "assistant")
+    assert "content" not in assistant_msg
+    assert assistant_msg["tool_calls"][0]["extra_content"] == {
+        "google": {"thought_signature": "sig-abc-123"}
+    }
+
+
+def test_chat_sse_emits_error_event_on_upstream_400(test_env, monkeypatch):
+    _enable_ai(monkeypatch)
+    pub = test_env["public"]
+
+    def fail_400(_step: int, **_kwargs):
+        raise _make_api_status_error(400)
+
+    monkeypatch.setattr(ai_client_mod, "get_ai_client", lambda: FakeOpenAIClient(create_fn=fail_400))
+    cust_tok = login_public(pub, "minhanh@example.vn", "password123")["access_token"]
+    res = pub.post(
+        "/api/v1/ai/chat",
+        json={"messages": [{"role": "user", "content": "Xin chào"}]},
+        headers=_auth_header(cust_tok),
+    )
+    assert res.status_code == 200
+    events = _parse_sse(res.text)
+    assert any(ev == "error" and payload.get("code") == "AI_UNAVAILABLE" for ev, payload in events)
+
+
+def test_chat_accepts_empty_or_long_assistant_history_but_rejects_bad_user_msg(test_env, monkeypatch):
+    _enable_ai(monkeypatch)
+    pub = test_env["public"]
+
+    captured_msgs: list[dict] = []
+
+    def fake_create(_step: int, **kwargs):
+        captured_msgs.extend(kwargs["messages"])
+        return SimpleNamespace(
+            model="openai/gpt-5-nano",
+            usage=_make_usage(50, 20),
+            choices=[
+                SimpleNamespace(message=SimpleNamespace(content="Mình hỗ trợ được bạn!", tool_calls=[]))
+            ],
+        )
+
+    monkeypatch.setattr(ai_client_mod, "get_ai_client", lambda: FakeOpenAIClient(create_fn=fake_create))
+    cust_tok = login_public(pub, "minhanh@example.vn", "password123")["access_token"]
+
+    # Empty and >1000-char assistant history messages should succeed (200) and empty ones skipped
+    res_ok = pub.post(
+        "/api/v1/ai/chat?stream=false",
+        json={
+            "messages": [
+                {"role": "user", "content": "Xin chào"},
+                {"role": "assistant", "content": ""},
+                {"role": "user", "content": "Tiếp tục"},
+                {"role": "assistant", "content": "x" * 1800},
+                {"role": "user", "content": "Cảm ơn"},
+            ]
+        },
+        headers=_auth_header(cust_tok),
+    )
+    assert res_ok.status_code == 200, res_ok.text
+    assert not any(m["role"] == "assistant" and not m["content"].strip() for m in captured_msgs)
+
+    # Empty or whitespace user message -> 422
+    res_empty_user = pub.post(
+        "/api/v1/ai/chat?stream=false",
+        json={"messages": [{"role": "user", "content": "   "}]},
+        headers=_auth_header(cust_tok),
+    )
+    assert res_empty_user.status_code == 422
+
+    # >1000 char user message -> 422
+    res_long_user = pub.post(
+        "/api/v1/ai/chat?stream=false",
+        json={"messages": [{"role": "user", "content": "a" * 1001}]},
+        headers=_auth_header(cust_tok),
+    )
+    assert res_long_user.status_code == 422
+
+
+def test_semantic_search_falls_back_to_keyword_on_embedding_400(test_env, monkeypatch):
+    _enable_ai(monkeypatch)
+    pub = test_env["public"]
+
+    monkeypatch.setattr(
+        ai_client_mod,
+        "get_ai_client",
+        lambda: FakeOpenAIClient(embed_fail=_make_api_status_error(400)),
+    )
+    res = pub.get("/api/v1/ai/search?q=làm+gốm&limit=5")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["mode"] == "keyword"
+    assert len(body["results"]) > 0

@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Clock, Lock, ShieldCheck, XCircle } from 'luci
 import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/business';
+import { useTripleClick } from '../utils/useTripleClick';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 
 export function MockPayPage({
@@ -78,6 +79,12 @@ export function MockPayPage({
     }
   };
 
+  const qrTripleClick = useTripleClick(() => {
+    if (!busy && !resultMsg) {
+      void triggerOutcome('PAID', false);
+    }
+  });
+
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
       <button
@@ -129,10 +136,12 @@ export function MockPayPage({
             <div className="mt-5 space-y-5">
               {/* Receipt & Simulated QR */}
               <div className="rounded-2xl bg-canvas border border-border-warm p-4 flex flex-col sm:flex-row items-center gap-4">
-                <QrCodeSvg
-                  value={`VIETQR:${info.order_ref}:${info.amount}`}
-                  size={108}
-                />
+                <div className="select-none" {...qrTripleClick}>
+                  <QrCodeSvg
+                    value={`VIETQR:${info.order_ref}:${info.amount}`}
+                    size={108}
+                  />
+                </div>
                 <div className="flex-1 w-full space-y-2 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="text-ink-muted">Mã giao dịch</span>

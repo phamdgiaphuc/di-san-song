@@ -284,6 +284,9 @@ export async function aiChatStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let receivedDone = false;
+  let receivedError = false;
+  let receivedToken = false;
 
   const dispatchBlock = (block: string) => {
     const lines = block.split(/\r?\n/);
@@ -304,15 +307,18 @@ export async function aiChatStream(
       payload = {};
     }
     if (eventName === 'token' && typeof payload.text === 'string') {
+      if (payload.text.length > 0) receivedToken = true;
       handlers.onToken(payload.text);
     } else if (eventName === 'tour_cards' && Array.isArray(payload.cards)) {
       handlers.onTourCards(payload.cards);
     } else if (eventName === 'error') {
+      receivedError = true;
       handlers.onError(
         payload.message || 'Trợ lý AI tạm hết lượt, vui lòng thử lại sau.',
         payload.code
       );
     } else if (eventName === 'done') {
+      receivedDone = true;
       handlers.onDone();
     }
   };
@@ -329,5 +335,12 @@ export async function aiChatStream(
   }
   if (buffer.trim()) {
     dispatchBlock(buffer);
+  }
+  if (!receivedDone && !receivedError) {
+    if (receivedToken) {
+      handlers.onDone();
+    } else {
+      handlers.onError('Kết nối trợ lý AI bị gián đoạn, vui lòng thử lại.');
+    }
   }
 }

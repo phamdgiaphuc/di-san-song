@@ -372,6 +372,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const demoPayBooking = async (bookingId: string) => {
+    try {
+      const res = await apiFetch(`/api/v1/bookings/${encodeURIComponent(bookingId)}/demo-pay`, {
+        method: 'POST',
+      });
+      await loadForUser(currentUser, { fresh: true });
+      return {
+        ok: true as const,
+        outcome: String(res.outcome || ''),
+        booking: res.booking ? mapBooking(res.booking) : undefined,
+      };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof ApiError ? err.message : 'Không thể xác nhận thanh toán demo.',
+      };
+    }
+  };
+
   const checkInBooking = async (params: { token?: string; code?: string }) => {
     if (!currentUser || currentUser.role !== 'provider' || !currentProvider) {
       return {
@@ -600,6 +619,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createBooking,
         cancelBookingByUser,
         rescheduleBooking,
+        demoPayBooking,
         checkInBooking,
         stampBookingComplete,
         updateBookingCraftStatus,
