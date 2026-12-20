@@ -1,0 +1,182 @@
+"""Safe tour deletion cascade and auto-purge helper for rejected tours."""
+
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from src.ai.models import TourEmbedding
+from src.audit.service import write_audit_log
+from src.booking.models import Booking
+from src.common.time_utils import ensure_utc, utc_now
+from src.outbox.service import enqueue_event, relay_pending_events
+from src.passport.models import PassportStamp, Review
+from src.payment.models import Payment, Refund
+
+from .models import Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
+from .service import release_seats
+
+
+def delete_tour_cascade(
+    db: Session,
+    tour: Tour,
+    *,
+    actor_id: str | None,
+    reason: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Cancel active bookings (refunding future paid ones), clean side tables, and hard/soft delete tour."""
+    now = utc_now()
+    old_status = tour.status
+    old_title = tour.title
+    provider_id = tour.provider_id
+    cancelled_bookings = 0
+
+    sessions = db.query(TourSession).filter(TourSession.tour_id == tour.id).all()
+    session_map = {s.id: s for s in sessions}
+
+    active_bookings = (
+        db.query(Booking)
+        .filter(
+            Booking.tour_id == tour.id,
+            Booking.status.in_(["pending", "confirmed"]),
+        )
+        .all()
+    )
+    for bk in active_bookings:
+        sess = session_map.get(bk.session_id)
+        if bk.status == "pending":
+            bk.status = "cancelled"
+            bk.cancelled_reason = "tour_deleted"
+            bk.cancelled_by = actor_id
+            bk.cancelled_at = now
+            release_seats(db, bk.session_id, bk.guest_count)
+            pending_pay = (
+                db.query(Payment)
+                .filter(Payment.booking_id == bk.id, Payment.status == "pending")
+                .first()
+            )
+            if pending_pay:
+                pending_pay.status = "failed"
+            cancelled_bookings += 1
+        elif bk.status == "confirmed" and (sess is None or ensure_utc(sess.end_at) > now):
+            bk.status = "cancelled"
+            bk.cancelled_reason = "tour_deleted"
+            bk.cancelled_by = actor_id
+            bk.cancelled_at = now
+            bk.refund_amount = bk.total_price
+            release_seats(db, bk.session_id, bk.guest_count)
+            paid_pay = (
+                db.query(Payment)
+                .filter(Payment.booking_id == bk.id, Payment.status == "paid")
+                .first()
+            )
+            existing_ref = (
+                db.query(Refund)
+                .filter(Refund.booking_id == bk.id, Refund.status != "rejected")
+                .first()
+            )
+            if not existing_ref and bk.total_price > 0:
+                db.add(
+                    Refund(
+                        booking_id=bk.id,
+                        payment_id=paid_pay.id if paid_pay else None,
+                        amount=bk.total_price,
+                        reason="provider_cancel",
+                        status="pending",
+                        requested_by=None,
+                        notes=f"Tour '{old_title}' đã bị xóa: {reason}",
+                    )
+                )
+            enqueue_event(
+                db,
+                topic="booking.cancelled",
+                payload={
+                    "booking_id": bk.id,
+                    "booking_code": bk.code,
+                    "user_id": bk.user_id,
+                },
+            )
+            cancelled_bookings += 1
+
+    db.query(TourEmbedding).filter(TourEmbedding.tour_id == tour.id).delete()
+    db.query(Wishlist).filter(Wishlist.tour_id == tour.id).delete()
+    db.query(TourRevision).filter(TourRevision.tour_id == tour.id).delete()
+
+    has_history = (
+        db.query(Booking.id).filter(Booking.tour_id == tour.id).first() is not None
+        or db.query(Review.id).filter(Review.tour_id == tour.id).first() is not None
+        or db.query(PassportStamp.id).filter(PassportStamp.tour_id == tour.id).first() is not None
+    )
+
+    if not has_history:
+        db.query(TourSession).filter(TourSession.tour_id == tour.id).delete()
+        db.delete(tour)
+        hard_deleted = True
+    else:
+        for sess in sessions:
+            if sess.status in ("open", "full") or ensure_utc(sess.start_at) > now:
+                sess.is_locked = True
+                if sess.status in ("open", "full"):
+                    sess.status = "cancelled"
+        tour.status = "deleted"
+        tour.is_active = False
+        tour.auto_delete_at = None
+        tour.deleted_at = now
+        hard_deleted = False
+
+    write_audit_log(
+        db,
+        actor_id=actor_id,
+        action="DELETE",
+        entity_type="tour",
+        entity_id=tour.id,
+        old_value={
+            "title": old_title,
+            "status": old_status,
+            "provider_id": provider_id,
+        },
+        new_value={
+            "hard_deleted": hard_deleted,
+            "reason": reason,
+            "cancelled_bookings": cancelled_bookings,
+        },
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    if cancelled_bookings > 0:
+        relay_pending_events(db)
+    db.flush()
+    return {
+        "tour_id": tour.id,
+        "hard_deleted": hard_deleted,
+        "cancelled_bookings": cancelled_bookings,
+    }
+
+
+def purge_expired_rejected_tours(db: Session) -> int:
+    """Purge all rejected tours whose 10-second auto_delete_at deadline has elapsed."""
+    ensure_tour_schema(db.get_bind())
+    now = utc_now()
+    expired = (
+        db.query(Tour)
+        .filter(
+            Tour.status == "rejected",
+            Tour.auto_delete_at.is_not(None),
+            Tour.auto_delete_at <= now,
+        )
+        .all()
+    )
+    if not expired:
+        return 0
+    count = 0
+    for tour in expired:
+        delete_tour_cascade(
+            db,
+            tour,
+            actor_id=None,
+            reason="Tự động xóa sau 10 giây do bị từ chối kiểm duyệt.",
+        )
+        count += 1
+    db.commit()
+    return count

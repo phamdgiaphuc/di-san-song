@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import {
   AdminApiError,
@@ -38,6 +38,16 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPromptState | null>(null);
+  const promptResolvedRef = useRef(false);
+
+  const settleConfirm = useCallback((ok: boolean) => {
+    if (promptResolvedRef.current) return;
+    promptResolvedRef.current = true;
+    setConfirmPrompt((cur) => {
+      cur?.resolve(ok);
+      return null;
+    });
+  }, []);
 
   const restoreSession = useCallback(async () => {
     const { token } = getAdminSession();
@@ -77,13 +87,12 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!confirmPrompt) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        confirmPrompt.resolve(false);
-        setConfirmPrompt(null);
+        settleConfirm(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmPrompt]);
+  }, [confirmPrompt, settleConfirm]);
 
   const login = async (email: string, password: string) => {
     try {
@@ -118,7 +127,13 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
 
   const confirmAction = (actionTitle: string) => {
     return new Promise<boolean>((resolve) => {
-      setConfirmPrompt({ title: actionTitle, resolve });
+      setConfirmPrompt((prev) => {
+        if (prev && !promptResolvedRef.current) {
+          prev.resolve(false);
+        }
+        promptResolvedRef.current = false;
+        return { title: actionTitle, resolve };
+      });
     });
   };
 
@@ -155,10 +170,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  confirmPrompt.resolve(false);
-                  setConfirmPrompt(null);
-                }}
+                onClick={() => settleConfirm(false)}
                 aria-label="Đóng hộp thoại"
                 className="p-1 text-night-text hover:text-white cursor-pointer"
               >
@@ -178,10 +190,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    confirmPrompt.resolve(false);
-                    setConfirmPrompt(null);
-                  }}
+                  onClick={() => settleConfirm(false)}
                   className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
                 >
                   Hủy bỏ
@@ -189,10 +198,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   autoFocus
-                  onClick={() => {
-                    confirmPrompt.resolve(true);
-                    setConfirmPrompt(null);
-                  }}
+                  onClick={() => settleConfirm(true)}
                   className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-2xs cursor-pointer"
                 >
                   Xác nhận thực thi

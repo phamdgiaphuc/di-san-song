@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
@@ -20,6 +21,82 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.common.db import Base
 from src.common.time_utils import utc_now
+
+logger = logging.getLogger(__name__)
+_ensured_tour_engines: set[int] = set()
+
+
+def reset_tour_schema_cache() -> None:
+    _ensured_tour_engines.clear()
+
+
+def ensure_tour_schema(eng) -> bool:
+    """Idempotently ensure new tour & tour_revision columns/indexes exist on SQLite & Postgres."""
+    if eng is None:
+        return False
+    eid = id(eng)
+    if eid in _ensured_tour_engines:
+        return True
+
+    if eng.dialect.name == "postgresql":
+        try:
+            with eng.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64)")
+                )
+                conn.execute(
+                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS auto_delete_at TIMESTAMPTZ")
+                )
+                conn.execute(
+                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ")
+                )
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tours_provider_idem "
+                        "ON tours (provider_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE tour_revisions "
+                        "ADD COLUMN IF NOT EXISTS previous_status VARCHAR(20) NOT NULL DEFAULT 'published'"
+                    )
+                )
+        except Exception as exc:
+            logger.warning("Failed to ensure tour schema on Postgres: %s", exc)
+            raise
+    elif eng.dialect.name == "sqlite":
+        with eng.begin() as conn:
+            tour_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(tours)")).fetchall()
+            }
+            if tour_cols:
+                if "idempotency_key" not in tour_cols:
+                    conn.execute(text("ALTER TABLE tours ADD COLUMN idempotency_key VARCHAR(64)"))
+                if "auto_delete_at" not in tour_cols:
+                    conn.execute(text("ALTER TABLE tours ADD COLUMN auto_delete_at DATETIME"))
+                if "deleted_at" not in tour_cols:
+                    conn.execute(text("ALTER TABLE tours ADD COLUMN deleted_at DATETIME"))
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tours_provider_idem "
+                        "ON tours (provider_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+                    )
+                )
+            rev_cols = {
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(tour_revisions)")).fetchall()
+            }
+            if rev_cols and "previous_status" not in rev_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE tour_revisions "
+                        "ADD COLUMN previous_status VARCHAR(20) NOT NULL DEFAULT 'published'"
+                    )
+                )
+
+    _ensured_tour_engines.add(eid)
+    return True
 
 
 class Provider(Base):
@@ -90,6 +167,14 @@ class Tour(Base):
         CheckConstraint("price_per_person > 0", name="ck_tours_price_pos"),
         CheckConstraint("max_capacity > 0", name="ck_tours_capacity_pos"),
         CheckConstraint("duration_minutes > 0", name="ck_tours_duration_pos"),
+        Index(
+            "uq_tours_provider_idem",
+            "provider_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -110,8 +195,15 @@ class Tour(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=120, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), default="draft", nullable=False, index=True
-    )  # draft|pending_review|published|suspended|archived
+    )  # draft|pending_review|published|suspended|archived|rejected|deleted
     review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    auto_delete_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     highlights: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
@@ -161,6 +253,9 @@ class TourRevision(Base):
     status: Mapped[str] = mapped_column(
         String(20), default="pending", nullable=False
     )  # pending|approved|rejected
+    previous_status: Mapped[str] = mapped_column(
+        String(20), default="published", nullable=False
+    )
     review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(

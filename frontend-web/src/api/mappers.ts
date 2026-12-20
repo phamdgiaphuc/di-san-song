@@ -60,6 +60,7 @@ export function mapTour(raw: any): Tour {
     imageUrl: raw.image_url || undefined,
     status: raw.status || 'published',
     reviewNotes: raw.review_notes || undefined,
+    autoDeleteAt: raw.auto_delete_at || undefined,
     hasPendingRevision: Boolean(raw.has_pending_revision),
     isActive: Boolean(raw.is_active ?? true),
     groupDiscountMinGuests: raw.group_discount_min_guests ?? undefined,

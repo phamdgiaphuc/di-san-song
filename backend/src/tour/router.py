@@ -2,7 +2,7 @@ import os
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 from vercel.api import session as vercel_session
 from vercel.blob import (
@@ -24,6 +24,7 @@ from src.common.config import get_settings
 from src.common.db import get_db
 from src.common.errors import AppError
 
+from .deletion import purge_expired_rejected_tours
 from .models import Provider, Tour, TourRevision, TourSession
 from .schemas import (
     CreateRecurringSlotsRequest,
@@ -147,9 +148,10 @@ def get_my_provider_dashboard_data(
     db: Session = Depends(get_db),
 ):
     _, provider = ctx
+    purge_expired_rejected_tours(db)
     tours = (
         db.query(Tour)
-        .filter(Tour.provider_id == provider.id)
+        .filter(Tour.provider_id == provider.id, Tour.status != "deleted")
         .order_by(Tour.created_at.desc())
         .all()
     )
@@ -160,8 +162,8 @@ def get_my_provider_dashboard_data(
         .order_by(TourSession.date.asc(), TourSession.start_time.asc())
         .all()
     )
-    pending = {
-        r.tour_id
+    pending_revs = {
+        r.tour_id: r.payload
         for r in db.query(TourRevision)
         .filter(TourRevision.provider_id == provider.id, TourRevision.status == "pending")
         .all()
@@ -169,7 +171,11 @@ def get_my_provider_dashboard_data(
     return {
         "provider": serialize_provider(provider, include_private=True),
         "tours": [
-            {**serialize_tour(t, include_private=True), "has_pending_revision": t.id in pending}
+            {
+                **serialize_tour(t, include_private=True),
+                "has_pending_revision": t.id in pending_revs,
+                "pending_changes": pending_revs.get(t.id),
+            }
             for t in tours
         ],
         "slots": [serialize_session(s) for s in slots],
@@ -179,11 +185,18 @@ def get_my_provider_dashboard_data(
 @router.post("/api/v1/provider/tours", status_code=201)
 def provider_create_tour(
     body: CreateTourRequest,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
     db: Session = Depends(get_db),
 ):
     _, provider = ctx
-    return {"tour": create_provider_tour(db, provider, body)}
+    tour_out, is_replay = create_provider_tour(
+        db, provider, body, idempotency_key=idempotency_key
+    )
+    if is_replay:
+        response.status_code = 200
+    return {"tour": tour_out, "idempotent_replay": is_replay}
 
 
 @router.patch("/api/v1/provider/tours/{tour_id}")

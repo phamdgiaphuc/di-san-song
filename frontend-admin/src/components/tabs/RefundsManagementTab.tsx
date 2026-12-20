@@ -11,6 +11,7 @@ export function RefundsManagementTab() {
   const [dryRuns, setDryRuns] = useState<Record<string, any>>({});
   const [reconcilingId, setReconcilingId] = useState<string | null>(null);
   const [gatewayRefInput, setGatewayRefInput] = useState('');
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -28,6 +29,8 @@ export function RefundsManagementTab() {
   }, [load]);
 
   const handleDryRun = async (refundId: string) => {
+    if (busyKey) return;
+    setBusyKey(refundId);
     setMsg(null);
     try {
       const res = await adminFetch(`/api/v1/admin/refunds/${refundId}/dry-run`, {
@@ -40,10 +43,13 @@ export function RefundsManagementTab() {
       });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Dry-run thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleDecide = async (refund: any, action: 'approve' | 'reject') => {
+    if (busyKey) return;
     const dry = dryRuns[refund.id];
     const needsDryRun = Boolean(refund.requires_dry_run ?? refund.requires_dual_approval);
     if (action === 'approve' && needsDryRun && !dry?.preview_token) {
@@ -59,6 +65,7 @@ export function RefundsManagementTab() {
       ))
     )
       return;
+    setBusyKey(refund.id);
     setMsg(null);
     try {
       const res = await adminFetch(`/api/v1/admin/refunds/${refund.id}`, {
@@ -77,11 +84,15 @@ export function RefundsManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleProcessApproved = async () => {
+    if (busyKey) return;
     if (!(await confirmAction('Thực thi giải ngân các lệnh hoàn tiền đã duyệt (approved)'))) return;
+    setBusyKey('process-approved');
     setMsg(null);
     try {
       const res = await adminFetch('/api/v1/admin/refunds/process-approved', {
@@ -96,16 +107,20 @@ export function RefundsManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thực thi giải ngân thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const submitReconcile = async (refundId: string, outcome: 'done' | 'failed') => {
+    if (busyKey) return;
     const gatewayId = outcome === 'done' ? gatewayRefInput.trim() : undefined;
     if (outcome === 'done' && !gatewayId) {
       setMsg({ ok: false, text: 'Vui lòng nhập mã giao dịch hoàn tiền từ cổng thanh toán.' });
       return;
     }
     if (!(await confirmAction(`Đối soát hoàn tiền (${outcome})`))) return;
+    setBusyKey(refundId);
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/refunds/${refundId}/reconcile`, {
@@ -122,11 +137,15 @@ export function RefundsManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Đối soát thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleRetry = async (refundId: string) => {
+    if (busyKey) return;
     if (!(await confirmAction('Đưa lệnh hoàn tiền thất bại về pending để duyệt lại'))) return;
+    setBusyKey(refundId);
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/refunds/${refundId}/retry`, {
@@ -137,6 +156,8 @@ export function RefundsManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thử lại hoàn tiền thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -153,8 +174,9 @@ export function RefundsManagementTab() {
         actions={
           <button
             type="button"
+            disabled={busyKey === 'process-approved'}
             onClick={handleProcessApproved}
-            className="px-4 min-h-10 py-2 rounded-xl bg-night hover:bg-night-elevated text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="px-4 min-h-10 py-2 rounded-xl bg-night hover:bg-night-elevated disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 text-[#F0C66F]" />
             <span>Chạy giải ngân lệnh Approved</span>
@@ -211,8 +233,9 @@ export function RefundsManagementTab() {
                       <>
                         <button
                           type="button"
+                          disabled={busyKey === r.id}
                           onClick={() => handleDryRun(r.id)}
-                          className={`px-3 min-h-10 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                          className={`px-3 min-h-10 py-1.5 rounded-xl border text-xs font-semibold disabled:opacity-50 cursor-pointer ${
                             dry
                               ? 'border-success-border bg-success-soft text-success-strong'
                               : 'border-border bg-canvas text-ink hover:border-accent'
@@ -222,6 +245,7 @@ export function RefundsManagementTab() {
                         </button>
                         <button
                           type="button"
+                          disabled={busyKey === r.id}
                           onClick={() => handleDecide(r, 'approve')}
                           className="px-3.5 min-h-10 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -232,8 +256,9 @@ export function RefundsManagementTab() {
                         </button>
                         <button
                           type="button"
+                          disabled={busyKey === r.id}
                           onClick={() => handleDecide(r, 'reject')}
-                          className="px-3 min-h-10 py-1.5 rounded-xl border border-danger-border bg-danger-soft text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-3 min-h-10 py-1.5 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Từ chối</span>

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Calendar, Eye, EyeOff, Lock, Pencil, Plus, Send, Sparkles, Unlock, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Eye, EyeOff, Info, Lock, Pencil, Plus, Send, Sparkles, Unlock, Upload } from 'lucide-react';
 import { aiTourDraft } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory, type Tour, type TourSlot } from '../../types/domain';
@@ -15,6 +15,8 @@ const TOUR_STATUS_BADGE: Record<Tour['status'], { label: string; cls: string }> 
   published: { label: 'Đang phát hành', cls: 'bg-success-soft text-success-strong' },
   suspended: { label: 'Tạm đình chỉ', cls: 'bg-danger-soft text-danger' },
   archived: { label: 'Đã lưu trữ', cls: 'bg-neutral-soft text-neutral' },
+  rejected: { label: 'Bị từ chối (chờ xóa)', cls: 'bg-danger-soft text-danger' },
+  deleted: { label: 'Đã xóa', cls: 'bg-danger-soft text-danger' },
 };
 
 export function ProviderToursTab({
@@ -49,18 +51,51 @@ export function ProviderToursTab({
   const [highlightsText, setHighlightsText] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [savingTour, setSavingTour] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [tourError, setTourError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showAiDraftBox, setShowAiDraftBox] = useState(false);
   const [aiNotes, setAiNotes] = useState('');
   const [aiDrafting, setAiDrafting] = useState(false);
   const [aiNotice, setAiNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const [slotTourId, setSlotTourId] = useState(tours[0]?.id || '');
+  const slotEligibleTours = useMemo(
+    () =>
+      tours.filter(
+        (t) =>
+          t.status !== 'archived' &&
+          t.status !== 'suspended' &&
+          t.status !== 'rejected' &&
+          t.status !== 'deleted'
+      ),
+    [tours]
+  );
+
+  const [slotTourId, setSlotTourId] = useState(slotEligibleTours[0]?.id || '');
   const [slotDate, setSlotDate] = useState(() => getVnDateString(1));
   const [slotTime, setSlotTime] = useState('09:00');
   const [slotCapacity, setSlotCapacity] = useState(12);
   const [showRecurring, setShowRecurring] = useState(false);
+  const [creatingSlot, setCreatingSlot] = useState(false);
+  const [creatingRecurring, setCreatingRecurring] = useState(false);
   const [slotError, setSlotError] = useState<string | null>(null);
+
+  const savingTourRef = useRef(false);
+  const creatingSlotRef = useRef(false);
+  const tourCreateIdemRef = useRef<{ sig: string; key: string } | null>(null);
+
+  useEffect(() => {
+    if (
+      slotEligibleTours.length > 0 &&
+      !slotEligibleTours.some((t) => t.id === slotTourId)
+    ) {
+      setSlotTourId(slotEligibleTours[0].id);
+    }
+  }, [slotEligibleTours, slotTourId]);
+
+  const editingTour = editingTourId ? tours.find((t) => t.id === editingTourId) || null : null;
+  const isProviderApproved = currentProvider?.verificationStatus === 'approved';
 
   const startCreate = () => {
     setEditingTourId(null);
@@ -76,6 +111,7 @@ export function ProviderToursTab({
     setShowAiDraftBox(false);
     setAiNotes('');
     setAiNotice(null);
+    tourCreateIdemRef.current = null;
     setShowTourForm(true);
   };
 
@@ -157,7 +193,9 @@ export function ProviderToursTab({
 
   const handleSaveTour = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingTourRef.current || uploading) return;
     setTourError(null);
+    setActionMsg(null);
     const parsedPrice = Number(price);
     const parsedDuration = Number(duration);
     const parsedCapacity = Number(capacity);
@@ -175,33 +213,96 @@ export function ProviderToursTab({
       return;
     }
 
+    const highlights = parseTourHighlights(highlightsText);
     const payload = {
-      title,
+      title: title.trim(),
       craft,
       durationMinutes: parsedDuration,
       pricePerPerson: parsedPrice,
       maxCapacity: parsedCapacity,
-      description: desc,
-      highlights: parseTourHighlights(highlightsText),
+      description: desc.trim(),
+      highlights,
       imageUrl: imageUrl || undefined,
-      submitForReview: currentProvider?.verificationStatus === 'approved',
+      submitForReview: isProviderApproved,
     };
 
-    const res = editingTourId
-      ? await updateProviderTour({ ...payload, tourId: editingTourId })
-      : await createProviderTour(payload);
-
-    if (res.ok === false && 'error' in res) {
-      setTourError(res.error);
-      return;
+    let idemKey: string | undefined;
+    if (!editingTourId) {
+      const sig = JSON.stringify(payload);
+      if (!tourCreateIdemRef.current || tourCreateIdemRef.current.sig !== sig) {
+        const rand =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID().replace(/-/g, '').slice(0, 20)
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        tourCreateIdemRef.current = { sig, key: `tour-${rand}` };
+      }
+      idemKey = tourCreateIdemRef.current.key;
     }
-    setShowTourForm(false);
+
+    savingTourRef.current = true;
+    setSavingTour(true);
+    try {
+      const res = editingTourId
+        ? await updateProviderTour({ ...payload, tourId: editingTourId })
+        : await createProviderTour({ ...payload, idempotencyKey: idemKey });
+
+      if (res.ok === false && 'error' in res) {
+        setTourError(res.error);
+        return;
+      }
+      tourCreateIdemRef.current = null;
+      setShowTourForm(false);
+      setActionMsg({
+        ok: true,
+        text: editingTourId
+          ? 'Đã gửi bản cập nhật tour. Tour đang ở trạng thái chờ Admin duyệt và tạm ẩn khỏi khách hàng.'
+          : 'Đã tạo tour mới và gửi Hội đồng kiểm duyệt.',
+      });
+    } finally {
+      savingTourRef.current = false;
+      setSavingTour(false);
+    }
+  };
+
+  const handleToggleTourActive = async (tourId: string) => {
+    if (busyActionId) return;
+    setBusyActionId(`toggle-${tourId}`);
+    setActionMsg(null);
+    try {
+      await toggleTourActive(tourId);
+    } catch (err) {
+      setActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Không thể thay đổi trạng thái hiển thị tour.',
+      });
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleSubmitTourForReview = async (tourId: string) => {
+    if (busyActionId) return;
+    setBusyActionId(`submit-${tourId}`);
+    setActionMsg(null);
+    try {
+      const res = await submitTourForReview(tourId);
+      if (!res.ok) {
+        setActionMsg({ ok: false, text: res.error || 'Không thể gửi duyệt tour.' });
+      } else {
+        setActionMsg({ ok: true, text: 'Đã gửi tour cho Admin kiểm duyệt.' });
+      }
+    } finally {
+      setBusyActionId(null);
+    }
   };
 
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetTourId = slotTourId || tours[0]?.id;
+    if (creatingSlotRef.current) return;
+    const targetTourId = slotTourId || slotEligibleTours[0]?.id;
     if (!targetTourId) return;
+    creatingSlotRef.current = true;
+    setCreatingSlot(true);
     setSlotError(null);
     try {
       await createProviderSlot({
@@ -212,6 +313,35 @@ export function ProviderToursTab({
       });
     } catch (err) {
       setSlotError(err instanceof Error ? err.message : 'Không thể mở suất.');
+    } finally {
+      creatingSlotRef.current = false;
+      setCreatingSlot(false);
+    }
+  };
+
+  const handleUpdateSlotCapacity = async (slotId: string, delta: number) => {
+    if (busyActionId) return;
+    setBusyActionId(`slot-${slotId}`);
+    setSlotError(null);
+    try {
+      await updateSlotCapacity(slotId, delta);
+    } catch (err) {
+      setSlotError(err instanceof Error ? err.message : 'Không thể điều chỉnh sức chứa suất.');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleToggleSlotLocked = async (slotId: string) => {
+    if (busyActionId) return;
+    setBusyActionId(`slot-${slotId}`);
+    setSlotError(null);
+    try {
+      await toggleSlotLocked(slotId);
+    } catch (err) {
+      setSlotError(err instanceof Error ? err.message : 'Không thể khóa/mở khóa suất.');
+    } finally {
+      setBusyActionId(null);
     }
   };
 
@@ -228,13 +358,28 @@ export function ProviderToursTab({
         </div>
         <button
           type="button"
+          disabled={!isProviderApproved}
           onClick={startCreate}
-          className="px-4 min-h-11 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          title={!isProviderApproved ? 'Hồ sơ làng nghề cần được Admin duyệt trước khi tạo tour' : undefined}
+          className="px-4 min-h-11 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Thiết kế trải nghiệm mới</span>
         </button>
       </div>
+
+      {actionMsg && (
+        <p
+          role="status"
+          className={`text-xs font-medium px-3.5 py-2.5 rounded-xl border ${
+            actionMsg.ok
+              ? 'text-success-strong bg-success-soft border-success-border'
+              : 'text-danger bg-danger-soft border-danger-border'
+          }`}
+        >
+          {actionMsg.text}
+        </p>
+      )}
 
       {/* Tour Authoring Form */}
       {showTourForm && (
@@ -266,6 +411,17 @@ export function ProviderToursTab({
               </button>
             </div>
           </div>
+
+          {editingTour && (editingTour.status === 'published' || editingTour.status === 'suspended') && (
+            <div className="rounded-2xl border border-warning-border bg-warning-soft p-3.5 text-xs text-warning-strong flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Khi lưu cập nhật, tour sẽ chuyển về trạng thái <strong>Chờ duyệt</strong> và tạm ẩn
+                khỏi giao diện khách hàng cho đến khi Admin phê duyệt (nếu bị từ chối, tour giữ
+                nguyên thông tin ban đầu).
+              </p>
+            </div>
+          )}
 
           {aiNotice && (
             <p
@@ -440,12 +596,14 @@ export function ProviderToursTab({
           <div className="flex items-center gap-2.5 pt-1">
             <button
               type="submit"
-              className="px-5 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+              disabled={savingTour || uploading}
+              className="px-5 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
             >
-              Lưu trải nghiệm
+              {savingTour ? 'Đang lưu...' : 'Lưu trải nghiệm'}
             </button>
             <button
               type="button"
+              disabled={savingTour}
               onClick={() => setShowTourForm(false)}
               className="px-4 min-h-11 py-2.5 rounded-xl border border-border text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
             >
@@ -508,36 +666,46 @@ export function ProviderToursTab({
 
               <div className="mt-auto px-5 py-3 bg-cream/60 border-t border-border-warm flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => startEdit(t)}
-                    className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent text-xs font-medium text-ink cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3 text-accent" />
-                    <span>Chỉnh sửa</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleTourActive(t.id)}
-                    className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent text-xs font-medium text-ink cursor-pointer"
-                  >
-                    {t.isActive ? (
-                      <>
-                        <EyeOff className="w-3 h-3" /> Ẩn tạm
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="w-3 h-3 text-success" /> Hiện lại
-                      </>
+                  {t.status !== 'pending_review' &&
+                    t.status !== 'rejected' &&
+                    t.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => startEdit(t)}
+                        className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent text-xs font-medium text-ink cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3 text-accent" />
+                        <span>Chỉnh sửa</span>
+                      </button>
                     )}
-                  </button>
+                  {t.status !== 'suspended' &&
+                    t.status !== 'archived' &&
+                    t.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        disabled={busyActionId === `toggle-${t.id}`}
+                        onClick={() => void handleToggleTourActive(t.id)}
+                        className="inline-flex items-center gap-1 px-3 min-h-9 py-1.5 rounded-lg border border-border bg-surface hover:border-accent disabled:opacity-50 text-xs font-medium text-ink cursor-pointer"
+                      >
+                        {t.isActive ? (
+                          <>
+                            <EyeOff className="w-3 h-3" /> Ẩn tạm
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3 h-3 text-success" /> Hiện lại
+                          </>
+                        )}
+                      </button>
+                    )}
                 </div>
 
-                {t.status === 'draft' && currentProvider?.verificationStatus === 'approved' && (
+                {t.status === 'draft' && isProviderApproved && (
                   <button
                     type="button"
-                    onClick={() => submitTourForReview(t.id)}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+                    disabled={busyActionId === `submit-${t.id}`}
+                    onClick={() => void handleSubmitTourForReview(t.id)}
+                    className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Gửi duyệt xuất bản</span>
@@ -576,11 +744,11 @@ export function ProviderToursTab({
               Trải nghiệm
             </label>
             <select
-              value={slotTourId || tours[0]?.id || ''}
+              value={slotTourId || slotEligibleTours[0]?.id || ''}
               onChange={(e) => setSlotTourId(e.target.value)}
               className="w-full h-10 px-3 rounded-xl bg-surface border border-border text-xs text-ink"
             >
-              {tours.map((t) => (
+              {slotEligibleTours.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.title}
                 </option>
@@ -625,23 +793,29 @@ export function ProviderToursTab({
             </div>
             <button
               type="submit"
-              className="flex-1 h-10 self-end rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+              disabled={creatingSlot || slotEligibleTours.length === 0}
+              className="flex-1 h-10 self-end rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
             >
-              Mở
+              {creatingSlot ? '...' : 'Mở'}
             </button>
           </div>
         </form>
 
         {showRecurring && (
           <RecurringSlotForm
-            tours={tours}
+            tours={slotEligibleTours}
+            submitting={creatingRecurring}
             onGenerate={async (inp) => {
+              if (creatingRecurring) return;
+              setCreatingRecurring(true);
               setSlotError(null);
               try {
                 await createRecurringProviderSlots(inp);
                 setShowRecurring(false);
               } catch (err) {
                 setSlotError(err instanceof Error ? err.message : 'Không thể tạo lịch suất.');
+              } finally {
+                setCreatingRecurring(false);
               }
             }}
             onClose={() => setShowRecurring(false)}
@@ -694,22 +868,25 @@ export function ProviderToursTab({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => updateSlotCapacity(s.id, -1)}
-                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent font-mono cursor-pointer"
+                    disabled={busyActionId === `slot-${s.id}`}
+                    onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
+                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
                   >
                     -1 chỗ
                   </button>
                   <button
                     type="button"
-                    onClick={() => updateSlotCapacity(s.id, 1)}
-                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent font-mono cursor-pointer"
+                    disabled={busyActionId === `slot-${s.id}`}
+                    onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
+                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
                   >
                     +1 chỗ
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleSlotLocked(s.id)}
-                    className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                    disabled={busyActionId === `slot-${s.id}`}
+                    onClick={() => void handleToggleSlotLocked(s.id)}
+                    className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium disabled:opacity-50 cursor-pointer ${
                       s.isLocked
                         ? 'border-success-border bg-success-soft text-success-strong'
                         : 'border-border bg-canvas text-ink hover:border-accent'

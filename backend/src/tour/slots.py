@@ -32,11 +32,11 @@ def create_provider_slot(
     db: Session, provider: Provider, *, tour_id: str, date_str: str, start_time: str, capacity: int
 ) -> dict[str, Any]:
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
-    if tour.status in ("archived", "suspended"):
+    if tour.status in ("archived", "suspended", "rejected"):
         raise AppError(409, "BAD_STATE", f"Không thể tạo suất cho tour ở trạng thái {tour.status}.")
 
     start_at = _parse_future_slot_start(date_str, start_time)
@@ -87,11 +87,11 @@ def create_recurring_slots(
     capacity: int,
 ) -> list[dict[str, Any]]:
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
-    if tour.status in ("archived", "suspended"):
+    if tour.status in ("archived", "suspended", "rejected"):
         raise AppError(409, "BAD_STATE", f"Không thể tạo suất lặp lại cho tour ở trạng thái {tour.status}.")
 
     try:
@@ -154,7 +154,9 @@ def toggle_slot_locked(db: Session, provider: Provider, slot_id: str) -> dict[st
     if not slot:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy suất trải nghiệm.")
     tour = db.query(Tour).filter(Tour.id == slot.tour_id).first()
-    if not tour or tour.provider_id != provider.id:
+    if not tour or tour.status == "deleted":
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy suất trải nghiệm.")
+    if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
     if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
         raise AppError(409, "BAD_STATE", "Không thể khóa hoặc mở khóa suất đã bắt đầu, đã đóng hoặc đã hủy.")
@@ -170,7 +172,9 @@ def update_slot_capacity(
     if not slot:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy suất trải nghiệm.")
     tour = db.query(Tour).filter(Tour.id == slot.tour_id).first()
-    if not tour or tour.provider_id != provider.id:
+    if not tour or tour.status == "deleted":
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy suất trải nghiệm.")
+    if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
     if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
         raise AppError(409, "BAD_STATE", "Không thể điều chỉnh sức chứa cho suất đã bắt đầu, đã đóng hoặc đã hủy.")

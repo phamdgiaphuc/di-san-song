@@ -77,6 +77,7 @@ def init_db(target_engine=None) -> None:
     from src.tour import models as _tour_models  # noqa: F401
 
     Base.metadata.create_all(bind=eng)
+    _tour_models.ensure_tour_schema(eng)
 
     if eng.dialect.name == "sqlite":
         with eng.begin() as conn:

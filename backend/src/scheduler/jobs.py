@@ -15,6 +15,7 @@ from src.outbox.service import enqueue_event, relay_pending_events
 from src.payment.models import Payment
 from src.passport.service import refresh_rankings_if_stale
 from src.payment.service import finalize_completed_refunds, process_approved_refunds
+from src.tour.deletion import purge_expired_rejected_tours
 from src.tour.models import TourSession
 from src.tour.service import release_seats
 
@@ -126,6 +127,7 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
 
 
 def run_all_jobs(db: Session) -> dict[str, Any]:
+    purged_rejected = purge_expired_rejected_tours(db)
     expired = sweep_expired_holds(db)
     lifecycle = update_session_lifecycle(db)
     completed_refunds = process_approved_refunds(db)
@@ -142,6 +144,7 @@ def run_all_jobs(db: Session) -> dict[str, Any]:
         db.rollback()
         embeddings_refreshed = 0
     return {
+        "rejected_tours_purged": purged_rejected,
         "expired_holds": expired,
         "sessions_closed": lifecycle["closed"],
         "bookings_no_show": lifecycle["no_show"],

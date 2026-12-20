@@ -60,3 +60,8 @@ class UpdatePoliciesBody(BaseModel):
 class TourRevisionReviewBody(BaseModel):
     action: Literal["approve", "reject"]
     notes: str | None = None
+
+
+class TourDeleteBody(BaseModel):
+    confirm_title: str | None = None
+    reason: str | None = None

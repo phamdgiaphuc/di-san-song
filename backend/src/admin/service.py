@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -14,7 +15,8 @@ from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
-from src.tour.models import Provider, Tour, TourRevision, TourSession, Wishlist
+from src.tour.deletion import delete_tour_cascade
+from src.tour.models import Provider, Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
 from src.tour.service import (
     apply_tour_changes,
     release_seats,
@@ -22,6 +24,8 @@ from src.tour.service import (
     serialize_revision,
     serialize_tour,
 )
+
+REJECTED_TOUR_AUTO_DELETE_SECONDS = 10
 
 ALLOWED_CONFIG_KEYS = {
     "default_commission_rate",
@@ -121,8 +125,9 @@ def moderate_tour_action(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
+    ensure_tour_schema(db.get_bind())
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
     owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
@@ -142,30 +147,61 @@ def moderate_tour_action(
     if action not in audit_action_map:
         raise AppError(422, "VALIDATION_ERROR", "Hành động kiểm duyệt tour không hợp lệ.")
 
+    # If this tour has a pending update revision, publish/reject delegates to review_tour_revision
+    # so approving applies the update and rejecting restores the original tour intact.
+    pending_rev = (
+        db.query(TourRevision)
+        .filter(TourRevision.tour_id == tour.id, TourRevision.status == "pending")
+        .first()
+    )
+    if pending_rev and action in ("publish", "reject"):
+        res = review_tour_revision(
+            db,
+            tour_id=tour.id,
+            admin_id=admin_id,
+            action="approve" if action == "publish" else "reject",
+            notes=notes,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return res["tour"]
+
     if action == "publish":
         if tour.status not in ("pending_review", "draft"):
             raise AppError(409, "BAD_STATE", f"Không thể duyệt xuất bản từ trạng thái {tour.status}.")
         tour.status = "published"
         tour.is_active = True  # approval puts it live, even if the provider had hidden the draft
         tour.published_at = utc_now()
+        tour.auto_delete_at = None
     elif action == "reject":
+        if tour.status not in ("pending_review", "draft"):
+            raise AppError(409, "BAD_STATE", f"Không thể từ chối tour từ trạng thái {tour.status}.")
         if not (notes or "").strip():
             raise AppError(422, "VALIDATION_ERROR", "Bắt buộc nhập lý do từ chối tour.")
-        tour.status = "draft"
+        tour.status = "rejected"
+        tour.is_active = False
+        tour.auto_delete_at = utc_now() + timedelta(seconds=REJECTED_TOUR_AUTO_DELETE_SECONDS)
     elif action == "suspend":
         if tour.status != "published":
             raise AppError(409, "BAD_STATE", "Chỉ có thể tạm đình chỉ tour đang published.")
         tour.status = "suspended"
+        tour.auto_delete_at = None
     elif action == "reinstate":
         if tour.status != "suspended":
             raise AppError(409, "BAD_STATE", "Chỉ có thể khôi phục tour đang suspended.")
         tour.status = "published"
+        tour.auto_delete_at = None
     elif action == "archive":
         tour.status = "archived"
         tour.is_active = False
+        tour.auto_delete_at = None
 
     if notes is not None:
         tour.review_notes = notes.strip() or None
+
+    new_val: dict[str, Any] = {"status": tour.status, "review_notes": tour.review_notes}
+    if tour.status == "rejected" and tour.auto_delete_at is not None:
+        new_val["auto_delete_at"] = to_utc_iso(tour.auto_delete_at)
 
     write_audit_log(
         db,
@@ -174,7 +210,7 @@ def moderate_tour_action(
         entity_type="tour",
         entity_id=tour.id,
         old_value={"status": old_status},
-        new_value={"status": tour.status, "review_notes": tour.review_notes},
+        new_value=new_val,
         ip_address=ip_address,
         user_agent=user_agent,
     )
@@ -193,10 +229,11 @@ def review_tour_revision(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
+    ensure_tour_schema(db.get_bind())
     if action not in ("approve", "reject"):
         raise AppError(422, "VALIDATION_ERROR", "Hành động duyệt bản sửa không hợp lệ.")
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
     owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
@@ -214,13 +251,30 @@ def review_tour_revision(
     if action == "reject" and not (notes or "").strip():
         raise AppError(422, "VALIDATION_ERROR", "Bắt buộc nhập lý do từ chối bản sửa.")
 
-    old_value = {"title": tour.title, "price_per_person": tour.price_per_person}
+    now = utc_now()
+    old_value = {
+        "status": tour.status,
+        "title": tour.title,
+        "price_per_person": tour.price_per_person,
+    }
     if action == "approve":
         apply_tour_changes(db, tour, revision.payload)
+        tour.status = "published"
+        tour.is_active = True
+        if not tour.published_at:
+            tour.published_at = now
+        tour.auto_delete_at = None
+        tour.review_notes = (notes or "").strip() or None
+    else:
+        # Rejecting an update preserves the original tour info and restores its previous status.
+        tour.status = revision.previous_status or "published"
+        tour.auto_delete_at = None
+        tour.review_notes = (notes or "").strip()
+
     revision.status = "approved" if action == "approve" else "rejected"
     revision.review_notes = (notes or "").strip() or None
     revision.reviewed_by = admin_id
-    revision.reviewed_at = utc_now()
+    revision.reviewed_at = now
 
     write_audit_log(
         db,
@@ -229,13 +283,63 @@ def review_tour_revision(
         entity_type="tour",
         entity_id=tour.id,
         old_value=old_value,
-        new_value={"revision_id": revision.id, "changes": revision.payload, "notes": revision.review_notes},
+        new_value={
+            "revision_id": revision.id,
+            "status": tour.status,
+            "changes": revision.payload,
+            "notes": revision.review_notes,
+        },
         ip_address=ip_address,
         user_agent=user_agent,
     )
     db.commit()
     db.refresh(tour)
     return {"tour": serialize_tour(tour, include_private=True), "revision": serialize_revision(revision)}
+
+
+def delete_tour_action(
+    db: Session,
+    *,
+    tour_id: str,
+    admin_id: str,
+    confirm_title: str | None = None,
+    reason: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Delete a tour: rejected tours delete immediately; subjective deletions require exact title match."""
+    ensure_tour_schema(db.get_bind())
+    tour = db.query(Tour).filter(Tour.id == tour_id).first()
+    if not tour or tour.status == "deleted":
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
+    provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
+    owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if not provider or not owner or owner.status == "deleted" or owner.deleted_at is not None:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
+
+    if tour.status != "rejected":
+        if (confirm_title or "").strip() != tour.title.strip():
+            raise AppError(
+                422,
+                "VALIDATION_ERROR",
+                "Vui lòng nhập chính xác tên tour để xác nhận xóa.",
+            )
+
+    clean_reason = (reason or "").strip() or (
+        "Xóa tour đã bị từ chối kiểm duyệt."
+        if tour.status == "rejected"
+        else "Xóa tour theo quyết định của Quản trị viên."
+    )
+    res = delete_tour_cascade(
+        db,
+        tour,
+        actor_id=admin_id,
+        reason=clean_reason,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {"ok": True, **res}
 
 
 def admin_user_action(

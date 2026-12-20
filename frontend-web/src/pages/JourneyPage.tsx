@@ -62,6 +62,8 @@ export function JourneyPage({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [zoomQrBooking, setZoomQrBooking] = useState<Booking | null>(null);
   const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const busyBookingRef = useRef(false);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
 
   const handlePendingQrClick = (bk: Booking) => {
@@ -147,30 +149,54 @@ export function JourneyPage({
   };
 
   const handleCancel = async (bookingId: string, policyNote: string) => {
+    if (busyBookingRef.current) return;
+    busyBookingRef.current = true;
+    setBusyBookingId(bookingId);
     setFeedback(null);
-    const res = await cancelBookingByUser(bookingId);
-    setConfirmCancelId(null);
-    setFeedback({ ok: res.ok, text: res.message || policyNote });
+    try {
+      const res = await cancelBookingByUser(bookingId);
+      setConfirmCancelId(null);
+      setFeedback({ ok: res.ok, text: res.message || policyNote });
+    } finally {
+      busyBookingRef.current = false;
+      setBusyBookingId(null);
+    }
   };
 
   const handleReschedule = async (bookingId: string, newSlotId: string) => {
+    if (busyBookingRef.current) return;
+    busyBookingRef.current = true;
+    setBusyBookingId(bookingId);
     setFeedback(null);
-    const res = await rescheduleBooking(bookingId, newSlotId);
-    setFeedback({ ok: res.ok, text: res.message });
-    if (res.ok) setReschedulingId(null);
+    try {
+      const res = await rescheduleBooking(bookingId, newSlotId);
+      setFeedback({ ok: res.ok, text: res.message });
+      if (res.ok) setReschedulingId(null);
+    } finally {
+      busyBookingRef.current = false;
+      setBusyBookingId(null);
+    }
   };
 
   const handleReviewSubmit = async (bookingId: string) => {
+    if (busyBookingRef.current) return;
+    busyBookingRef.current = true;
+    setBusyBookingId(bookingId);
     setFeedback(null);
-    const res = await submitReview(bookingId, rating, comment);
-    if (!res.ok) {
-      setFeedback({ ok: false, text: res.error || 'Không thể gửi đánh giá.' });
-      return;
+    try {
+      const res = await submitReview(bookingId, rating, comment);
+      if (!res.ok) {
+        setFeedback({ ok: false, text: res.error || 'Không thể gửi đánh giá.' });
+        return;
+      }
+      setReviewingId(null);
+      setComment('');
+      setRating(5);
+      setFeedback({ ok: true, text: 'Cảm ơn bạn đã chia sẻ đánh giá cho nghệ nhân!' });
+    } finally {
+      busyBookingRef.current = false;
+      setBusyBookingId(null);
     }
-    setReviewingId(null);
-    setComment('');
-    setRating(5);
-    setFeedback({ ok: true, text: 'Cảm ơn bạn đã chia sẻ đánh giá cho nghệ nhân!' });
   };
 
   const filterTabs: Array<{ id: JourneyFilter; label: string; count: number }> = [
@@ -554,10 +580,11 @@ export function JourneyPage({
                       </button>
                       <button
                         type="button"
+                        disabled={busyBookingId === bk.id}
                         onClick={() => handleCancel(bk.id, policy.policyNote)}
-                        className="px-3.5 min-h-9 rounded-xl bg-danger-strong text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 min-h-9 rounded-xl bg-danger-strong disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
-                        Xác nhận hủy
+                        {busyBookingId === bk.id ? 'Đang hủy...' : 'Xác nhận hủy'}
                       </button>
                     </div>
                   </div>
@@ -574,8 +601,9 @@ export function JourneyPage({
                         <button
                           key={ns.id}
                           type="button"
+                          disabled={busyBookingId === bk.id}
                           onClick={() => handleReschedule(bk.id, ns.id)}
-                          className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent text-xs font-medium text-ink transition-colors cursor-pointer"
+                          className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent disabled:opacity-50 text-xs font-medium text-ink transition-colors cursor-pointer"
                         >
                           {formatSlotDate(ns.date)} · {ns.startTime} (còn {getSlotRemaining(ns)} chỗ)
                         </button>
@@ -619,10 +647,11 @@ export function JourneyPage({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={busyBookingId === bk.id}
                         onClick={() => handleReviewSubmit(bk.id)}
-                        className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+                        className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
-                        Gửi đánh giá xác thực
+                        {busyBookingId === bk.id ? 'Đang gửi...' : 'Gửi đánh giá xác thực'}
                       </button>
                       <button
                         type="button"

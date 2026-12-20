@@ -87,7 +87,9 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
     )
     live_provider_ids = {p.id for p in live_providers}
     all_tours = db.query(Tour).all()
-    live_tours = [t for t in all_tours if t.provider_id in live_provider_ids]
+    live_tours = [
+        t for t in all_tours if t.provider_id in live_provider_ids and t.status != "deleted"
+    ]
     live_tour_ids = {t.id for t in live_tours}
     sessions = db.query(TourSession).all()
     live_sessions = [s for s in sessions if s.tour_id in live_tour_ids]

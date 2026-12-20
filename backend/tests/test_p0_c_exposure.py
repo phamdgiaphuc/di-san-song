@@ -152,20 +152,33 @@ def test_editing_published_tour_creates_revision_and_keeps_live_version(test_env
     pub = test_env["public"]
     tid, title, price, phone = _published_tour_of_provider(test_env)
     tok = login_public(pub, phone, "provider123")["access_token"]
-    res = pub.patch(f"/api/v1/provider/tours/{tid}", headers=_auth(tok), json={"title": "Tiêu đề mới chờ duyệt", "price_per_person": price + 50000})
+    res = pub.patch(
+        f"/api/v1/provider/tours/{tid}",
+        headers=_auth(tok),
+        json={"title": "Tiêu đề mới chờ duyệt", "price_per_person": price + 50000},
+    )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["tour"]["title"] == title and body["tour"]["price_per_person"] == price  # live untouched
+    assert body["tour"]["title"] == title and body["tour"]["price_per_person"] == price  # original untouched
+    assert body["tour"]["status"] == "pending_review"
     assert body["revision"]["status"] == "pending"
-    live = pub.get(f"/api/v1/tours/{tid}").json()["tour"]
-    assert live["title"] == title and live["price_per_person"] == price
-    assert live["status"] == "published"
-    # a second edit replaces the pending revision (one pending per tour)
-    pub.patch(f"/api/v1/provider/tours/{tid}", headers=_auth(tok), json={"title": "Tiêu đề lần hai"})
+    # Hidden from Users while waiting for Admin review
+    assert pub.get(f"/api/v1/tours/{tid}").status_code == 404
+    cat_ids = [t["id"] for t in pub.get("/api/v1/catalog").json()["tours"]]
+    assert tid not in cat_ids
+    # Editing again while pending_review is rejected
+    res_again = pub.patch(
+        f"/api/v1/provider/tours/{tid}",
+        headers=_auth(tok),
+        json={"title": "Tiêu đề lần hai"},
+    )
+    assert res_again.status_code == 409
     with test_env["SessionLocal"]() as s:
         pend = s.query(TourRevision).filter(TourRevision.tour_id == tid, TourRevision.status == "pending").all()
-        assert len(pend) == 1 and pend[0].payload["title"] == "Tiêu đề lần hai"
-        assert pend[0].payload["price_per_person"] == price + 50000  # earlier changed fields merged
+        assert len(pend) == 1
+        assert pend[0].previous_status == "published"
+        assert pend[0].payload["title"] == "Tiêu đề mới chờ duyệt"
+        assert pend[0].payload["price_per_person"] == price + 50000
 
 
 def test_draft_tour_is_still_edited_in_place(test_env):
@@ -190,7 +203,10 @@ def test_admin_reviews_revision(test_env, decision):
     body = {"action": decision, "notes": "ly do" if decision == "reject" else None}
     res = adm.post(f"/api/v1/admin/tours/{tid}/revision", headers=h, json=body)
     assert res.status_code == 200, res.text
-    live = pub.get(f"/api/v1/tours/{tid}").json()["tour"]
+    live_res = pub.get(f"/api/v1/tours/{tid}")
+    assert live_res.status_code == 200
+    live = live_res.json()["tour"]
+    assert live["status"] == "published"
     if decision == "approve":
         assert live["title"] == "Bản sửa được duyệt" and live["price_per_person"] == price + 1000
     else:

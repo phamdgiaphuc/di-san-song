@@ -12,15 +12,23 @@ from src.auth.models import User
 from src.auth.service import build_user_profile
 from src.common.db import get_db
 from src.common.errors import AppError
+from src.tour.deletion import purge_expired_rejected_tours
 from src.tour.models import Provider, Tour, TourRevision
 from src.tour.service import serialize_provider, serialize_tour
 from .service import (
     admin_user_action,
+    delete_tour_action,
     moderate_tour_action,
     review_tour_revision,
     verify_provider_action,
 )
-from .schemas import ProviderVerifyBody, TourModerateBody, UserActionBody, TourRevisionReviewBody
+from .schemas import (
+    ProviderVerifyBody,
+    TourDeleteBody,
+    TourModerateBody,
+    TourRevisionReviewBody,
+    UserActionBody,
+)
 
 
 router = APIRouter()
@@ -107,11 +115,16 @@ def admin_list_tours(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
+    purge_expired_rejected_tours(db)
     q = (
         db.query(Tour)
         .join(Provider, Provider.id == Tour.provider_id)
         .join(User, User.id == Provider.user_id)
-        .filter(User.status != "deleted", User.deleted_at.is_(None))
+        .filter(
+            User.status != "deleted",
+            User.deleted_at.is_(None),
+            Tour.status != "deleted",
+        )
     )
     if status:
         q = q.filter(Tour.status == status)
@@ -124,16 +137,28 @@ def admin_list_tours(
         .all()
     }
     pending_revisions = {
-        r.tour_id: r.payload for r in db.query(TourRevision).filter(TourRevision.status == "pending").all()
+        r.tour_id: r
+        for r in db.query(TourRevision).filter(TourRevision.status == "pending").all()
     }
     out = []
     for t in rows:
         item = serialize_tour(t, include_private=True)
+        rev = pending_revisions.get(t.id)
+        pending_changes = (
+            {k: v for k, v in rev.payload.items() if getattr(t, k) != v}
+            if rev
+            else {}
+        )
+        original_values = (
+            {k: getattr(t, k) for k in pending_changes.keys()}
+            if pending_changes
+            else {}
+        )
         item["provider_name"] = prov_map.get(t.provider_id, "")
-        item["has_pending_revision"] = t.id in pending_revisions
-        item["pending_changes"] = {
-            k: v for k, v in pending_revisions.get(t.id, {}).items() if getattr(t, k) != v
-        }
+        item["has_pending_revision"] = rev is not None
+        item["previous_status"] = rev.previous_status if rev else None
+        item["pending_changes"] = pending_changes
+        item["original_values"] = original_values
         out.append(item)
     return {"data": out}
 
@@ -182,6 +207,24 @@ def admin_review_tour_revision(
         admin_id=principal.user.id,
         action=body.action,
         notes=body.notes,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+
+
+@router.post("/tours/{tour_id}/delete")
+def admin_delete_tour(
+    tour_id: str,
+    body: TourDeleteBody | None = None,
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    return delete_tour_action(
+        db,
+        tour_id=tour_id,
+        admin_id=principal.user.id,
+        confirm_title=body.confirm_title if body else None,
+        reason=body.reason if body else None,
         ip_address=principal.ip_address,
         user_agent=principal.user_agent,
     )

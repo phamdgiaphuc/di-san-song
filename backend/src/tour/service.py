@@ -1,16 +1,18 @@
 import re
 import unicodedata
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import case, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.auth.models import User
 from src.common.errors import AppError
 from src.common.time_utils import to_utc_iso, utc_now
 
-from .models import Category, Provider, Tour, TourRevision, TourSession
+from .models import Category, Provider, Tour, TourRevision, TourSession, ensure_tour_schema
 
 CRAFT_TO_CATEGORY = {
     "Gốm": "gom",
@@ -101,6 +103,7 @@ def serialize_tour(t: Tour, include_private: bool = False) -> dict[str, Any]:
     }
     if include_private:
         data["review_notes"] = t.review_notes
+        data["auto_delete_at"] = to_utc_iso(t.auto_delete_at)
     return data
 
 
@@ -280,7 +283,14 @@ def _ensure_category(db: Session, craft: str) -> str:
     return code
 
 
-def create_provider_tour(db: Session, provider: Provider, body: Any) -> dict[str, Any]:
+def create_provider_tour(
+    db: Session,
+    provider: Provider,
+    body: Any,
+    *,
+    idempotency_key: str | None = None,
+) -> tuple[dict[str, Any], bool]:
+    ensure_tour_schema(db.get_bind())
     if body.submit_for_review and provider.verification_status != "approved":
         raise AppError(
             403,
@@ -290,8 +300,47 @@ def create_provider_tour(db: Session, provider: Provider, body: Any) -> dict[str
     if body.price_per_person <= 0:
         raise AppError(422, "VALIDATION_ERROR", "Giá tour phải lớn hơn 0 VND.")
 
+    idem = (idempotency_key or "").strip()[:64] or None
+    if idem:
+        existing_idem = (
+            db.query(Tour)
+            .filter(
+                Tour.provider_id == provider.id,
+                Tour.idempotency_key == idem,
+                Tour.status != "deleted",
+            )
+            .first()
+        )
+        if existing_idem:
+            return serialize_tour(existing_idem, include_private=True), True
+
+    # Anti-spam dedupe window: identical tour submitted within 15s returns the existing one.
+    clean_title = body.title.strip()
+    clean_desc = body.description.strip()
+    recent_cutoff = utc_now() - timedelta(seconds=15)
+    recent_tours = (
+        db.query(Tour)
+        .filter(
+            Tour.provider_id == provider.id,
+            Tour.status.in_(["draft", "pending_review"]),
+            Tour.created_at >= recent_cutoff,
+        )
+        .order_by(Tour.created_at.desc())
+        .all()
+    )
+    for rt in recent_tours:
+        if (
+            rt.title.strip().lower() == clean_title.lower()
+            and rt.craft == body.craft
+            and rt.price_per_person == body.price_per_person
+            and rt.duration_minutes == body.duration_minutes
+            and rt.max_capacity == body.max_capacity
+            and rt.description.strip() == clean_desc
+        ):
+            return serialize_tour(rt, include_private=True), True
+
     category_id = _ensure_category(db, body.craft)
-    slug = f"{slugify(body.title)}-{uuid.uuid4().hex[:6]}"
+    slug = f"{slugify(clean_title)}-{uuid.uuid4().hex[:6]}"
     addons = [
         {
             "id": a.id or f"addon-{uuid.uuid4().hex[:6]}",
@@ -306,13 +355,14 @@ def create_provider_tour(db: Session, provider: Provider, body: Any) -> dict[str
         provider_id=provider.id,
         category_id=category_id,
         craft=body.craft,
-        title=body.title.strip(),
+        title=clean_title,
         slug=slug,
-        description=body.description.strip(),
+        description=clean_desc,
         price_per_person=body.price_per_person,
         max_capacity=body.max_capacity,
         duration_minutes=body.duration_minutes,
         status=status,
+        idempotency_key=idem,
         is_active=True,
         image_url=_validate_image_url(body.image_url) or DEFAULT_IMAGE_BY_CRAFT.get(body.craft),
         highlights=[h.strip() for h in body.highlights if h.strip()],
@@ -321,9 +371,25 @@ def create_provider_tour(db: Session, provider: Provider, body: Any) -> dict[str
         group_discount_percent=body.group_discount_percent,
     )
     db.add(tour)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idem:
+            existing_after = (
+                db.query(Tour)
+                .filter(
+                    Tour.provider_id == provider.id,
+                    Tour.idempotency_key == idem,
+                    Tour.status != "deleted",
+                )
+                .first()
+            )
+            if existing_after:
+                return serialize_tour(existing_after, include_private=True), True
+        raise
     db.refresh(tour)
-    return serialize_tour(tour, include_private=True)
+    return serialize_tour(tour, include_private=True), False
 
 
 def _collect_tour_changes(body: Any) -> dict[str, Any]:
@@ -370,20 +436,27 @@ def apply_tour_changes(db: Session, tour: Tour, changes: dict[str, Any]) -> None
         tour.category_id = _ensure_category(db, changes["craft"])
 
 
-# Published (or suspended) tours keep selling their reviewed version; edits wait for moderation.
+# Published (or suspended) tours move to pending_review on edit until Admin approves or rejects.
 REVISION_GATED_STATUSES = ("published", "suspended")
 
 
 def update_provider_tour(
     db: Session, provider: Provider, tour_id: str, body: Any
 ) -> dict[str, Any]:
+    ensure_tour_schema(db.get_bind())
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không có quyền sửa tour của làng nghề khác.")
     if tour.status == "archived":
         raise AppError(409, "TOUR_ARCHIVED", "Tour đã lưu trữ ở chế độ chỉ đọc.")
+    if tour.status == "rejected":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Tour đã bị từ chối và đang chờ xóa tự động.",
+        )
     if tour.status == "pending_review":
         raise AppError(
             409,
@@ -394,17 +467,37 @@ def update_provider_tour(
     changes = _collect_tour_changes(body)
 
     if tour.status in REVISION_GATED_STATUSES:
+        effective_changes = {k: v for k, v in changes.items() if getattr(tour, k) != v}
+        if not effective_changes:
+            raise AppError(
+                422,
+                "VALIDATION_ERROR",
+                "Chưa có thay đổi nào so với nội dung hiện tại của tour.",
+            )
+        previous_status = tour.status
         revision = (
             db.query(TourRevision)
             .filter(TourRevision.tour_id == tour.id, TourRevision.status == "pending")
             .first()
         )
         if revision:
-            revision.payload = {**revision.payload, **changes}
+            revision.payload = {**revision.payload, **effective_changes}
+            revision.previous_status = previous_status
         else:
-            revision = TourRevision(tour_id=tour.id, provider_id=provider.id, payload=changes)
+            revision = TourRevision(
+                tour_id=tour.id,
+                provider_id=provider.id,
+                payload=effective_changes,
+                status="pending",
+                previous_status=previous_status,
+            )
             db.add(revision)
+        # Hide tour from Users immediately while waiting for Admin review of the update.
+        tour.status = "pending_review"
+        tour.review_notes = None
+        tour.auto_delete_at = None
         db.commit()
+        db.refresh(tour)
         db.refresh(revision)
         return {
             "tour": serialize_tour(tour, include_private=True),
@@ -412,33 +505,39 @@ def update_provider_tour(
         }
 
     apply_tour_changes(db, tour, changes)
+    if getattr(body, "submit_for_review", False) and provider.verification_status == "approved":
+        tour.status = "pending_review"
+        tour.auto_delete_at = None
     db.commit()
     db.refresh(tour)
     return {"tour": serialize_tour(tour, include_private=True)}
 
 
 def submit_tour_for_review(db: Session, provider: Provider, tour_id: str) -> dict[str, Any]:
+    ensure_tour_schema(db.get_bind())
     if provider.verification_status != "approved":
         raise AppError(403, "FORBIDDEN", "Làng nghề phải được duyệt trước khi gửi duyệt tour.")
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
     if tour.status != "draft":
         raise AppError(409, "BAD_STATE", f"Không thể gửi duyệt tour từ trạng thái {tour.status}.")
     tour.status = "pending_review"
+    tour.auto_delete_at = None
     db.commit()
+    db.refresh(tour)
     return serialize_tour(tour, include_private=True)
 
 
 def toggle_tour_active(db: Session, provider: Provider, tour_id: str) -> dict[str, Any]:
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu tour này.")
-    if tour.status in ("archived", "suspended"):
+    if tour.status in ("archived", "suspended", "rejected"):
         raise AppError(
             409,
             "BAD_STATE",
@@ -446,6 +545,7 @@ def toggle_tour_active(db: Session, provider: Provider, tour_id: str) -> dict[st
         )
     tour.is_active = not tour.is_active
     db.commit()
+    db.refresh(tour)
     return serialize_tour(tour, include_private=True)
 
 

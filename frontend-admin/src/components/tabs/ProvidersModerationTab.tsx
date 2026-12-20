@@ -11,6 +11,7 @@ export function ProvidersModerationTab() {
   const [search, setSearch] = useState('');
   const [commissionInputs, setCommissionInputs] = useState<Record<string, number>>({});
   const [notesInputs, setNotesInputs] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -41,6 +42,7 @@ export function ProvidersModerationTab() {
   }, [providers, filter, search]);
 
   const handleVerify = async (p: any, action: 'approve' | 'reject') => {
+    if (busyId) return;
     const notes = notesInputs[p.id] || '';
     if (action === 'reject' && !notes.trim()) {
       setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối hồ sơ làng nghề.' });
@@ -52,6 +54,7 @@ export function ProvidersModerationTab() {
       ))
     )
       return;
+    setBusyId(p.id);
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/providers/${p.id}/verify`, {
@@ -69,6 +72,8 @@ export function ProvidersModerationTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -194,16 +199,18 @@ export function ProvidersModerationTab() {
 
                 <button
                   type="button"
+                  disabled={busyId === p.id}
                   onClick={() => handleVerify(p, 'approve')}
-                  className="h-10 px-3.5 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-10 px-3.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Duyệt</span>
                 </button>
                 <button
                   type="button"
+                  disabled={busyId === p.id}
                   onClick={() => handleVerify(p, 'reject')}
-                  className="h-10 px-3.5 rounded-xl border border-danger-border bg-danger-soft text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-10 px-3.5 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Từ chối</span>

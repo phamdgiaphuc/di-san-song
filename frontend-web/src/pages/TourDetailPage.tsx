@@ -102,6 +102,7 @@ export function TourDetailPage({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
   const bookingIdemRef = useRef<{ sig: string; key: string } | null>(null);
 
@@ -193,6 +194,7 @@ export function TourDetailPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMsg(null);
     if (!selectedSlot) {
       setErrorMsg('Vui lòng chọn khung giờ tham gia.');
@@ -217,27 +219,32 @@ export function TourDetailPage({
           : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       bookingIdemRef.current = { sig, key: `bk-${rand}` };
     }
+    submittingRef.current = true;
     setSubmitting(true);
-    const res = await createBooking({
-      tourId: tour.id,
-      slotId: selectedSlot.id,
-      guests,
-      visitorName,
-      visitorCccd,
-      visitorPhone,
-      visitorEmail,
-      selectedAddonIds,
-      companions,
-      voucherCode: cleanVoucher || undefined,
-      idempotencyKey: bookingIdemRef.current.key,
-    });
-    setSubmitting(false);
-    if ('error' in res) {
-      setErrorMsg(res.error);
-      return;
+    try {
+      const res = await createBooking({
+        tourId: tour.id,
+        slotId: selectedSlot.id,
+        guests,
+        visitorName,
+        visitorCccd,
+        visitorPhone,
+        visitorEmail,
+        selectedAddonIds,
+        companions,
+        voucherCode: cleanVoucher || undefined,
+        idempotencyKey: bookingIdemRef.current.key,
+      });
+      if ('error' in res) {
+        setErrorMsg(res.error);
+        return;
+      }
+      bookingIdemRef.current = null;
+      setActiveBookingId(res.booking.id);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    bookingIdemRef.current = null;
-    setActiveBookingId(res.booking.id);
   };
 
   const avgRating =

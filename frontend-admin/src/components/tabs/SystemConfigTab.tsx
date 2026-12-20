@@ -32,6 +32,7 @@ export function SystemConfigTab() {
   const [configs, setConfigs] = useState<any[]>([]);
   const [policies, setPolicies] = useState<any[]>([]);
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -56,6 +57,7 @@ export function SystemConfigTab() {
   }, [load]);
 
   const handleSaveConfig = async (key: string) => {
+    if (busyKey) return;
     const raw = draftValues[key];
     const numVal = Number(raw);
     if (!Number.isFinite(numVal)) {
@@ -63,6 +65,7 @@ export function SystemConfigTab() {
       return;
     }
     if (!(await confirmAction(`Cập nhật tham số hệ thống "${key}" = ${numVal}`))) return;
+    setBusyKey(key);
     setMsg(null);
     try {
       await adminFetch('/api/v1/admin/config', {
@@ -80,11 +83,16 @@ export function SystemConfigTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Lưu cấu hình thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleSavePolicies = async () => {
+    if (busyKey) return;
     if (!(await confirmAction('Cập nhật bảng bậc hoàn tiền khi hủy tour'))) return;
+    setBusyKey('policies');
+    setMsg(null);
     try {
       await adminFetch('/api/v1/admin/refund-policies', {
         method: 'PUT',
@@ -100,6 +108,8 @@ export function SystemConfigTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Cập nhật thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -161,8 +171,9 @@ export function SystemConfigTab() {
                   </div>
                   <button
                     type="button"
+                    disabled={busyKey === c.key}
                     onClick={() => handleSaveConfig(c.key)}
-                    className={`h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    className={`h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer ${
                       dirty
                         ? 'bg-accent hover:bg-accent-hover text-white shadow-2xs'
                         : 'border border-border bg-canvas text-ink hover:border-accent'
@@ -189,8 +200,9 @@ export function SystemConfigTab() {
           </div>
           <button
             type="button"
+            disabled={busyKey === 'policies'}
             onClick={handleSavePolicies}
-            className="h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="h-10 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Lưu bảng chính sách</span>

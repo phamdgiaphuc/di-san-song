@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { CheckCircle2, QrCode, Search, ShieldCheck, Stamp } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Booking, CraftDeliveryStatus, Tour, TourSlot } from '../../types/domain';
@@ -23,22 +23,32 @@ export function ProviderBookingsTab({
   const [qrInput, setQrInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [busyAction, setBusyAction] = useState(false);
+  const busyActionRef = useRef(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleQrSubmit = async (rawValue: string, mode: 'checkin' | 'stamp') => {
+    if (busyActionRef.current) return;
     const val = rawValue.trim();
     if (!val) {
       setFeedback({ ok: false, text: 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc dán token QR.' });
       return;
     }
+    busyActionRef.current = true;
+    setBusyAction(true);
     setFeedback(null);
-    if (mode === 'checkin') {
-      const isJwt = val.split('.').length === 3;
-      const res = await checkInBooking(isJwt ? { token: val } : { code: val });
-      setFeedback({ ok: res.ok, text: res.message });
-    } else {
-      const res = await stampBookingComplete(val);
-      setFeedback({ ok: res.ok, text: res.message });
+    try {
+      if (mode === 'checkin') {
+        const isJwt = val.split('.').length === 3;
+        const res = await checkInBooking(isJwt ? { token: val } : { code: val });
+        setFeedback({ ok: res.ok, text: res.message });
+      } else {
+        const res = await stampBookingComplete(val);
+        setFeedback({ ok: res.ok, text: res.message });
+      }
+    } finally {
+      busyActionRef.current = false;
+      setBusyAction(false);
     }
   };
 
@@ -108,16 +118,18 @@ export function ProviderBookingsTab({
             />
             <button
               type="button"
+              disabled={busyAction}
               onClick={() => handleQrSubmit(qrInput, 'checkin')}
-              className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Xác nhận Check-in</span>
             </button>
             <button
               type="button"
+              disabled={busyAction}
               onClick={() => handleQrSubmit(qrInput, 'stamp')}
-              className="h-11 px-4 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              className="h-11 px-4 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <Stamp className="w-4 h-4" />
               <span>Hoàn tất &amp; Đóng dấu</span>
@@ -259,12 +271,20 @@ export function ProviderBookingsTab({
                     {(bk.status === 'checked_in' || bk.status === 'completed') && (
                       <select
                         value={bk.craftStatus || 'none'}
-                        onChange={(e) =>
-                          updateBookingCraftStatus(
-                            bk.id,
-                            e.target.value as CraftDeliveryStatus
-                          )
-                        }
+                        disabled={busyAction}
+                        onChange={async (e) => {
+                          const next = e.target.value as CraftDeliveryStatus;
+                          setFeedback(null);
+                          try {
+                            await updateBookingCraftStatus(bk.id, next);
+                            setFeedback({ ok: true, text: `Đã cập nhật trạng thái thành phẩm cho ${bk.code}.` });
+                          } catch (err) {
+                            setFeedback({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Cập nhật trạng thái thành phẩm thất bại.',
+                            });
+                          }
+                        }}
                         aria-label="Cập nhật thành phẩm"
                         className="h-10 px-2.5 rounded-xl border border-border bg-surface text-xs text-ink cursor-pointer"
                       >

@@ -16,11 +16,13 @@ const WEEKDAY_LABELS = [
 export function RecurringSlotForm({
   tours,
   initialTourId,
+  submitting = false,
   onGenerate,
   onClose,
 }: {
   tours: Tour[];
   initialTourId?: string;
+  submitting?: boolean;
   onGenerate: (input: {
     tourId: string;
     startDate: string;
@@ -28,7 +30,7 @@ export function RecurringSlotForm({
     weekdays: number[];
     startTime: string;
     capacity: number;
-  }) => void;
+  }) => void | Promise<void>;
   onClose: () => void;
 }) {
   const [tourId, setTourId] = useState(initialTourId || tours[0]?.id || '');
@@ -48,8 +50,8 @@ export function RecurringSlotForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!tourId || weekdays.length === 0) return;
-        onGenerate({
+        if (submitting || !tourId || weekdays.length === 0) return;
+        void onGenerate({
           tourId,
           startDate,
           endDate,
@@ -181,10 +183,10 @@ export function RecurringSlotForm({
       <div className="flex items-center gap-2.5">
         <button
           type="submit"
-          disabled={weekdays.length === 0}
+          disabled={submitting || weekdays.length === 0 || !tourId}
           className="px-5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
         >
-          Sinh lịch suất tự động
+          {submitting ? 'Đang sinh lịch...' : 'Sinh lịch suất tự động'}
         </button>
         <button
           type="button"

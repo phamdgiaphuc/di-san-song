@@ -9,6 +9,7 @@ export function BookingsManagementTab() {
   const [bookings, setBookings] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -39,7 +40,9 @@ export function BookingsManagementTab() {
   }, [bookings, search]);
 
   const handleConfirmPayment = async (booking: any) => {
+    if (busyKey) return;
     if (!(await confirmAction(`Xác nhận thanh toán thủ công đơn ${booking.code}`))) return;
+    setBusyKey(booking.id);
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/bookings/${booking.id}/confirm-payment`, {
@@ -59,10 +62,14 @@ export function BookingsManagementTab() {
         ok: false,
         text: err instanceof Error ? err.message : 'Xác nhận thanh toán thất bại.',
       });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleRunSweeper = async () => {
+    if (busyKey) return;
+    setBusyKey('sweeper');
     setMsg(null);
     try {
       const res = await adminFetch('/api/v1/admin/jobs/run', { method: 'POST' });
@@ -77,6 +84,8 @@ export function BookingsManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Chạy job định kỳ thất bại.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -89,8 +98,9 @@ export function BookingsManagementTab() {
         actions={
           <button
             type="button"
+            disabled={busyKey === 'sweeper'}
             onClick={handleRunSweeper}
-            className="h-10 px-3.5 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-10 px-3.5 rounded-xl border border-border bg-canvas hover:border-accent disabled:opacity-50 text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5 text-accent" />
             <span>Quét giữ chỗ hết hạn</span>
@@ -179,8 +189,9 @@ export function BookingsManagementTab() {
                     {b.status === 'pending' ? (
                       <button
                         type="button"
+                        disabled={busyKey === b.id}
                         onClick={() => handleConfirmPayment(b)}
-                        className="px-3.5 min-h-9 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs cursor-pointer"
+                        className="px-3.5 min-h-9 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Xác nhận đã thu</span>

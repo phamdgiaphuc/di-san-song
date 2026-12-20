@@ -63,6 +63,7 @@ export interface CreateTourInput {
   groupDiscountPercent?: number;
   addons?: TourAddon[];
   submitForReview?: boolean;
+  idempotencyKey?: string;
 }
 
 export interface UpdateTourInput extends CreateTourInput {

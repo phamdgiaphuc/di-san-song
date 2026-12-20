@@ -14,7 +14,7 @@ export function CraftReturnQueuePanel({
     bookingId: string,
     status: CraftDeliveryStatus,
     note?: string
-  ) => void;
+  ) => Promise<void>;
 }) {
   const tourMap = new Map(tours.map((t) => [t.id, t]));
   const eligible = bookings.filter(
@@ -22,7 +22,9 @@ export function CraftReturnQueuePanel({
   );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, CraftDeliveryStatus>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   return (
     <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
@@ -39,6 +41,15 @@ export function CraftReturnQueuePanel({
           </p>
         </div>
       </div>
+
+      {errorMsg && (
+        <p
+          role="alert"
+          className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+        >
+          {errorMsg}
+        </p>
+      )}
 
       {eligible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-canvas py-8 text-center text-xs text-ink-muted">
@@ -108,14 +119,30 @@ export function CraftReturnQueuePanel({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      onUpdateCraftStatus(bk.id, currentStatus, currentNote);
-                      setSavedId(bk.id);
-                      setTimeout(() => setSavedId((cur) => (cur === bk.id ? null : cur)), 1800);
+                    disabled={savingId === bk.id}
+                    onClick={async () => {
+                      if (savingId) return;
+                      setSavingId(bk.id);
+                      setErrorMsg(null);
+                      try {
+                        await onUpdateCraftStatus(bk.id, currentStatus, currentNote);
+                        setSavedId(bk.id);
+                        setTimeout(() => setSavedId((cur) => (cur === bk.id ? null : cur)), 1800);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Không thể cập nhật trạng thái thành phẩm.'
+                        );
+                      } finally {
+                        setSavingId(null);
+                      }
                     }}
-                    className="md:col-span-2 h-10 px-3 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="md:col-span-2 h-10 px-3 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    {savedId === bk.id ? (
+                    {savingId === bk.id ? (
+                      'Đang lưu...'
+                    ) : savedId === bk.id ? (
                       <>
                         <Check className="w-3.5 h-3.5" /> Đã lưu
                       </>

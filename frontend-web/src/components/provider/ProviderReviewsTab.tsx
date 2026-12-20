@@ -15,6 +15,7 @@ export function ProviderReviewsTab({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [aiSuggestions, setAiSuggestions] = useState<Record<string, string[]>>({});
   const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
+  const [replyingId, setReplyingId] = useState<string | null>(null);
   const [aiErrors, setAiErrors] = useState<Record<string, string>>({});
 
   const handleSuggestReplies = async (reviewId: string) => {
@@ -138,15 +139,40 @@ export function ProviderReviewsTab({
                     )}
                     <button
                       type="button"
+                      disabled={replyingId === rev.id}
                       onClick={async () => {
+                        if (replyingId) return;
                         const txt = (replyDrafts[rev.id] || '').trim();
                         if (!txt) return;
-                        await replyToReview(rev.id, txt);
+                        setReplyingId(rev.id);
+                        setAiErrors((prev) => {
+                          const next = { ...prev };
+                          delete next[rev.id];
+                          return next;
+                        });
+                        try {
+                          await replyToReview(rev.id, txt);
+                          setReplyDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[rev.id];
+                            return next;
+                          });
+                        } catch (err) {
+                          setAiErrors((prev) => ({
+                            ...prev,
+                            [rev.id]:
+                              err instanceof Error
+                                ? err.message
+                                : 'Không thể gửi phản hồi đánh giá.',
+                          }));
+                        } finally {
+                          setReplyingId(null);
+                        }
                       }}
-                      className="px-4 h-10 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="px-4 h-10 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>Gửi phản hồi</span>
+                      <span>{replyingId === rev.id ? 'Đang gửi...' : 'Gửi phản hồi'}</span>
                     </button>
                   </div>
                   {aiErrors[rev.id] && (

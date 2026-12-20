@@ -63,7 +63,9 @@ export type TourStatus =
   | 'pending_review'
   | 'published'
   | 'suspended'
-  | 'archived';
+  | 'archived'
+  | 'rejected'
+  | 'deleted';
 
 export interface Tour {
   id: string;
@@ -78,6 +80,7 @@ export interface Tour {
   imageUrl?: string;
   status: TourStatus;
   reviewNotes?: string;
+  autoDeleteAt?: string;
   hasPendingRevision?: boolean;
   isActive: boolean;
   groupDiscountMinGuests?: number;

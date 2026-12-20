@@ -473,8 +473,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProviderTour = async (input: CreateTourInput) => {
     try {
+      const headers: Record<string, string> = {};
+      if (input.idempotencyKey) {
+        headers['Idempotency-Key'] = input.idempotencyKey;
+      }
       const res = await apiFetch('/api/v1/provider/tours', {
         method: 'POST',
+        headers,
         body: JSON.stringify({
           title: input.title,
           craft: input.craft,
@@ -502,21 +507,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateProviderTour = async (input: UpdateTourInput) => {
     try {
+      const body: Record<string, unknown> = {
+        title: input.title,
+        craft: input.craft,
+        duration_minutes: input.durationMinutes,
+        price_per_person: input.pricePerPerson,
+        max_capacity: input.maxCapacity,
+        description: input.description,
+        highlights: input.highlights,
+      };
+      if (input.imageUrl !== undefined) {
+        body.image_url = input.imageUrl;
+      }
+      if (input.groupDiscountMinGuests !== undefined) {
+        body.group_discount_min_guests = input.groupDiscountMinGuests;
+      }
+      if (input.groupDiscountPercent !== undefined) {
+        body.group_discount_percent = input.groupDiscountPercent;
+      }
+      if (input.addons !== undefined) {
+        body.addons = input.addons;
+      }
+      if (input.submitForReview !== undefined) {
+        body.submit_for_review = input.submitForReview;
+      }
       const res = await apiFetch(`/api/v1/provider/tours/${input.tourId}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          title: input.title,
-          craft: input.craft,
-          duration_minutes: input.durationMinutes,
-          price_per_person: input.pricePerPerson,
-          max_capacity: input.maxCapacity,
-          description: input.description,
-          highlights: input.highlights,
-          image_url: input.imageUrl ?? undefined,
-          group_discount_min_guests: input.groupDiscountMinGuests ?? null,
-          group_discount_percent: input.groupDiscountPercent ?? null,
-          addons: input.addons || [],
-        }),
+        body: JSON.stringify(body),
       });
       await loadForUser(currentUser, { fresh: true });
       return { ok: true as const, tour: mapTour(res.tour) };

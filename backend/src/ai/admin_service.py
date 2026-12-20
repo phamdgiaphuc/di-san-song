@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from src.common.config import get_settings
 from src.common.errors import AppError
 from src.common.time_utils import VN_TZ, ensure_utc, get_vn_today
-from src.tour.models import Provider, Tour
+from src.tour.models import Provider, Tour, TourRevision
 
 from .client import call_structured
 from .guard import clip, scrub
@@ -97,21 +97,36 @@ def review_tour_for_moderation(
     tour_id: str,
 ) -> dict[str, Any]:
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    if not tour:
+    if not tour or tour.status == "deleted":
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
 
-    highlights = "; ".join(h for h in (tour.highlights or []) if isinstance(h, str))
+    # If the tour has a pending edit revision, review the proposed changes merged over the original.
+    pending_rev = (
+        db.query(TourRevision)
+        .filter(TourRevision.tour_id == tour.id, TourRevision.status == "pending")
+        .first()
+    )
+    proposed = pending_rev.payload if pending_rev else {}
+    title = proposed.get("title", tour.title)
+    craft = proposed.get("craft", tour.craft)
+    price = proposed.get("price_per_person", tour.price_per_person)
+    duration = proposed.get("duration_minutes", tour.duration_minutes)
+    max_cap = proposed.get("max_capacity", tour.max_capacity)
+    description = proposed.get("description", tour.description)
+    highlights_list = proposed.get("highlights", tour.highlights or [])
+
+    highlights = "; ".join(h for h in highlights_list if isinstance(h, str))
     user_content = (
         "Hãy rà soát chất lượng và rủi ro nội dung cho tour sau:\n"
         "<data>\n"
-        f"Tiêu đề: {scrub(clip(tour.title, 250))}\n"
+        f"Tiêu đề: {scrub(clip(str(title), 250))}\n"
         f"Làng nghề: {scrub(clip(provider.business_name if provider else '', 200))}\n"
-        f"Nghề: {scrub(clip(tour.craft, 100))}\n"
-        f"Giá: {tour.price_per_person} VND / khách\n"
-        f"Thời lượng: {tour.duration_minutes} phút\n"
-        f"Sức chứa tối đa: {tour.max_capacity}\n"
-        f"Mô tả: {scrub(clip(tour.description, 1500))}\n"
+        f"Nghề: {scrub(clip(str(craft), 100))}\n"
+        f"Giá: {price} VND / khách\n"
+        f"Thời lượng: {duration} phút\n"
+        f"Sức chứa tối đa: {max_cap}\n"
+        f"Mô tả: {scrub(clip(str(description), 1500))}\n"
         f"Điểm nổi bật: {scrub(clip(highlights, 600))}\n"
         "</data>"
     )

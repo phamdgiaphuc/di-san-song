@@ -15,6 +15,7 @@ export function UsersManagementTab() {
   const [users, setUsers] = useState<any[]>([]);
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -44,9 +45,11 @@ export function UsersManagementTab() {
   }, [users, roleFilter, search]);
 
   const handleAction = async (u: any, action: 'lock' | 'unlock' | 'delete') => {
+    if (busyId) return;
     const actionLabel =
       action === 'lock' ? 'Khóa' : action === 'unlock' ? 'Mở khóa' : 'Xóa vĩnh viễn';
     if (!(await confirmAction(`${actionLabel} tài khoản ${u.email}`))) return;
+    setBusyId(u.id);
     setMsg(null);
     try {
       await adminFetch(`/api/v1/admin/users/${u.id}/action`, {
@@ -60,6 +63,8 @@ export function UsersManagementTab() {
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -177,24 +182,27 @@ export function UsersManagementTab() {
                         {u.status === 'active' ? (
                           <button
                             type="button"
+                            disabled={busyId === u.id}
                             onClick={() => handleAction(u, 'lock')}
-                            className="px-3 min-h-9 py-1 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
+                            className="px-3 min-h-9 py-1 rounded-xl border border-border bg-canvas hover:border-accent disabled:opacity-50 text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Lock className="w-3 h-3" /> Khóa
                           </button>
                         ) : u.status === 'locked' ? (
                           <button
                             type="button"
+                            disabled={busyId === u.id}
                             onClick={() => handleAction(u, 'unlock')}
-                            className="px-3 min-h-9 py-1 rounded-xl border border-success-border bg-success-soft text-success-strong text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            className="px-3 min-h-9 py-1 rounded-xl border border-success-border bg-success-soft disabled:opacity-50 text-success-strong text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Unlock className="w-3 h-3" /> Mở khóa
                           </button>
                         ) : null}
                         <button
                           type="button"
+                          disabled={busyId === u.id}
                           onClick={() => handleAction(u, 'delete')}
-                          className="px-3 min-h-9 py-1 rounded-xl border border-danger-border bg-danger-soft text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-3 min-h-9 py-1 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" /> Xóa
                         </button>

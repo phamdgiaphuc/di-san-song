@@ -35,6 +35,7 @@ class UpdateTourRequest(BaseModel):
     group_discount_min_guests: int | None = Field(default=None, ge=2, le=50)
     group_discount_percent: int | None = Field(default=None, ge=1, le=50)
     addons: list[TourAddonIn] | None = None
+    submit_for_review: bool = False
 
 
 class CreateSlotRequest(BaseModel):
