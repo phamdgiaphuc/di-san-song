@@ -75,7 +75,7 @@ export function ProviderToursTab({
   const [slotTourId, setSlotTourId] = useState(slotEligibleTours[0]?.id || '');
   const [slotDate, setSlotDate] = useState(() => getVnDateString(1));
   const [slotTime, setSlotTime] = useState('09:00');
-  const [slotCapacity, setSlotCapacity] = useState(12);
+  const [slotCapacity, setSlotCapacity] = useState('12');
   const [showRecurring, setShowRecurring] = useState(false);
   const [creatingSlot, setCreatingSlot] = useState(false);
   const [creatingRecurring, setCreatingRecurring] = useState(false);
@@ -85,6 +85,9 @@ export function ProviderToursTab({
   const creatingSlotRef = useRef(false);
   const tourCreateIdemRef = useRef<{ sig: string; key: string } | null>(null);
 
+  const selectedSlotTour =
+    slotEligibleTours.find((t) => t.id === slotTourId) || slotEligibleTours[0];
+
   useEffect(() => {
     if (
       slotEligibleTours.length > 0 &&
@@ -93,6 +96,20 @@ export function ProviderToursTab({
       setSlotTourId(slotEligibleTours[0].id);
     }
   }, [slotEligibleTours, slotTourId]);
+
+  useEffect(() => {
+    if (!selectedSlotTour) return;
+    setSlotCapacity((prev) => {
+      const n = Number(prev);
+      if (!Number.isFinite(n) || n < 1) {
+        return String(Math.min(12, selectedSlotTour.maxCapacity));
+      }
+      if (n > selectedSlotTour.maxCapacity) {
+        return String(selectedSlotTour.maxCapacity);
+      }
+      return prev;
+    });
+  }, [selectedSlotTour?.id, selectedSlotTour?.maxCapacity]);
 
   const editingTour = editingTourId ? tours.find((t) => t.id === editingTourId) || null : null;
   const isProviderApproved = currentProvider?.verificationStatus === 'approved';
@@ -124,11 +141,19 @@ export function ProviderToursTab({
     setAiDrafting(true);
     setAiNotice(null);
     try {
+      const parsedDur = Number(duration);
+      const parsedCap = Number(capacity);
       const draft = await aiTourDraft({
         notes: cleanNotes,
         craft,
-        duration_minutes: Number(duration) || undefined,
-        max_guests: Number(capacity) || undefined,
+        duration_minutes:
+          Number.isInteger(parsedDur) && parsedDur >= 15 && parsedDur <= 1440
+            ? parsedDur
+            : undefined,
+        max_guests:
+          Number.isInteger(parsedCap) && parsedCap >= 1 && parsedCap <= 200
+            ? parsedCap
+            : undefined,
       });
       if (draft.title) setTitle(draft.title);
       const parts: string[] = [];
@@ -196,31 +221,41 @@ export function ProviderToursTab({
     if (savingTourRef.current || uploading) return;
     setTourError(null);
     setActionMsg(null);
+    const cleanTitle = title.trim();
+    const cleanDesc = desc.trim();
     const parsedPrice = Number(price);
     const parsedDuration = Number(duration);
     const parsedCapacity = Number(capacity);
 
+    if (cleanTitle.length < 3) {
+      setTourError('Tên trải nghiệm cần có ít nhất 3 ký tự.');
+      return;
+    }
+    if (cleanDesc.length < 5) {
+      setTourError('Mô tả chi tiết cần có ít nhất 5 ký tự.');
+      return;
+    }
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || !Number.isInteger(parsedPrice)) {
       setTourError('Giá trải nghiệm phải là số nguyên dương (VND), lớn hơn 0.');
       return;
     }
-    if (!Number.isFinite(parsedDuration) || parsedDuration <= 0) {
-      setTourError('Thời lượng phải lớn hơn 0 phút.');
+    if (!Number.isInteger(parsedDuration) || parsedDuration < 1 || parsedDuration > 720) {
+      setTourError('Thời lượng phải là số nguyên từ 1 đến 720 phút.');
       return;
     }
-    if (!Number.isFinite(parsedCapacity) || parsedCapacity <= 0) {
-      setTourError('Sức chứa tối đa phải lớn hơn 0.');
+    if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > 100) {
+      setTourError('Sức chứa tối đa phải là số nguyên từ 1 đến 100 khách.');
       return;
     }
 
     const highlights = parseTourHighlights(highlightsText);
     const payload = {
-      title: title.trim(),
+      title: cleanTitle,
       craft,
       durationMinutes: parsedDuration,
       pricePerPerson: parsedPrice,
       maxCapacity: parsedCapacity,
-      description: desc.trim(),
+      description: cleanDesc,
       highlights,
       imageUrl: imageUrl || undefined,
       submitForReview: isProviderApproved,
@@ -255,8 +290,13 @@ export function ProviderToursTab({
       setActionMsg({
         ok: true,
         text: editingTourId
-          ? 'Đã gửi bản cập nhật tour. Tour đang ở trạng thái chờ Admin duyệt và tạm ẩn khỏi khách hàng.'
-          : 'Đã tạo tour mới và gửi Hội đồng kiểm duyệt.',
+          ? editingTour &&
+            (editingTour.status === 'published' || editingTour.status === 'suspended')
+            ? 'Đã gửi bản cập nhật tour. Tour đang ở trạng thái chờ Admin duyệt và tạm ẩn khỏi khách hàng.'
+            : 'Đã lưu thay đổi bản nháp trải nghiệm.'
+          : isProviderApproved
+            ? 'Đã tạo tour mới và gửi Hội đồng kiểm duyệt.'
+            : 'Đã lưu bản nháp trải nghiệm mới.',
       });
     } finally {
       savingTourRef.current = false;
@@ -299,17 +339,37 @@ export function ProviderToursTab({
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingSlotRef.current) return;
-    const targetTourId = slotTourId || slotEligibleTours[0]?.id;
-    if (!targetTourId) return;
+    const targetTour = selectedSlotTour;
+    if (!targetTour) return;
+    setSlotError(null);
+    setActionMsg(null);
+    if (!slotDate.trim()) {
+      setSlotError('Vui lòng chọn ngày mở suất.');
+      return;
+    }
+    if (!slotTime.trim()) {
+      setSlotError('Vui lòng chọn giờ bắt đầu.');
+      return;
+    }
+    const rawCap = slotCapacity.trim();
+    const parsedCap = Number(rawCap);
+    const maxCap = targetTour.maxCapacity || 100;
+    if (!rawCap || !Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > maxCap) {
+      setSlotError(`Số chỗ mỗi suất phải là số nguyên từ 1 đến ${maxCap}.`);
+      return;
+    }
     creatingSlotRef.current = true;
     setCreatingSlot(true);
-    setSlotError(null);
     try {
       await createProviderSlot({
-        tourId: targetTourId,
+        tourId: targetTour.id,
         date: slotDate,
         startTime: slotTime,
-        capacity: slotCapacity,
+        capacity: parsedCap,
+      });
+      setActionMsg({
+        ok: true,
+        text: `Đã mở suất mới (${slotDate} · ${slotTime}, ${parsedCap} chỗ).`,
       });
     } catch (err) {
       setSlotError(err instanceof Error ? err.message : 'Không thể mở suất.');
@@ -504,8 +564,8 @@ export function ProviderToursTab({
               </label>
               <input
                 type="number"
-                min={1000}
-                step={1000}
+                min={1}
+                step={1}
                 required
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
@@ -520,7 +580,8 @@ export function ProviderToursTab({
               </label>
               <input
                 type="number"
-                min={15}
+                min={1}
+                max={720}
                 required
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
@@ -536,6 +597,7 @@ export function ProviderToursTab({
               <input
                 type="number"
                 min={1}
+                max={100}
                 required
                 value={capacity}
                 onChange={(e) => setCapacity(e.target.value)}
@@ -778,16 +840,16 @@ export function ProviderToursTab({
             />
           </div>
           <div className="sm:col-span-2 flex gap-2">
-            <div className="w-16">
+            <div className="w-20">
               <label className="block text-[11px] font-semibold text-ink-muted mb-1">
                 Số chỗ
               </label>
               <input
                 type="number"
                 min={1}
-                max={100}
+                max={selectedSlotTour?.maxCapacity || 100}
                 value={slotCapacity}
-                onChange={(e) => setSlotCapacity(Number(e.target.value) || 1)}
+                onChange={(e) => setSlotCapacity(e.target.value)}
                 className="w-full h-10 px-2 rounded-xl bg-surface border border-border font-mono text-xs text-ink text-center"
               />
             </div>
@@ -804,14 +866,26 @@ export function ProviderToursTab({
         {showRecurring && (
           <RecurringSlotForm
             tours={slotEligibleTours}
+            initialTourId={selectedSlotTour?.id}
             submitting={creatingRecurring}
             onGenerate={async (inp) => {
               if (creatingRecurring) return;
               setCreatingRecurring(true);
               setSlotError(null);
+              setActionMsg(null);
               try {
-                await createRecurringProviderSlots(inp);
+                const created = await createRecurringProviderSlots(inp);
+                if (created.length === 0) {
+                  setSlotError(
+                    'Không có suất mới nào được tạo (các ngày đã chọn trùng lịch cũ, đã qua hoặc không rơi vào thứ đã chọn).'
+                  );
+                  return;
+                }
                 setShowRecurring(false);
+                setActionMsg({
+                  ok: true,
+                  text: `Đã tạo thành công ${created.length} suất trải nghiệm mới.`,
+                });
               } catch (err) {
                 setSlotError(err instanceof Error ? err.message : 'Không thể tạo lịch suất.');
               } finally {
@@ -868,7 +942,10 @@ export function ProviderToursTab({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    disabled={busyActionId === `slot-${s.id}`}
+                    disabled={
+                      busyActionId === `slot-${s.id}` ||
+                      s.capacity <= Math.max(1, s.bookedSeats)
+                    }
                     onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
                     className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
                   >
@@ -876,7 +953,10 @@ export function ProviderToursTab({
                   </button>
                   <button
                     type="button"
-                    disabled={busyActionId === `slot-${s.id}`}
+                    disabled={
+                      busyActionId === `slot-${s.id}` ||
+                      s.capacity >= (tour ? tour.maxCapacity : 100)
+                    }
                     onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
                     className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
                   >

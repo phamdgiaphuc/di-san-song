@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from typing import Any
 from sqlalchemy.exc import IntegrityError
@@ -10,6 +11,8 @@ from src.tour.service import serialize_session
 
 def _parse_future_slot_start(date_str: str, start_time: str) -> datetime:
     """Strict VN-time parse (422 on impossible dates/times) and reject slots that are not in the future."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str) or not re.fullmatch(r"\d{2}:\d{2}", start_time):
+        raise AppError(422, "VALIDATION_ERROR", "Ngày hoặc giờ của suất không hợp lệ.")
     try:
         start_at = parse_vn_slot_datetime(date_str, start_time)
     except ValueError as exc:
@@ -20,6 +23,8 @@ def _parse_future_slot_start(date_str: str, start_time: str) -> datetime:
 
 
 def _check_slot_capacity(tour: Tour, capacity: int) -> None:
+    if capacity < 1:
+        raise AppError(422, "VALIDATION_ERROR", "Sức chứa của suất phải lớn hơn hoặc bằng 1.")
     if capacity > tour.max_capacity:
         raise AppError(
             422,
@@ -94,6 +99,18 @@ def create_recurring_slots(
     if tour.status in ("archived", "suspended", "rejected"):
         raise AppError(409, "BAD_STATE", f"Không thể tạo suất lặp lại cho tour ở trạng thái {tour.status}.")
 
+    if not weekdays or any(d not in range(7) for d in weekdays):
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Vui lòng chọn ít nhất một thứ hợp lệ trong tuần (Chủ nhật đến Thứ 7).",
+        )
+    if (
+        not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_date)
+        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", end_date)
+        or not re.fullmatch(r"\d{2}:\d{2}", start_time)
+    ):
+        raise AppError(422, "VALIDATION_ERROR", "Ngày hoặc giờ của suất không hợp lệ.")
     try:
         start_d = datetime.strptime(start_date, "%Y-%m-%d").date()
         end_d = datetime.strptime(end_date, "%Y-%m-%d").date()

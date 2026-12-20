@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Eye, EyeOff, FileCheck2, KeyRound, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { AdminThemeToggle } from '../components/ui';
@@ -10,15 +10,31 @@ export function AdminLoginPage() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Email quản trị không hợp lệ.');
+      return;
+    }
+    if (!password) {
+      setError('Vui lòng nhập mật khẩu quản trị.');
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
-    const res = await login(email, password);
-    setSubmitting(false);
-    if ('error' in res) {
-      setError(res.error);
+    try {
+      const res = await login(cleanEmail, password);
+      if ('error' in res) {
+        setError(res.error);
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 

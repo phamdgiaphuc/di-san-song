@@ -31,8 +31,17 @@ test('auth normalization & validation helpers work for VN phones, emails, and 12
   assert.equal(normalizePhone('84987654321'), '0987654321');
   assert.equal(validatePhoneInput('0901234567').valid, true);
   assert.equal(validatePhoneInput('12345').valid, false);
+  assert.equal(validatePhoneInput('test@example.vn').valid, true);
+  assert.equal(validatePhoneInput('test@example.vn', { allowEmail: false }).valid, false);
   assert.equal(normalizeCccd('001-201-012345'), '001201012345');
   assert.equal(validateCccd('001201012345').valid, true);
+  assert.equal(validateCccd('123456789012').valid, true);
+  assert.equal(validateCccd('099988877766').valid, true);
+  assert.equal(validateCccd('000000000000').valid, false);
+  assert.equal(validateCccd('999999999999').valid, false);
+  assert.equal(validateCccd('', { required: false }).valid, true);
+  assert.equal(validateCccd('   ', { required: false }).valid, true);
+  assert.equal(validateCccd('123', { required: false }).valid, false);
   assert.equal(validateCccd('123').valid, false);
   assert.equal(getRoleLandingRoute('customer'), '/journey');
   assert.equal(getRoleLandingRoute('provider'), '/provider');
@@ -322,4 +331,132 @@ test('security audit: CSV export neutralizes spreadsheet formulas and workflow b
   const resTwice = canUserRescheduleOrCancel(twiceRescheduled, futureSlot);
   assert.equal(resTwice.canReschedule, false);
   assert.equal(resTwice.canCancel, true);
+});
+
+test('retained revenue, cashflow, and effectiveRefundPercent match backend accounting rules', () => {
+  const tour: Tour = {
+    id: 't-cf',
+    providerId: 'p-cf',
+    title: 'Nón lá Huế',
+    craft: 'Nón lá',
+    durationMinutes: 120,
+    pricePerPerson: 200000,
+    maxCapacity: 10,
+    description: 'Test',
+    highlights: [],
+    status: 'published',
+    isActive: true,
+  };
+  const bookings: Booking[] = [
+    {
+      id: 'b-nonref',
+      code: 'DSS-NR1',
+      tourId: 't-cf',
+      slotId: 's-1',
+      providerId: 'p-cf',
+      visitorId: 'u-1',
+      visitorName: 'A',
+      visitorCccd: '001201012345',
+      visitorPhone: '0901234567',
+      guests: 1,
+      totalAmount: 200000,
+      retainedAmount: 200000,
+      refundAmount: 0,
+      status: 'cancelled',
+      paymentStatus: 'non_refundable',
+      createdAt: '2026-12-10T05:00:00Z',
+      paidAt: '2026-12-10T05:05:00Z',
+      holdExpiresAt: '2026-12-10T05:15:00Z',
+    },
+    {
+      id: 'b-part',
+      code: 'DSS-PR1',
+      tourId: 't-cf',
+      slotId: 's-1',
+      providerId: 'p-cf',
+      visitorId: 'u-2',
+      visitorName: 'B',
+      visitorCccd: '001201012346',
+      visitorPhone: '0901234568',
+      guests: 2,
+      totalAmount: 400000,
+      retainedAmount: 200000,
+      refundAmount: 200000,
+      status: 'refunded',
+      paymentStatus: 'partially_refunded',
+      createdAt: '2026-12-11T05:00:00Z',
+      paidAt: '2026-12-11T05:05:00Z',
+      holdExpiresAt: '2026-12-11T05:15:00Z',
+    },
+    {
+      id: 'b-fullref',
+      code: 'DSS-FR1',
+      tourId: 't-cf',
+      slotId: 's-1',
+      providerId: 'p-cf',
+      visitorId: 'u-3',
+      visitorName: 'C',
+      visitorCccd: '001201012347',
+      visitorPhone: '0901234569',
+      guests: 1,
+      totalAmount: 300000,
+      retainedAmount: 0,
+      refundAmount: 300000,
+      status: 'refunded',
+      paymentStatus: 'refunded',
+      createdAt: '2026-12-12T05:00:00Z',
+      paidAt: '2026-12-12T05:05:00Z',
+      holdExpiresAt: '2026-12-12T05:15:00Z',
+    },
+    {
+      id: 'b-noshow',
+      code: 'DSS-NS1',
+      tourId: 't-cf',
+      slotId: 's-1',
+      providerId: 'p-cf',
+      visitorId: 'u-4',
+      visitorName: 'D',
+      visitorCccd: '001201012348',
+      visitorPhone: '0901234560',
+      guests: 1,
+      totalAmount: 100000,
+      retainedAmount: 100000,
+      status: 'no_show',
+      paymentStatus: 'paid',
+      createdAt: '2026-12-13T05:00:00Z',
+      paidAt: '2026-12-13T05:05:00Z',
+      holdExpiresAt: '2026-12-13T05:15:00Z',
+    },
+  ];
+
+  // Retained total = 200k (non_refundable) + 200k (partial refund) + 0 (full refund) + 100k (no_show) = 500k
+  const metrics = computeProviderDashboardMetrics('p-cf', [tour], [], bookings, [], 10);
+  assert.equal(metrics.grossRevenue, 500000);
+  assert.equal(metrics.platformFee, 50000);
+  assert.equal(metrics.netPayout, 450000);
+  assert.equal(metrics.statementRows.length, 3);
+
+  const cashflow = computeProviderCashflow(bookings, 10);
+  assert.equal(cashflow.escrowGross, 0);
+  assert.equal(cashflow.releasableGross, 500000);
+  assert.equal(cashflow.releasableNet, 450000);
+
+  // Server effectiveRefundPercent overrides client fallback (e.g., suspended tour gives 100% even <24h)
+  const suspendedBooking: Booking = {
+    ...bookings[3],
+    status: 'confirmed',
+    tourStatus: 'suspended',
+    effectiveRefundPercent: 100,
+  };
+  const policyNoSlot = canUserRescheduleOrCancel(suspendedBooking, undefined);
+  assert.equal(policyNoSlot.refundPercent, 100);
+  assert.equal(policyNoSlot.canReschedule, false);
+
+  // Missing slot without effectiveRefundPercent must NOT falsely promise 100%
+  const unknownBooking: Booking = {
+    ...bookings[3],
+    status: 'confirmed',
+    effectiveRefundPercent: undefined,
+  };
+  assert.equal(canUserRescheduleOrCancel(unknownBooking, undefined).refundPercent, 0);
 });

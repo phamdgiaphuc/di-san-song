@@ -7,10 +7,11 @@ from sqlalchemy.orm import Session
 from src.audit.models import AuditLog
 from src.auth.models import User
 from src.booking.models import Booking
+from src.booking.state_machine import compute_booking_retained_amount
 from src.common.models import get_config_value
 from src.common.time_utils import VN_TZ, ensure_utc
 from src.passport.models import Review
-from src.payment.models import Refund
+from src.payment.models import Payment, Refund
 from src.tour.models import Provider, Tour, TourSession
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -99,12 +100,17 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
         .filter(User.deleted_at.is_(None))
         .all()
     )
+    payments = db.query(Payment).all()
     refunds = db.query(Refund).all()
 
     prov_map = {p.id: p for p in all_providers}
     tour_map = {t.id: t for t in all_tours}
     default_rate = int(get_config_value(db, "default_commission_rate", 10))
     commission_history = _build_commission_history(db)
+
+    payments_by_booking: dict[str, list[Payment]] = defaultdict(list)
+    for pay in payments:
+        payments_by_booking[pay.booking_id].append(pay)
 
     refunds_by_booking: dict[str, list[Refund]] = defaultdict(list)
     for r in refunds:
@@ -113,7 +119,13 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
     # Pre-compute per-booking retained gross and historical commission once for exact consistency
     revenue_rows: list[tuple[Booking, int, int]] = []
     for b in bookings:
-        retained = _booking_retained_gross(b, refunds_by_booking[b.id])
+        _captured, retained = compute_booking_retained_amount(
+            b.status,
+            b.total_price,
+            b.refund_amount,
+            payments_by_booking[b.id],
+            refunds_by_booking[b.id],
+        )
         if retained <= 0:
             continue
         rate = _effective_commission_rate(
@@ -125,9 +137,6 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
         )
         fee = round(retained * rate / 100)
         revenue_rows.append((b, retained, fee))
-
-    paid_statuses = {"confirmed", "checked_in", "completed"}
-    paid_bookings = [b for b in bookings if b.status in paid_statuses]
 
     gmv = sum(retained for _, retained, _ in revenue_rows)
     platform_commission = sum(fee for _, _, fee in revenue_rows)
@@ -143,7 +152,7 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
 
     completed_count = status_counts["completed"]
     completion_rate = (
-        round((completed_count / len(paid_bookings)) * 100, 1) if paid_bookings else 0.0
+        round((completed_count / len(revenue_rows)) * 100, 1) if revenue_rows else 0.0
     )
 
     # Real monthly revenue series grouped by VN month (YYYY-MM)
@@ -196,7 +205,6 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
     provider_perf: list[dict[str, Any]] = []
     for p in live_providers:
         p_rev_rows = rev_rows_by_prov[p.id]
-        p_paid_bookings = [b for b in paid_bookings if b.provider_id == p.id]
         p_gross = sum(retained for _, retained, _ in p_rev_rows)
         p_fee = sum(fee for _, _, fee in p_rev_rows)
         p_tours = [t for t in live_tours if t.provider_id == p.id]
@@ -212,8 +220,8 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
                 "craft": p.craft,
                 "verification_status": p.verification_status,
                 "commission_rate": p.commission_rate,
-                "paid_bookings": len(p_paid_bookings),
-                "completed_bookings": sum(1 for b in p_paid_bookings if b.status == "completed"),
+                "paid_bookings": len(p_rev_rows),
+                "completed_bookings": sum(1 for b, _, _ in p_rev_rows if b.status == "completed"),
                 "gross_revenue": p_gross,
                 "platform_commission": p_fee,
                 "net_payout": p_gross - p_fee,
@@ -230,7 +238,7 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
             "platform_commission": platform_commission,
             "net_payout": net_payout,
             "total_bookings": len(bookings),
-            "paid_bookings": len(paid_bookings),
+            "paid_bookings": len(revenue_rows),
             "completed_bookings": completed_count,
             "completion_rate": completion_rate,
             "occupancy_rate": occupancy_rate,

@@ -20,13 +20,19 @@ export function normalizeCccd(raw: string): string {
   return raw.replace(/[\s.-]/g, '').trim();
 }
 
-export function validateCccd(raw: string): {
+export function validateCccd(
+  raw: string,
+  options: { required?: boolean } = { required: true }
+): {
   valid: boolean;
   normalized: string;
   error?: string;
 } {
   const normalized = normalizeCccd(raw);
   if (!normalized) {
+    if (options.required === false) {
+      return { valid: true, normalized: '' };
+    }
     return {
       valid: false,
       normalized,
@@ -37,13 +43,23 @@ export function validateCccd(raw: string): {
     return {
       valid: false,
       normalized,
-      error: 'Số Căn cước công dân cần gồm đúng 12 chữ số.',
+      error: 'Số CCCD phải gồm đúng 12 chữ số.',
+    };
+  }
+  if (/^(\d)\1{11}$/.test(normalized)) {
+    return {
+      valid: false,
+      normalized,
+      error: 'Số CCCD không hợp lệ (không được gồm 12 chữ số giống nhau).',
     };
   }
   return { valid: true, normalized };
 }
 
-export function validatePhoneInput(raw: string): {
+export function validatePhoneInput(
+  raw: string,
+  options: { allowEmail?: boolean } = { allowEmail: true }
+): {
   valid: boolean;
   normalized: string;
   error?: string;
@@ -52,7 +68,7 @@ export function validatePhoneInput(raw: string): {
   if (!normalized) {
     return { valid: false, normalized, error: 'Vui lòng nhập số điện thoại.' };
   }
-  if (normalized.includes('@')) {
+  if (options.allowEmail !== false && normalized.includes('@')) {
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
     return emailOk
       ? { valid: true, normalized }

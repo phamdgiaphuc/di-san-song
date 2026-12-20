@@ -61,13 +61,10 @@ def normalize_cccd(raw: str | None) -> str | None:
 
 
 def is_plausible_cccd(cccd: str | None) -> bool:
-    """Structural check of a 12-digit Vietnamese CCCD: province 001-096, century/gender digit, sane birth year."""
+    """Validate a 12-digit CCCD number and reject trivial all-identical-digit placeholders."""
     if not cccd or not re.fullmatch(r"\d{12}", cccd):
         return False
-    if not 1 <= int(cccd[:3]) <= 96:
-        return False
-    birth_year = 1900 + 100 * (int(cccd[3]) // 2) + int(cccd[4:6])
-    return birth_year <= utc_now().year
+    return len(set(cccd)) > 1
 
 
 def get_user_roles(db: Session, user_id: str) -> list[str]:
@@ -137,6 +134,19 @@ def register_public_user(
         message="Quá nhiều yêu cầu đăng ký từ địa chỉ IP này. Vui lòng thử lại sau ít phút.",
     )
 
+    clean_name = name.strip()
+    if len(clean_name) < 2:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Tên làng nghề / xưởng cần có ít nhất 2 ký tự."
+            if role == "provider"
+            else "Họ và tên cần có ít nhất 2 ký tự.",
+        )
+
+    if len(password) < 8:
+        raise AppError(422, "VALIDATION_ERROR", "Mật khẩu cần có ít nhất 8 ký tự.")
+
     clean_phone = normalize_phone(phone)
     if not re.match(r"^0\d{9,10}$", clean_phone):
         raise AppError(
@@ -145,10 +155,18 @@ def register_public_user(
             "Số điện thoại cần bắt đầu bằng 0 hoặc +84 và gồm 10–11 chữ số.",
         )
 
-    clean_email = (email or f"{clean_phone}@users.disansong.vn").strip().lower()
+    raw_email = (email or "").strip().lower()
+    if raw_email and not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", raw_email):
+        raise AppError(422, "VALIDATION_ERROR", "Email không hợp lệ.")
+    clean_email = raw_email or f"{clean_phone}@users.disansong.vn"
+
     clean_cccd = normalize_cccd(cccd)
     if clean_cccd and not is_plausible_cccd(clean_cccd):
-        raise AppError(422, "VALIDATION_ERROR", "Số CCCD không hợp lệ (cần 12 chữ số đúng cấu trúc).")
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Số CCCD không hợp lệ (cần đúng 12 chữ số, không được gồm 12 chữ số giống nhau).",
+        )
 
     if db.query(User).filter(User.phone == clean_phone, User.deleted_at.is_(None)).first():
         raise AppError(409, "CONFLICT", "Số điện thoại này đã được đăng ký.")
@@ -158,14 +176,18 @@ def register_public_user(
     if role == "provider":
         clean_addr = (address or "").strip()
         if len(clean_addr) < 4:
-            raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập địa chỉ làng nghề hoặc xưởng.")
+            raise AppError(
+                422,
+                "VALIDATION_ERROR",
+                "Vui lòng nhập địa chỉ làng nghề hoặc xưởng (tối thiểu 4 ký tự).",
+            )
 
     settings = get_settings()
     user = User(
         email=clean_email,
         phone=clean_phone,
         password_hash=hash_password(password),
-        full_name=name.strip(),
+        full_name=clean_name,
         cccd=clean_cccd,
         status="active",
         # In non-production demo, verify immediately for seamless onboarding; OTP endpoint also available
@@ -182,8 +204,8 @@ def register_public_user(
         clean_craft = (craft or "Gốm").strip()
         provider = Provider(
             user_id=user.id,
-            business_name=name.strip(),
-            artisan_name=(artisan_name or "").strip() or name.strip(),
+            business_name=clean_name,
+            artisan_name=(artisan_name or "").strip() or clean_name,
             craft=clean_craft,
             address=clean_addr,
             province=province,
@@ -194,7 +216,7 @@ def register_public_user(
             community_score=0,
             experience_score=0,
             commission_rate=int(get_config_value(db, "default_commission_rate", 10)),
-            stamp_title=name.strip(),
+            stamp_title=clean_name,
             stamp_location=clean_addr.split(",")[0].strip() or clean_addr,
         )
         db.add(provider)
@@ -357,6 +379,12 @@ def login_public_user(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
+    if not identifier.strip() or not password:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Vui lòng nhập đầy đủ số điện thoại/email và mật khẩu.",
+        )
     clean = normalize_phone(identifier)
     rl_key = f"pub_login:{ip_address or 'unknown'}:{clean}"
     rate_limiter.check(
@@ -500,6 +528,10 @@ def login_admin_user(
     user_agent: str | None = None,
 ) -> dict[str, Any]:
     clean_email = email.strip().lower()
+    if not clean_email or not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", clean_email):
+        raise AppError(422, "VALIDATION_ERROR", "Email quản trị không hợp lệ.")
+    if not password:
+        raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập mật khẩu quản trị.")
     rl_key = f"adm_login:{ip_address or 'unknown'}:{clean_email}"
     rate_limiter.check(
         rl_key,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, MapPin, Phone, Search, XCircle } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
@@ -9,9 +9,10 @@ export function ProvidersModerationTab() {
   const [providers, setProviders] = useState<any[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [search, setSearch] = useState('');
-  const [commissionInputs, setCommissionInputs] = useState<Record<string, number>>({});
+  const [commissionInputs, setCommissionInputs] = useState<Record<string, string>>({});
   const [notesInputs, setNotesInputs] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const busyRef = useRef(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -42,11 +43,22 @@ export function ProvidersModerationTab() {
   }, [providers, filter, search]);
 
   const handleVerify = async (p: any, action: 'approve' | 'reject') => {
-    if (busyId) return;
+    if (busyRef.current) return;
     const notes = notesInputs[p.id] || '';
     if (action === 'reject' && !notes.trim()) {
       setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối hồ sơ làng nghề.' });
       return;
+    }
+    const rawRate = commissionInputs[p.id];
+    let parsedRate = Number(p.commission_rate);
+    if (rawRate !== undefined) {
+      const trimmedRate = rawRate.trim();
+      const numRate = Number(trimmedRate);
+      if (!trimmedRate || !Number.isInteger(numRate) || numRate < 0 || numRate > 50) {
+        setMsg({ ok: false, text: 'Tỷ lệ chiết khấu phải là số nguyên từ 0% đến 50%.' });
+        return;
+      }
+      parsedRate = numRate;
     }
     if (
       !(await confirmAction(
@@ -54,6 +66,7 @@ export function ProvidersModerationTab() {
       ))
     )
       return;
+    busyRef.current = true;
     setBusyId(p.id);
     setMsg(null);
     try {
@@ -62,7 +75,7 @@ export function ProvidersModerationTab() {
         body: JSON.stringify({
           action,
           notes: notes.trim() || undefined,
-          commission_rate: commissionInputs[p.id] ?? p.commission_rate,
+          commission_rate: parsedRate,
         }),
       });
       setMsg({
@@ -73,6 +86,7 @@ export function ProvidersModerationTab() {
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
     } finally {
+      busyRef.current = false;
       setBusyId(null);
     }
   };
@@ -176,11 +190,12 @@ export function ProvidersModerationTab() {
                     type="number"
                     min={0}
                     max={50}
-                    value={commissionInputs[p.id] ?? p.commission_rate}
+                    step={1}
+                    value={commissionInputs[p.id] ?? String(p.commission_rate)}
                     onChange={(e) =>
                       setCommissionInputs((prev) => ({
                         ...prev,
-                        [p.id]: Number(e.target.value),
+                        [p.id]: e.target.value,
                       }))
                     }
                     className="w-12 bg-transparent font-mono font-bold text-ink text-right border-0 focus:shadow-none"

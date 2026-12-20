@@ -5,20 +5,20 @@ from pydantic import BaseModel, EmailStr, Field
 
 class RegisterRequest(BaseModel):
     role: Literal["customer", "provider"] = "customer"
-    name: str = Field(min_length=2, max_length=255)
-    phone: str = Field(min_length=9, max_length=20)
-    password: str = Field(min_length=8, max_length=128)
-    email: EmailStr | None = None
-    cccd: str | None = None
+    name: str = Field(max_length=255)
+    phone: str = Field(max_length=32)
+    password: str = Field(max_length=128)
+    email: str | None = Field(default=None, max_length=255)
+    cccd: str | None = Field(default=None, max_length=32)
     # Provider registration fields
-    craft: str | None = None
-    address: str | None = None
-    artisan_name: str | None = None
+    craft: str | None = Field(default=None, max_length=100)
+    address: str | None = Field(default=None, max_length=500)
+    artisan_name: str | None = Field(default=None, max_length=255)
 
 
 class LoginRequest(BaseModel):
-    identifier: str = Field(min_length=3, max_length=255)
-    password: str = Field(min_length=1, max_length=128)
+    identifier: str = Field(max_length=255)
+    password: str = Field(max_length=128)
 
 
 class RefreshRequest(BaseModel):
@@ -36,8 +36,8 @@ class ResendOtpRequest(BaseModel):
 
 
 class AdminLoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+    email: str = Field(max_length=255)
+    password: str = Field(max_length=128)
 
 
 class UserProfileOut(BaseModel):

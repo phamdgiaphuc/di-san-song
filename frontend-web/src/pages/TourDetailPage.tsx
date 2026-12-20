@@ -3,6 +3,7 @@ import { ArrowLeft, Calendar, ChevronRight, Info, QrCode, ShieldCheck, Sparkles,
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
+import { validateCccd, validatePhoneInput } from '../utils/auth';
 import { calculateBookingTotal } from '../utils/workflow';
 import { ActiveBookingCard } from '../components/tour/ActiveBookingCard';
 import { BookingForm } from '../components/tour/BookingForm';
@@ -200,14 +201,34 @@ export function TourDetailPage({
       setErrorMsg('Vui lòng chọn khung giờ tham gia.');
       return;
     }
+    const cleanName = visitorName.trim();
+    if (cleanName.length < 2) {
+      setErrorMsg('Họ và tên người đại diện cần có ít nhất 2 ký tự.');
+      return;
+    }
+    const cleanEmail = visitorEmail.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Email liên hệ không hợp lệ.');
+      return;
+    }
+    const phoneCheck = validatePhoneInput(visitorPhone, { allowEmail: false });
+    if (!phoneCheck.valid) {
+      setErrorMsg(phoneCheck.error || 'Số điện thoại không hợp lệ.');
+      return;
+    }
+    const cccdCheck = validateCccd(visitorCccd, { required: true });
+    if (!cccdCheck.valid) {
+      setErrorMsg(cccdCheck.error || 'Số CCCD không hợp lệ.');
+      return;
+    }
     const sig = JSON.stringify({
       tourId: tour.id,
       slotId: selectedSlot.id,
       guests,
-      visitorName: visitorName.trim(),
-      visitorCccd: visitorCccd.trim(),
-      visitorPhone: visitorPhone.trim(),
-      visitorEmail: visitorEmail.trim(),
+      visitorName: cleanName,
+      visitorCccd: cccdCheck.normalized,
+      visitorPhone: phoneCheck.normalized,
+      visitorEmail: cleanEmail,
       selectedAddonIds: [...selectedAddonIds].sort(),
       companions,
       voucherCode: cleanVoucher || '',
@@ -226,10 +247,10 @@ export function TourDetailPage({
         tourId: tour.id,
         slotId: selectedSlot.id,
         guests,
-        visitorName,
-        visitorCccd,
-        visitorPhone,
-        visitorEmail,
+        visitorName: cleanName,
+        visitorCccd: cccdCheck.normalized,
+        visitorPhone: phoneCheck.normalized,
+        visitorEmail: cleanEmail || undefined,
         selectedAddonIds,
         companions,
         voucherCode: cleanVoucher || undefined,

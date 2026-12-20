@@ -1,29 +1,54 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, Save, Sliders } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { AlertNotice, PageHeader } from '../ui';
 
-const CONFIG_META: Record<string, { label: string; hint: string; unit?: string }> = {
+const CONFIG_META: Record<
+  string,
+  { label: string; hint: string; unit?: string; min: number; max: number }
+> = {
   default_commission_rate: {
     label: 'Tỷ lệ chiết khấu nền tảng mặc định',
     hint: 'Áp dụng cho làng nghề mới khi chưa chỉ định mức chiết khấu riêng.',
     unit: '%',
-  },
-  hold_minutes: {
-    label: 'Thời gian giữ chỗ nguyên tử',
-    hint: 'Số phút khóa chỗ cho đơn pending trước khi tự động nhả suất.',
-    unit: 'phút',
+    min: 0,
+    max: 50,
   },
   booking_hold_minutes: {
     label: 'Thời gian giữ chỗ nguyên tử',
     hint: 'Số phút khóa chỗ cho đơn pending trước khi tự động nhả suất.',
     unit: 'phút',
+    min: 1,
+    max: 1440,
+  },
+  booking_max_pending_holds_per_user: {
+    label: 'Số đơn chờ thanh toán tối đa / khách',
+    hint: 'Giới hạn số lượng đơn pending đồng thời của mỗi tài khoản du khách.',
+    unit: 'đơn',
+    min: 1,
+    max: 50,
   },
   refund_large_threshold_vnd: {
     label: 'Ngưỡng hoàn tiền lớn cần Dry-run HMAC',
-    hint: 'Các khoản hoàn tiền từ mức này trở lên bắt buộc chạy thử (Dry-run HMAC) trước khi Super Admin phê duyệt.',
+    hint: 'Các khoản hoàn tiền vượt mức này bắt buộc chạy thử (Dry-run HMAC) trước khi Super Admin phê duyệt.',
     unit: 'VND',
+    min: 0,
+    max: 10_000_000_000,
+  },
+  refund_preview_ttl_minutes: {
+    label: 'Thời hạn hiệu lực token Dry-run hoàn tiền',
+    hint: 'Số phút Preview Token HMAC còn hiệu lực để phê duyệt lệnh hoàn tiền.',
+    unit: 'phút',
+    min: 1,
+    max: 1440,
+  },
+  checkin_grace_minutes: {
+    label: 'Thời gian ân hạn check-in',
+    hint: 'Số phút cho phép check-in sớm trước giờ bắt đầu hoặc muộn sau giờ kết thúc suất.',
+    unit: 'phút',
+    min: 0,
+    max: 1440,
   },
 };
 
@@ -33,6 +58,7 @@ export function SystemConfigTab() {
   const [policies, setPolicies] = useState<any[]>([]);
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const busyRef = useRef(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -57,14 +83,27 @@ export function SystemConfigTab() {
   }, [load]);
 
   const handleSaveConfig = async (key: string) => {
-    if (busyKey) return;
-    const raw = draftValues[key];
+    if (busyRef.current) return;
+    const raw = String(draftValues[key] ?? '').trim();
+    if (!raw) {
+      setMsg({ ok: false, text: 'Giá trị cấu hình không được để trống.' });
+      return;
+    }
     const numVal = Number(raw);
-    if (!Number.isFinite(numVal)) {
-      setMsg({ ok: false, text: 'Giá trị cấu hình phải là một số hợp lệ.' });
+    if (!Number.isFinite(numVal) || !Number.isInteger(numVal)) {
+      setMsg({ ok: false, text: 'Giá trị cấu hình phải là một số nguyên hợp lệ.' });
+      return;
+    }
+    const meta = CONFIG_META[key];
+    if (meta && (numVal < meta.min || numVal > meta.max)) {
+      setMsg({
+        ok: false,
+        text: `Giá trị của "${meta.label}" phải nằm trong khoảng từ ${meta.min} đến ${meta.max}${meta.unit ? ` ${meta.unit}` : ''}.`,
+      });
       return;
     }
     if (!(await confirmAction(`Cập nhật tham số hệ thống "${key}" = ${numVal}`))) return;
+    busyRef.current = true;
     setBusyKey(key);
     setMsg(null);
     try {
@@ -84,31 +123,59 @@ export function SystemConfigTab() {
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Lưu cấu hình thất bại.' });
     } finally {
+      busyRef.current = false;
       setBusyKey(null);
     }
   };
 
   const handleSavePolicies = async () => {
-    if (busyKey) return;
+    if (busyRef.current) return;
+    const normalizedPolicies: Array<{
+      hours_before: number;
+      refund_percent: number;
+      description?: string;
+    }> = [];
+    for (const p of policies) {
+      const rawPct = String(p.refund_percent ?? '').trim();
+      const pct = Number(rawPct);
+      if (!rawPct || !Number.isInteger(pct) || pct < 0 || pct > 100) {
+        setMsg({
+          ok: false,
+          text: `Tỷ lệ hoàn tiền cho mốc ≥ ${p.hours_before} giờ phải là số nguyên từ 0% đến 100%.`,
+        });
+        return;
+      }
+      normalizedPolicies.push({
+        hours_before: Number(p.hours_before),
+        refund_percent: pct,
+        description: p.description,
+      });
+    }
+    const orderedAsc = [...normalizedPolicies].sort((a, b) => a.hours_before - b.hours_before);
+    for (let i = 1; i < orderedAsc.length; i += 1) {
+      if (orderedAsc[i].refund_percent < orderedAsc[i - 1].refund_percent) {
+        setMsg({
+          ok: false,
+          text: 'Tỷ lệ hoàn tiền phải tăng dần hoặc giữ nguyên khi số giờ hủy trước suất tăng lên.',
+        });
+        return;
+      }
+    }
     if (!(await confirmAction('Cập nhật bảng bậc hoàn tiền khi hủy tour'))) return;
+    busyRef.current = true;
     setBusyKey('policies');
     setMsg(null);
     try {
       await adminFetch('/api/v1/admin/refund-policies', {
         method: 'PUT',
-        body: JSON.stringify({
-          policies: policies.map((p) => ({
-            hours_before: p.hours_before,
-            refund_percent: Number(p.refund_percent),
-            description: p.description,
-          })),
-        }),
+        body: JSON.stringify({ policies: normalizedPolicies }),
       });
       setMsg({ ok: true, text: 'Đã cập nhật chính sách bậc hoàn tiền thành công.' });
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Cập nhật thất bại.' });
     } finally {
+      busyRef.current = false;
       setBusyKey(null);
     }
   };
@@ -157,6 +224,9 @@ export function SystemConfigTab() {
                   <div className="relative">
                     <input
                       type="number"
+                      min={meta?.min}
+                      max={meta?.max}
+                      step={1}
                       value={draftValues[c.key] ?? ''}
                       onChange={(e) =>
                         setDraftValues((prev) => ({ ...prev, [c.key]: e.target.value }))

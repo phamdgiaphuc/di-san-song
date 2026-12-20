@@ -205,6 +205,7 @@ def handle_payment_webhook(
     payment.transaction_code = verified.transaction_code
     payment.paid_at = now
     payment.gateway_response = verified.raw_data
+    booking.paid_at = booking.paid_at or now
 
     # Create pending refund (Super Admin approves per D22) if no non-rejected refund exists yet
     existing_refund = (
@@ -222,6 +223,7 @@ def handle_payment_webhook(
             if not hold_valid
             else "Tour hoặc tài khoản đã ngưng hoạt động trong lúc thanh toán đang xử lý."
         )
+        booking.refund_amount = verified.amount
         db.add(
             Refund(
                 booking_id=booking.id,

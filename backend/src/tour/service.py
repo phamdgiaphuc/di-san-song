@@ -283,6 +283,42 @@ def _ensure_category(db: Session, craft: str) -> str:
     return code
 
 
+def _validate_tour_values(
+    *,
+    title: str | None = None,
+    craft: str | None = None,
+    description: str | None = None,
+    price_per_person: int | None = None,
+    duration_minutes: int | None = None,
+    max_capacity: int | None = None,
+    group_discount_min_guests: int | None = None,
+    group_discount_percent: int | None = None,
+    addons: list[Any] | None = None,
+) -> None:
+    if title is not None and len(title.strip()) < 3:
+        raise AppError(422, "VALIDATION_ERROR", "Tên trải nghiệm cần có ít nhất 3 ký tự.")
+    if craft is not None and not craft.strip():
+        raise AppError(422, "VALIDATION_ERROR", "Vui lòng chọn nhóm nghề thủ công.")
+    if description is not None and len(description.strip()) < 5:
+        raise AppError(422, "VALIDATION_ERROR", "Mô tả chi tiết cần có ít nhất 5 ký tự.")
+    if price_per_person is not None and price_per_person <= 0:
+        raise AppError(422, "VALIDATION_ERROR", "Giá trải nghiệm phải lớn hơn 0 VND.")
+    if duration_minutes is not None and not (1 <= duration_minutes <= 720):
+        raise AppError(422, "VALIDATION_ERROR", "Thời lượng trải nghiệm phải từ 1 đến 720 phút.")
+    if max_capacity is not None and not (1 <= max_capacity <= 100):
+        raise AppError(422, "VALIDATION_ERROR", "Sức chứa tối đa của tour phải từ 1 đến 100 khách.")
+    if group_discount_min_guests is not None and not (2 <= group_discount_min_guests <= 50):
+        raise AppError(422, "VALIDATION_ERROR", "Số khách áp dụng ưu đãi nhóm phải từ 2 đến 50.")
+    if group_discount_percent is not None and not (1 <= group_discount_percent <= 50):
+        raise AppError(422, "VALIDATION_ERROR", "Mức giảm giá nhóm phải từ 1% đến 50%.")
+    if addons is not None:
+        for addon in addons:
+            if not addon.name.strip():
+                raise AppError(422, "VALIDATION_ERROR", "Tên dịch vụ bổ sung không được để trống.")
+            if addon.price < 0:
+                raise AppError(422, "VALIDATION_ERROR", "Giá dịch vụ bổ sung không được âm.")
+
+
 def create_provider_tour(
     db: Session,
     provider: Provider,
@@ -297,8 +333,17 @@ def create_provider_tour(
             "FORBIDDEN",
             "Làng nghề cần được Admin duyệt hồ sơ trước khi gửi duyệt tour.",
         )
-    if body.price_per_person <= 0:
-        raise AppError(422, "VALIDATION_ERROR", "Giá tour phải lớn hơn 0 VND.")
+    _validate_tour_values(
+        title=body.title,
+        craft=body.craft,
+        description=body.description,
+        price_per_person=body.price_per_person,
+        duration_minutes=body.duration_minutes,
+        max_capacity=body.max_capacity,
+        group_discount_min_guests=body.group_discount_min_guests,
+        group_discount_percent=body.group_discount_percent,
+        addons=body.addons,
+    )
 
     idem = (idempotency_key or "").strip()[:64] or None
     if idem:
@@ -316,6 +361,7 @@ def create_provider_tour(
 
     # Anti-spam dedupe window: identical tour submitted within 15s returns the existing one.
     clean_title = body.title.strip()
+    clean_craft = body.craft.strip()
     clean_desc = body.description.strip()
     recent_cutoff = utc_now() - timedelta(seconds=15)
     recent_tours = (
@@ -331,7 +377,7 @@ def create_provider_tour(
     for rt in recent_tours:
         if (
             rt.title.strip().lower() == clean_title.lower()
-            and rt.craft == body.craft
+            and rt.craft == clean_craft
             and rt.price_per_person == body.price_per_person
             and rt.duration_minutes == body.duration_minutes
             and rt.max_capacity == body.max_capacity
@@ -339,7 +385,7 @@ def create_provider_tour(
         ):
             return serialize_tour(rt, include_private=True), True
 
-    category_id = _ensure_category(db, body.craft)
+    category_id = _ensure_category(db, clean_craft)
     slug = f"{slugify(clean_title)}-{uuid.uuid4().hex[:6]}"
     addons = [
         {
@@ -354,7 +400,7 @@ def create_provider_tour(
     tour = Tour(
         provider_id=provider.id,
         category_id=category_id,
-        craft=body.craft,
+        craft=clean_craft,
         title=clean_title,
         slug=slug,
         description=clean_desc,
@@ -364,7 +410,7 @@ def create_provider_tour(
         status=status,
         idempotency_key=idem,
         is_active=True,
-        image_url=_validate_image_url(body.image_url) or DEFAULT_IMAGE_BY_CRAFT.get(body.craft),
+        image_url=_validate_image_url(body.image_url) or DEFAULT_IMAGE_BY_CRAFT.get(clean_craft),
         highlights=[h.strip() for h in body.highlights if h.strip()],
         addons=addons,
         group_discount_min_guests=body.group_discount_min_guests,
@@ -394,16 +440,25 @@ def create_provider_tour(
 
 def _collect_tour_changes(body: Any) -> dict[str, Any]:
     """Validate + normalise the fields the provider actually sent (JSON-serialisable)."""
+    _validate_tour_values(
+        title=body.title,
+        craft=body.craft,
+        description=body.description,
+        price_per_person=body.price_per_person,
+        duration_minutes=body.duration_minutes,
+        max_capacity=body.max_capacity,
+        group_discount_min_guests=body.group_discount_min_guests,
+        group_discount_percent=body.group_discount_percent,
+        addons=body.addons,
+    )
     changes: dict[str, Any] = {}
     if body.title is not None:
         changes["title"] = body.title.strip()
     if body.craft is not None:
-        changes["craft"] = body.craft
+        changes["craft"] = body.craft.strip()
     if body.duration_minutes is not None:
         changes["duration_minutes"] = body.duration_minutes
     if body.price_per_person is not None:
-        if body.price_per_person <= 0:
-            raise AppError(422, "VALIDATION_ERROR", "Giá tour phải lớn hơn 0 VND.")
         changes["price_per_person"] = body.price_per_person
     if body.max_capacity is not None:
         changes["max_capacity"] = body.max_capacity

@@ -22,7 +22,9 @@ import type { Booking, CraftDeliveryStatus } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import {
   BOOKING_STATUS_META,
+  CANCEL_REASON_META,
   CRAFT_DELIVERY_LABELS,
+  PAYMENT_STATUS_META,
   canUserRescheduleOrCancel,
   getBookableTourSlots,
 } from '../utils/workflow';
@@ -180,11 +182,16 @@ export function JourneyPage({
 
   const handleReviewSubmit = async (bookingId: string) => {
     if (busyBookingRef.current) return;
+    const cleanComment = comment.trim();
+    if (!cleanComment) {
+      setFeedback({ ok: false, text: 'Vui lòng nhập nội dung đánh giá trước khi gửi.' });
+      return;
+    }
     busyBookingRef.current = true;
     setBusyBookingId(bookingId);
     setFeedback(null);
     try {
-      const res = await submitReview(bookingId, rating, comment);
+      const res = await submitReview(bookingId, rating, cleanComment);
       if (!res.ok) {
         setFeedback({ ok: false, text: res.error || 'Không thể gửi đánh giá.' });
         return;
@@ -324,8 +331,28 @@ export function JourneyPage({
           {visibleBookings.map((bk) => {
             const tour = data.tours.find((t) => t.id === bk.tourId);
             const provider = data.providers.find((p) => p.id === bk.providerId);
-            const slot = data.slots.find((s) => s.id === bk.slotId);
+            const slotFromCatalog = data.slots.find((s) => s.id === bk.slotId);
+            const slot =
+              slotFromCatalog ||
+              (bk.slotDate && bk.slotStartTime
+                ? {
+                    id: bk.slotId,
+                    tourId: bk.tourId,
+                    date: bk.slotDate,
+                    startTime: bk.slotStartTime,
+                    startAt: bk.slotStartAt,
+                    endAt: bk.slotEndAt,
+                    capacity: bk.guests,
+                    bookedSeats: bk.guests,
+                  }
+                : undefined);
+            const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
+            const displayProviderName = provider?.name || bk.providerName || 'Làng nghề';
             const statusMeta = BOOKING_STATUS_META[bk.status];
+            const paymentMeta = PAYMENT_STATUS_META[bk.paymentStatus];
+            const cancelReasonLabel = bk.cancelledReason
+              ? CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason
+              : null;
             const policy = canUserRescheduleOrCancel(bk, slot);
             const bookableSlots = tour
               ? getBookableTourSlots(data.slots, tour.id).filter(
@@ -364,25 +391,61 @@ export function JourneyPage({
                         {statusMeta?.label || bk.status}
                       </span>
                       {bk.refundAmount ? (
-                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-teal-soft text-teal">
-                          Hoàn tiền: {formatVND(bk.refundAmount)} ({bk.paymentStatus})
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                            paymentMeta?.cls || 'bg-teal-soft text-teal'
+                          }`}
+                        >
+                          Hoàn tiền: {formatVND(bk.refundAmount)} · {paymentMeta?.label || bk.paymentStatus}
+                        </span>
+                      ) : bk.status === 'cancelled' || bk.status === 'expired' || bk.status === 'no_show' ? (
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                            paymentMeta?.cls || 'bg-parchment text-ink-muted'
+                          }`}
+                        >
+                          {bk.paymentStatus === 'non_refundable'
+                            ? 'Không hoàn tiền (0%)'
+                            : bk.paymentStatus === 'unpaid'
+                              ? 'Chưa thanh toán'
+                              : paymentMeta?.label || bk.paymentStatus}
                         </span>
                       ) : null}
+                      {cancelReasonLabel && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-muted text-ink-muted">
+                          {cancelReasonLabel}
+                        </span>
+                      )}
                     </div>
 
                     <div>
-                      <a
-                        href={tour ? `/tours/${tour.id}` : '/tours'}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onNavigate(tour ? `/tours/${tour.id}` : '/tours');
-                        }}
-                        className="font-display font-bold text-xl sm:text-2xl text-ink hover:text-accent transition-colors"
-                      >
-                        {tour?.title || 'Trải nghiệm làng nghề'}
-                      </a>
+                      {tour ? (
+                        <a
+                          href={`/tours/${tour.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onNavigate(`/tours/${tour.id}`);
+                          }}
+                          className="font-display font-bold text-xl sm:text-2xl text-ink hover:text-accent transition-colors"
+                        >
+                          {displayTourTitle}
+                        </a>
+                      ) : (
+                        <p className="font-display font-bold text-xl sm:text-2xl text-ink">
+                          {displayTourTitle}
+                        </p>
+                      )}
+                      {!tour && bk.tourStatus && bk.tourStatus !== 'published' && (
+                        <p className="mt-0.5 text-[11px] font-medium text-warning-strong">
+                          {bk.tourStatus === 'pending_review'
+                            ? 'Tour đang được cập nhật và chờ Admin kiểm duyệt lại.'
+                            : bk.tourStatus === 'suspended'
+                              ? 'Tour đang tạm đình chỉ.'
+                              : 'Tour hiện không còn mở bán.'}
+                        </p>
+                      )}
                       <p className="mt-1 text-sm text-ink-muted">
-                        {provider?.name || 'Làng nghề'} ·{' '}
+                        {displayProviderName} ·{' '}
                         <strong className="text-ink">{bk.guests} khách</strong> · Tổng thanh toán{' '}
                         <span className="font-mono font-bold text-accent">
                           {formatVND(bk.totalAmount)}
@@ -639,6 +702,7 @@ export function JourneyPage({
                     </div>
                     <textarea
                       rows={3}
+                      maxLength={2000}
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       placeholder="Chia sẻ cảm nhận thực tế về sự hướng dẫn của nghệ nhân và không gian xưởng..."

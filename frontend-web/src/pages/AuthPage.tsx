@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
@@ -16,6 +16,7 @@ import {
   type CraftCategory,
   type UserRole,
 } from '../types/domain';
+import { validateCccd, validatePhoneInput } from '../utils/auth';
 import { BrandSealIcon } from '../components/HeritageVisuals';
 
 export function AuthPage({
@@ -32,6 +33,7 @@ export function AuthPage({
   const { login, register } = useApp();
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // Login state
   const [loginPhone, setLoginPhone] = useState('');
@@ -69,38 +71,97 @@ export function AuthPage({
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setLoginError(null);
+    submittingRef.current = true;
     setSubmitting(true);
-    const res = await login(loginPhone, loginPassword);
-    setSubmitting(false);
-    if ('error' in res) {
-      setLoginError(res.error);
-      return;
+    try {
+      const res = await login(loginPhone, loginPassword);
+      if ('error' in res) {
+        setLoginError(res.error);
+        return;
+      }
+      onNavigate(resolveRedirect(res.user.role, res.redirectTo));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    onNavigate(resolveRedirect(res.user.role, res.redirectTo));
   };
 
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setSignupError(null);
-    setSubmitting(true);
-    const res = await register({
-      role: signupRole,
-      name,
-      phone,
-      password,
-      email,
-      cccd: signupRole === 'customer' ? cccd : undefined,
-      craft,
-      artisanName,
-      address,
-    });
-    setSubmitting(false);
-    if ('error' in res) {
-      setSignupError(res.error);
+
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      setSignupError(
+        signupRole === 'provider'
+          ? 'Tên làng nghề / xưởng cần có ít nhất 2 ký tự.'
+          : 'Họ và tên cần có ít nhất 2 ký tự.'
+      );
       return;
     }
-    onNavigate(resolveRedirect(res.user.role, res.redirectTo));
+
+    const cleanArtisan = artisanName.trim();
+    const cleanAddress = address.trim();
+    if (signupRole === 'provider') {
+      if (cleanArtisan.length < 2) {
+        setSignupError('Tên nghệ nhân đại diện cần có ít nhất 2 ký tự.');
+        return;
+      }
+      if (cleanAddress.length < 4) {
+        setSignupError('Vui lòng nhập địa chỉ làng nghề hoặc xưởng (tối thiểu 4 ký tự).');
+        return;
+      }
+    }
+
+    const phoneCheck = validatePhoneInput(phone, { allowEmail: false });
+    if (!phoneCheck.valid) {
+      setSignupError(phoneCheck.error || 'Số điện thoại không hợp lệ.');
+      return;
+    }
+
+    const cleanEmail = email.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSignupError('Email không hợp lệ.');
+      return;
+    }
+
+    const cccdCheck = validateCccd(cccd, { required: false });
+    if (!cccdCheck.valid) {
+      setSignupError(cccdCheck.error || 'Số CCCD không hợp lệ.');
+      return;
+    }
+
+    if (password.length < 8) {
+      setSignupError('Mật khẩu cần có ít nhất 8 ký tự.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await register({
+        role: signupRole,
+        name: cleanName,
+        phone: phoneCheck.normalized,
+        password,
+        email: cleanEmail || undefined,
+        cccd: cccdCheck.normalized || undefined,
+        craft: signupRole === 'provider' ? craft : undefined,
+        artisanName: signupRole === 'provider' ? cleanArtisan : undefined,
+        address: signupRole === 'provider' ? cleanAddress : undefined,
+      });
+      if ('error' in res) {
+        setSignupError(res.error);
+        return;
+      }
+      onNavigate(resolveRedirect(res.user.role, res.redirectTo));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   const inputCls =
@@ -295,7 +356,10 @@ export function AuthPage({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => setSignupRole('customer')}
+                    onClick={() => {
+                      setSignupRole('customer');
+                      setSignupError(null);
+                    }}
                     className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                       signupRole === 'customer'
                         ? 'border-accent bg-accent-soft'
@@ -313,7 +377,10 @@ export function AuthPage({
 
                   <button
                     type="button"
-                    onClick={() => setSignupRole('provider')}
+                    onClick={() => {
+                      setSignupRole('provider');
+                      setSignupError(null);
+                    }}
                     className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                       signupRole === 'provider'
                         ? 'border-accent bg-accent-soft'
@@ -426,22 +493,23 @@ export function AuthPage({
                   />
                 </div>
 
-                {signupRole === 'customer' && (
-                  <div className="sm:col-span-2">
-                    <label htmlFor="signup-cccd" className="block text-xs font-semibold text-ink mb-1">
-                      Số CCCD 12 số (tùy chọn, tự điền nhanh khi đặt vé)
-                    </label>
-                    <input
-                      id="signup-cccd"
-                      type="text"
-                      inputMode="numeric"
-                      value={cccd}
-                      onChange={(e) => setCccd(e.target.value)}
-                      placeholder="001201012345"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                )}
+                <div className="sm:col-span-2">
+                  <label htmlFor="signup-cccd" className="block text-xs font-semibold text-ink mb-1">
+                    {signupRole === 'provider'
+                      ? 'Số CCCD nghệ nhân / đại diện (tùy chọn, 12 chữ số)'
+                      : 'Số CCCD 12 chữ số (tùy chọn, tự điền nhanh khi đặt vé)'}
+                  </label>
+                  <input
+                    id="signup-cccd"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={20}
+                    value={cccd}
+                    onChange={(e) => setCccd(e.target.value)}
+                    placeholder="VD: 001201012345 (nhập đúng 12 chữ số)"
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
 
                 <div className="sm:col-span-2">
                   <label htmlFor="signup-password" className="block text-xs font-semibold text-ink mb-1">
@@ -452,6 +520,8 @@ export function AuthPage({
                       id="signup-password"
                       type={showSignupPw ? 'text' : 'password'}
                       required
+                      minLength={8}
+                      autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Tạo mật khẩu bảo mật"

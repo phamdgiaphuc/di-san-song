@@ -198,8 +198,23 @@ def decide_refund(
     is_large = _is_large_refund(db, refund.amount)
 
     if action == "reject":
+        from src.booking.models import Booking
+
         refund.status = "rejected"
         refund.notes = (notes or "").strip() or refund.notes
+        booking = db.query(Booking).filter(Booking.id == refund.booking_id).first()
+        if booking:
+            remaining_refund = sum(
+                int(x.amount or 0)
+                for x in db.query(Refund)
+                .filter(
+                    Refund.booking_id == refund.booking_id,
+                    Refund.id != refund.id,
+                    Refund.status != "rejected",
+                )
+                .all()
+            )
+            booking.refund_amount = remaining_refund
         write_audit_log(
             db,
             actor_id=admin_id,
@@ -378,8 +393,8 @@ def reconcile_refund(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.")
     if refund.status != "processing":
         raise AppError(409, "BAD_STATE", "Chỉ có thể đối soát hoàn tiền đang ở trạng thái processing.")
-    if not reason.strip():
-        raise AppError(422, "VALIDATION_ERROR", "Bắt buộc nhập lý do đối soát.")
+    if len(reason.strip()) < 2:
+        raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do (tối thiểu 2 ký tự).")
     if outcome == "done" and not (gateway_refund_id or "").strip():
         raise AppError(422, "VALIDATION_ERROR", "Cần mã giao dịch hoàn tiền (gateway_refund_id) khi xác nhận done.")
     if outcome not in ("done", "failed"):
@@ -430,8 +445,8 @@ def retry_refund(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.")
     if refund.status != "failed":
         raise AppError(409, "BAD_STATE", "Chỉ có thể thử lại hoàn tiền từ trạng thái failed.")
-    if not reason.strip():
-        raise AppError(422, "VALIDATION_ERROR", "Bắt buộc nhập lý do thử lại.")
+    if len(reason.strip()) < 2:
+        raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do (tối thiểu 2 ký tự).")
 
     old_attempt = refund.attempt
     refund.status = "pending"

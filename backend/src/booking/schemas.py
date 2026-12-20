@@ -11,11 +11,11 @@ class CompanionIn(BaseModel):
 class CreateBookingRequest(BaseModel):
     tour_id: str
     slot_id: str
-    guests: int = Field(gt=0, le=50)
-    visitor_name: str = Field(min_length=2, max_length=255)
-    visitor_cccd: str = Field(min_length=12, max_length=20)
-    visitor_phone: str = Field(min_length=9, max_length=20)
-    visitor_email: str | None = None
+    guests: int = Field(ge=1, le=100)
+    visitor_name: str = Field(max_length=255)
+    visitor_cccd: str = Field(min_length=1, max_length=32)
+    visitor_phone: str = Field(min_length=1, max_length=32)
+    visitor_email: str | None = Field(default=None, max_length=255)
     selected_addon_ids: list[str] = Field(default_factory=list)
     companions: list[CompanionIn] = Field(default_factory=list)
     voucher_code: str | None = None

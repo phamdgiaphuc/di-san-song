@@ -189,7 +189,7 @@ export function RefundsManagementTab() {
       {refunds.length === 0 ? (
         <EmptyState
           title="Chưa có yêu cầu hoàn tiền nào"
-          hint="Các yêu cầu hủy tour trong khung hoàn tiền hoặc thanh toán trễ >15 phút sẽ xuất hiện tại đây."
+          hint="Đơn khách hủy dưới 24 giờ (0% hoàn tiền) không tạo yêu cầu hoàn tiền. Các đơn hủy trước ≥24 giờ, hủy do xóa/lưu trữ tour hoặc thanh toán trễ (>15 phút) sẽ xuất hiện tại đây."
         />
       ) : (
         <div className="space-y-4">

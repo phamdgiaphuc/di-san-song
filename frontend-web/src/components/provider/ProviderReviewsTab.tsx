@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { MessageSquare, Send, Sparkles, Star } from 'lucide-react';
 import { aiReviewReply } from '../../api/client';
 import { useApp } from '../../context/AppContext';
@@ -16,6 +16,7 @@ export function ProviderReviewsTab({
   const [aiSuggestions, setAiSuggestions] = useState<Record<string, string[]>>({});
   const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
   const [replyingId, setReplyingId] = useState<string | null>(null);
+  const replyingRef = useRef(false);
   const [aiErrors, setAiErrors] = useState<Record<string, string>>({});
 
   const handleSuggestReplies = async (reviewId: string) => {
@@ -119,6 +120,7 @@ export function ProviderReviewsTab({
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
+                      maxLength={2000}
                       value={replyDrafts[rev.id] || ''}
                       onChange={(e) =>
                         setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
@@ -141,9 +143,16 @@ export function ProviderReviewsTab({
                       type="button"
                       disabled={replyingId === rev.id}
                       onClick={async () => {
-                        if (replyingId) return;
+                        if (replyingRef.current) return;
                         const txt = (replyDrafts[rev.id] || '').trim();
-                        if (!txt) return;
+                        if (!txt) {
+                          setAiErrors((prev) => ({
+                            ...prev,
+                            [rev.id]: 'Vui lòng nhập nội dung phản hồi.',
+                          }));
+                          return;
+                        }
+                        replyingRef.current = true;
                         setReplyingId(rev.id);
                         setAiErrors((prev) => {
                           const next = { ...prev };
@@ -166,6 +175,7 @@ export function ProviderReviewsTab({
                                 : 'Không thể gửi phản hồi đánh giá.',
                           }));
                         } finally {
+                          replyingRef.current = false;
                           setReplyingId(null);
                         }
                       }}

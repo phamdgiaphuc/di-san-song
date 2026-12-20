@@ -104,6 +104,21 @@ export function mapBooking(raw: any): Booking {
     companions: raw.companions || [],
     status: raw.status,
     paymentStatus: raw.payment_status || 'unpaid',
+    capturedAmount: raw.captured_amount !== undefined ? Number(raw.captured_amount) : undefined,
+    retainedAmount: raw.retained_amount !== undefined ? Number(raw.retained_amount) : undefined,
+    refundStatus: raw.refund_status || undefined,
+    refundReason: raw.refund_reason || undefined,
+    effectiveRefundPercent:
+      raw.effective_refund_percent === null || raw.effective_refund_percent === undefined
+        ? raw.effective_refund_percent
+        : Number(raw.effective_refund_percent),
+    tourTitle: raw.tour_title || undefined,
+    tourStatus: raw.tour_status || undefined,
+    providerName: raw.provider_name || undefined,
+    slotDate: raw.slot_date || undefined,
+    slotStartTime: raw.slot_start_time || undefined,
+    slotStartAt: raw.slot_start_at || undefined,
+    slotEndAt: raw.slot_end_at || undefined,
     orderRef: raw.order_ref || undefined,
     paymentUrl: raw.payment_url || undefined,
     checkinToken: raw.checkin_token || undefined,

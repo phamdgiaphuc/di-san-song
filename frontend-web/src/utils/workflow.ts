@@ -119,13 +119,25 @@ export function canUserRescheduleOrCancel(
   }
 
   if (!slot) {
+    const pct =
+      typeof booking.effectiveRefundPercent === 'number'
+        ? booking.effectiveRefundPercent
+        : 0;
+    const tourInactive =
+      booking.tourStatus === 'suspended' ||
+      booking.tourStatus === 'archived' ||
+      booking.tourStatus === 'deleted';
     return {
-      canReschedule: rescheduleCount < maxReschedules,
+      canReschedule: !tourInactive && rescheduleCount < maxReschedules,
       canCancel: true,
-      isFreeWindow: true,
-      refundPercent: 100,
-      hoursUntilSlot: 48,
-      policyNote: 'Hoàn 100% khi hủy trước 48 giờ.',
+      isFreeWindow: pct === 100,
+      refundPercent: pct,
+      hoursUntilSlot: 0,
+      policyNote: tourInactive
+        ? 'Tour đang tạm đình chỉ/ngưng hoạt động: hủy được hoàn 100%.'
+        : pct > 0
+          ? `Hủy đơn được hoàn ${pct}% theo chính sách.`
+          : 'Không đủ dữ liệu lịch suất để tính mức hoàn tiền.',
     };
   }
 
@@ -145,9 +157,45 @@ export function canUserRescheduleOrCancel(
     };
   }
 
+  const tourInactive =
+    booking.tourStatus === 'suspended' ||
+    booking.tourStatus === 'archived' ||
+    booking.tourStatus === 'deleted';
+
+  const applyServerRefund = (base: ReschedulePolicyResult): ReschedulePolicyResult => {
+    if (typeof booking.effectiveRefundPercent !== 'number') return base;
+    const pct = booking.effectiveRefundPercent;
+    if (tourInactive) {
+      return {
+        ...base,
+        canReschedule: false,
+        isFreeWindow: true,
+        refundPercent: pct,
+        policyNote: `Tour đang tạm đình chỉ/ngưng hoạt động: hủy được hoàn ${pct}%.`,
+      };
+    }
+    if (pct < base.refundPercent) {
+      return {
+        ...base,
+        isFreeWindow: pct === 100,
+        refundPercent: pct,
+        policyNote: `Do đơn đã từng đổi lịch, mức hoàn khi hủy được giới hạn tối đa ${pct}%.`,
+      };
+    }
+    if (pct !== base.refundPercent) {
+      return {
+        ...base,
+        isFreeWindow: pct === 100,
+        refundPercent: pct,
+        policyNote: `Mức hoàn tiền hiện tại khi hủy đơn: ${pct}%.`,
+      };
+    }
+    return base;
+  };
+
   if (diffHours >= 48) {
     const canReschedule = rescheduleCount < maxReschedules;
-    return {
+    return applyServerRefund({
       canReschedule,
       canCancel: true,
       isFreeWindow: true,
@@ -156,12 +204,12 @@ export function canUserRescheduleOrCancel(
       policyNote: canReschedule
         ? 'Đổi lịch miễn phí · Hủy trước ≥ 48 giờ được hoàn 100%.'
         : 'Đã đạt giới hạn 2 lần đổi lịch · Hủy trước ≥ 48 giờ được hoàn 100%.',
-    };
+    });
   }
 
   if (diffHours >= 24) {
     const canReschedule = rescheduleCount < maxReschedules;
-    return {
+    return applyServerRefund({
       canReschedule,
       canCancel: true,
       isFreeWindow: false,
@@ -170,11 +218,11 @@ export function canUserRescheduleOrCancel(
       policyNote: canReschedule
         ? 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50%, hoặc đổi suất miễn phí.'
         : 'Từ 24 đến dưới 48 giờ: hủy được hoàn 50% (đã đạt giới hạn 2 lần đổi suất).',
-    };
+    });
   }
 
   if (rescheduleCount >= 1) {
-    return {
+    return applyServerRefund({
       canReschedule: false,
       canCancel: true,
       isFreeWindow: false,
@@ -182,10 +230,10 @@ export function canUserRescheduleOrCancel(
       hoursUntilSlot: Math.max(0, Math.round(diffHours)),
       policyNote:
         'Dưới 24 giờ trước suất học: hủy không hoàn tiền (0%) và đã hết lượt đổi suất.',
-    };
+    });
   }
 
-  return {
+  return applyServerRefund({
     canReschedule: true,
     canCancel: true,
     isFreeWindow: false,
@@ -193,7 +241,7 @@ export function canUserRescheduleOrCancel(
     hoursUntilSlot: Math.max(0, Math.round(diffHours)),
     policyNote:
       'Dưới 24 giờ trước giờ học: hủy không hoàn tiền (0%), hỗ trợ đổi suất 1 lần.',
-  };
+  });
 }
 
 export function generateRecurringSlots(params: {
@@ -259,6 +307,19 @@ export interface ProviderCashflowSplit {
   releasableCount: number;
 }
 
+export function getBookingRetainedAmount(b: Booking): number {
+  if (typeof b.retainedAmount === 'number') {
+    return Math.max(0, b.retainedAmount);
+  }
+  if (b.status === 'confirmed' || b.status === 'checked_in' || b.status === 'completed' || b.status === 'no_show') {
+    return Math.max(0, b.totalAmount);
+  }
+  if ((b.status === 'cancelled' || b.status === 'refunded') && b.paymentStatus !== 'unpaid') {
+    return Math.max(0, b.totalAmount - (b.refundAmount || 0));
+  }
+  return 0;
+}
+
 export function computeProviderCashflow(
   bookings: Booking[],
   commissionPercent = 10
@@ -270,11 +331,19 @@ export function computeProviderCashflow(
   let releasableCount = 0;
 
   for (const b of bookings) {
+    const retained = getBookingRetainedAmount(b);
+    if (retained <= 0) continue;
     if (b.status === 'confirmed') {
-      escrowGross += b.totalAmount;
+      escrowGross += retained;
       escrowCount += 1;
-    } else if (b.status === 'checked_in' || b.status === 'completed') {
-      releasableGross += b.totalAmount;
+    } else if (
+      b.status === 'checked_in' ||
+      b.status === 'completed' ||
+      b.status === 'no_show' ||
+      b.status === 'cancelled' ||
+      b.status === 'refunded'
+    ) {
+      releasableGross += retained;
       releasableCount += 1;
     }
   }
@@ -370,6 +439,29 @@ export const CRAFT_DELIVERY_LABELS: Record<
     cls: 'text-success-strong bg-success-soft',
     stepIndex: 4,
   },
+};
+
+export const PAYMENT_STATUS_META: Record<
+  Booking['paymentStatus'],
+  { label: string; cls: string }
+> = {
+  unpaid: { label: 'Chưa thanh toán', cls: 'text-ink-muted bg-parchment' },
+  paid: { label: 'Đã thanh toán', cls: 'text-success-strong bg-success-soft' },
+  non_refundable: { label: 'Không hoàn tiền (0%)', cls: 'text-warning-strong bg-warning-soft' },
+  refund_pending: { label: 'Chờ hoàn tiền', cls: 'text-warning-strong bg-warning-soft' },
+  partially_refunded: { label: 'Đã hoàn một phần', cls: 'text-info bg-info-soft' },
+  refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
+  refund_failed: { label: 'Hoàn tiền thất bại', cls: 'text-danger bg-danger-soft' },
+  refund_rejected: { label: 'Từ chối hoàn tiền', cls: 'text-danger bg-danger-soft' },
+};
+
+export const CANCEL_REASON_META: Record<string, string> = {
+  customer: 'Khách hủy',
+  tour_deleted: 'Tour đã bị xóa',
+  tour_archived: 'Tour đã lưu trữ',
+  tour_suspended: 'Tour tạm đình chỉ',
+  provider_cancel: 'Hủy từ làng nghề',
+  user_deleted: 'Tài khoản đã xóa',
 };
 
 export const BOOKING_STATUS_META: Record<

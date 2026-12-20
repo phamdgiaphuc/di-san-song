@@ -172,14 +172,132 @@ def test_duplicate_slot_is_409(test_env):
 
 
 # ---------------- CCCD ----------------
-@pytest.mark.parametrize("bad", ["000000000000", "999999999999", "001999999999", "123"])
+@pytest.mark.parametrize(
+    "bad",
+    ["000000000000", "111111111111", "999999999999", "123", "12345678901a", "1234567890123"],
+)
 def test_implausible_cccd_rejected_at_booking(test_env, bad):
     pub, h = test_env["public"], _customer(test_env["public"])
-    assert _book(pub, h, "slot-3", f"c-{bad}", cccd=bad).status_code in (422,)
+    res = _book(pub, h, "slot-3", f"c-{bad}", cccd=bad)
+    assert res.status_code == 422, res.text
+    assert "CCCD" in res.json()["message"]
+
+
+@pytest.mark.parametrize("good", ["123456789012", "101095012345", "001201012345"])
+def test_valid_12_digit_cccd_accepted_at_booking(test_env, good):
+    pub, h = test_env["public"], _customer(test_env["public"])
+    res = _book(pub, h, "slot-3", f"c-ok-{good}", cccd=good)
+    assert res.status_code == 201, res.text
 
 
 def test_valid_cccd_accepted_and_register_rejects_bad_cccd(test_env):
-    pub, h = test_env["public"], _customer(test_env["public"])
-    assert _book(pub, h, "slot-3", "c-ok").status_code == 201
-    res = pub.post("/api/v1/auth/register", json={"name": "Khach Moi", "phone": "0933000001", "password": "password123", "cccd": "000000000000"})
-    assert res.status_code == 422
+    from src.common.rate_limit import reset_rate_limiter
+
+    reset_rate_limiter()
+    pub = test_env["public"]
+
+    # Customer registration accepts any valid 12-digit CCCD (including formatted)
+    for phone, raw_cccd, expected_cccd in [
+        ("0933000001", "123456789012", "123456789012"),
+        ("0933000002", "101095012345", "101095012345"),
+        ("0933000003", "046-095-012345", "046095012345"),
+        ("0933000004", None, None),
+        ("0933000005", "   ", None),
+    ]:
+        ok = pub.post(
+            "/api/v1/auth/register",
+            json={
+                "role": "customer",
+                "name": "Khach Moi",
+                "phone": phone,
+                "password": "password123",
+                "cccd": raw_cccd,
+            },
+        )
+        assert ok.status_code == 201, ok.text
+        assert ok.json()["user"]["cccd"] == expected_cccd
+
+    # Provider registration accepts optional valid 12-digit CCCD and also works without it
+    prov_with = pub.post(
+        "/api/v1/auth/register",
+        json={
+            "role": "provider",
+            "name": "Xuong Gom Test",
+            "phone": "0933000006",
+            "password": "password123",
+            "cccd": "099988877766",
+            "craft": "Gốm",
+            "address": "Thon 1, Bat Trang, Ha Noi",
+        },
+    )
+    assert prov_with.status_code == 201, prov_with.text
+    assert prov_with.json()["user"]["cccd"] == "099988877766"
+
+    prov_without = pub.post(
+        "/api/v1/auth/register",
+        json={
+            "role": "provider",
+            "name": "Xuong Det Test",
+            "phone": "0933000007",
+            "password": "password123",
+            "craft": "Dệt",
+            "address": "Thon 2, Van Phuc, Ha Noi",
+        },
+    )
+    assert prov_without.status_code == 201, prov_without.text
+    assert prov_without.json()["user"]["cccd"] is None
+
+    # Whitespace-only email falls back cleanly instead of returning 422
+    ws_email = pub.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Khach Email Trong",
+            "phone": "0933000008",
+            "password": "password123",
+            "email": "   ",
+        },
+    )
+    assert ws_email.status_code == 201, ws_email.text
+    assert ws_email.json()["user"]["email"] == "0933000008@users.disansong.vn"
+
+    # Bad CCCDs return specific Vietnamese 422 message
+    for bad_cccd in ("000000000000", "111111111111", "12345"):
+        res = pub.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Khach Sai CCCD",
+                "phone": "0933000010",
+                "password": "password123",
+                "cccd": bad_cccd,
+            },
+        )
+        assert res.status_code == 422, res.text
+        assert "12 chữ số" in res.json()["message"]
+        assert res.json()["message"] != "Dữ liệu đầu vào không hợp lệ."
+
+    # Whitespace-only name, short password, and invalid email return specific Vietnamese 422 messages
+    bad_name = pub.post(
+        "/api/v1/auth/register",
+        json={"name": "   ", "phone": "0933000011", "password": "password123"},
+    )
+    assert bad_name.status_code == 422, bad_name.text
+    assert bad_name.json()["message"] != "Dữ liệu đầu vào không hợp lệ."
+
+    bad_pw = pub.post(
+        "/api/v1/auth/register",
+        json={"name": "Khach MK Ngan", "phone": "0933000012", "password": "short"},
+    )
+    assert bad_pw.status_code == 422, bad_pw.text
+    assert "8 ký tự" in bad_pw.json()["message"]
+
+    bad_email = pub.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Khach Email Sai",
+            "phone": "0933000013",
+            "password": "password123",
+            "email": "not-an-email",
+        },
+    )
+    assert bad_email.status_code == 422, bad_email.text
+    assert "Email không hợp lệ" in bad_email.json()["message"]

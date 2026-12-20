@@ -39,7 +39,11 @@ const STATUS: Record<string, [Tone, string]> = {
   // payments
   paid: ['success', 'Đã thanh toán'],
   unpaid: ['neutral', 'Chưa thanh toán'],
+  non_refundable: ['warning', 'Không hoàn tiền (0%)'],
   refund_pending: ['warning', 'Chờ hoàn tiền'],
+  partially_refunded: ['info', 'Hoàn một phần'],
+  refund_failed: ['danger', 'Hoàn tiền thất bại'],
+  refund_rejected: ['danger', 'Từ chối hoàn tiền'],
   // refunds / moderation
   approved: ['success', 'Đã duyệt'],
   rejected: ['danger', 'Từ chối'],

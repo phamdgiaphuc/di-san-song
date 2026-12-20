@@ -6,12 +6,14 @@ export function SessionCheckInPanel({
   slots,
   tours,
   bookings,
+  busy = false,
   onCheckIn,
   onStamp,
 }: {
   slots: TourSlot[];
   tours: Tour[];
   bookings: Booking[];
+  busy?: boolean;
   onCheckIn: (bookingId: string) => void;
   onStamp: (bookingId: string) => void;
 }) {
@@ -94,8 +96,9 @@ export function SessionCheckInPanel({
                     {bk.status === 'confirmed' && (
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => onCheckIn(bk.id)}
-                        className="px-3 min-h-9 py-1 rounded-lg bg-night hover:bg-night-elevated text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-3 min-h-9 py-1 rounded-lg bg-night hover:bg-night-elevated disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <QrCode className="w-3 h-3" />
                         <span>Check-in</span>
@@ -104,8 +107,9 @@ export function SessionCheckInPanel({
                     {bk.status === 'checked_in' && (
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => onStamp(bk.id)}
-                        className="px-3 min-h-9 py-1 rounded-lg bg-accent hover:bg-accent-hover text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-3 min-h-9 py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Stamp className="w-3 h-3" />
                         <span>Đóng dấu</span>

@@ -16,30 +16,28 @@ from .models import Tour, TourRevision, TourSession, Wishlist, ensure_tour_schem
 from .service import release_seats
 
 
-def delete_tour_cascade(
+def cancel_tour_active_bookings(
     db: Session,
     tour: Tour,
     *,
     actor_id: str | None,
     reason: str,
-    ip_address: str | None = None,
-    user_agent: str | None = None,
-) -> dict[str, Any]:
-    """Cancel active bookings (refunding future paid ones), clean side tables, and hard/soft delete tour."""
+    cancelled_reason: str,
+    include_confirmed: bool = True,
+    lock_sessions: bool = False,
+) -> int:
+    """Cancel active bookings on a deactivated tour, refunding future confirmed bookings when enabled."""
     now = utc_now()
-    old_status = tour.status
-    old_title = tour.title
-    provider_id = tour.provider_id
     cancelled_bookings = 0
-
     sessions = db.query(TourSession).filter(TourSession.tour_id == tour.id).all()
     session_map = {s.id: s for s in sessions}
 
+    statuses = ["pending", "confirmed"] if include_confirmed else ["pending"]
     active_bookings = (
         db.query(Booking)
         .filter(
             Booking.tour_id == tour.id,
-            Booking.status.in_(["pending", "confirmed"]),
+            Booking.status.in_(statuses),
         )
         .all()
     )
@@ -47,7 +45,7 @@ def delete_tour_cascade(
         sess = session_map.get(bk.session_id)
         if bk.status == "pending":
             bk.status = "cancelled"
-            bk.cancelled_reason = "tour_deleted"
+            bk.cancelled_reason = cancelled_reason
             bk.cancelled_by = actor_id
             bk.cancelled_at = now
             release_seats(db, bk.session_id, bk.guest_count)
@@ -59,9 +57,13 @@ def delete_tour_cascade(
             if pending_pay:
                 pending_pay.status = "failed"
             cancelled_bookings += 1
-        elif bk.status == "confirmed" and (sess is None or ensure_utc(sess.end_at) > now):
+        elif (
+            include_confirmed
+            and bk.status == "confirmed"
+            and (sess is None or ensure_utc(sess.end_at) > now)
+        ):
             bk.status = "cancelled"
-            bk.cancelled_reason = "tour_deleted"
+            bk.cancelled_reason = cancelled_reason
             bk.cancelled_by = actor_id
             bk.cancelled_at = now
             bk.refund_amount = bk.total_price
@@ -85,7 +87,7 @@ def delete_tour_cascade(
                         reason="provider_cancel",
                         status="pending",
                         requested_by=None,
-                        notes=f"Tour '{old_title}' đã bị xóa: {reason}",
+                        notes=f"Tour '{tour.title}': {reason}",
                     )
                 )
             enqueue_event(
@@ -98,6 +100,45 @@ def delete_tour_cascade(
                 },
             )
             cancelled_bookings += 1
+
+    if lock_sessions:
+        for sess in sessions:
+            if sess.status in ("open", "full") or ensure_utc(sess.start_at) > now:
+                sess.is_locked = True
+                if sess.status in ("open", "full"):
+                    sess.status = "cancelled"
+
+    if cancelled_bookings > 0:
+        relay_pending_events(db)
+    db.flush()
+    return cancelled_bookings
+
+
+def delete_tour_cascade(
+    db: Session,
+    tour: Tour,
+    *,
+    actor_id: str | None,
+    reason: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Cancel active bookings (refunding future paid ones), clean side tables, and hard/soft delete tour."""
+    now = utc_now()
+    old_status = tour.status
+    old_title = tour.title
+    provider_id = tour.provider_id
+
+    cancelled_bookings = cancel_tour_active_bookings(
+        db,
+        tour,
+        actor_id=actor_id,
+        reason=f"Tour đã bị xóa: {reason}",
+        cancelled_reason="tour_deleted",
+        include_confirmed=True,
+        lock_sessions=False,
+    )
+    sessions = db.query(TourSession).filter(TourSession.tour_id == tour.id).all()
 
     db.query(TourEmbedding).filter(TourEmbedding.tour_id == tour.id).delete()
     db.query(Wishlist).filter(Wishlist.tour_id == tour.id).delete()
@@ -144,8 +185,6 @@ def delete_tour_cascade(
         ip_address=ip_address,
         user_agent=user_agent,
     )
-    if cancelled_bookings > 0:
-        relay_pending_events(db)
     db.flush()
     return {
         "tour_id": tour.id,

@@ -324,9 +324,10 @@ export function BookingForm({
               type="text"
               inputMode="numeric"
               required
+              maxLength={20}
               value={visitorCccd}
               onChange={(e) => setVisitorCccd(e.target.value)}
-              placeholder="001201012345"
+              placeholder="VD: 001201012345 (12 chữ số)"
               className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
             />
           </div>

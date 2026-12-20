@@ -5,6 +5,7 @@ import type {
   Tour,
   TourSlot,
 } from '../types/domain';
+import { getBookingRetainedAmount } from './workflow';
 
 export function formatVND(amount: number): string {
   return new Intl.NumberFormat('vi-VN').format(Math.round(amount)) + ' đ';
@@ -152,14 +153,10 @@ export function computeProviderDashboardMetrics(
   const providerBookings = bookings.filter((b) => b.providerId === providerId);
   const providerReviews = reviews.filter((r) => r.providerId === providerId);
 
-  const paidStatuses = new Set<Booking['status']>([
-    'confirmed',
-    'checked_in',
-    'completed',
-  ]);
-
-  const paidBookings = providerBookings.filter((b) => paidStatuses.has(b.status));
-  const grossRevenue = paidBookings.reduce((sum, b) => sum + b.totalAmount, 0);
+  const revenueItems = providerBookings
+    .map((b) => ({ booking: b, retained: getBookingRetainedAmount(b) }))
+    .filter((item) => item.retained > 0);
+  const grossRevenue = revenueItems.reduce((sum, item) => sum + item.retained, 0);
   const platformFee = Math.round(grossRevenue * feeRate);
   const netPayout = grossRevenue - platformFee;
 
@@ -195,28 +192,28 @@ export function computeProviderDashboardMetrics(
         ) / 10
       : 0;
 
-  const statementRows: StatementRow[] = paidBookings
+  const statementRows: StatementRow[] = revenueItems
     .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((b) => {
-      const fee = Math.round(b.totalAmount * feeRate);
+    .sort((a, b) => b.booking.createdAt.localeCompare(a.booking.createdAt))
+    .map(({ booking: b, retained }) => {
+      const fee = Math.round(retained * feeRate);
       return {
         bookingId: b.id,
         bookingCode: b.code,
         date: b.createdAt.slice(0, 10),
-        tourTitle: tourMap.get(b.tourId)?.title || 'Trải nghiệm làng nghề',
+        tourTitle: tourMap.get(b.tourId)?.title || b.tourTitle || 'Trải nghiệm làng nghề',
         visitorName: b.visitorName,
         guests: b.guests,
-        grossAmount: b.totalAmount,
+        grossAmount: retained,
         platformFee: fee,
-        netPayout: b.totalAmount - fee,
+        netPayout: retained - fee,
         status: b.status,
       };
     });
 
   // Compute real monthly revenue series from persisted bookings (UTC+7) — NO hardcoded T7-T11!
   const monthBuckets = new Map<string, MonthlyRevenuePoint>();
-  for (const b of paidBookings) {
+  for (const { booking: b, retained } of revenueItems) {
     const dt = new Date(new Date(b.paidAt || b.createdAt).getTime() + 7 * 3600 * 1000);
     const ym = dt.toISOString().slice(0, 7);
     const label = `T${dt.getUTCMonth() + 1}`;
@@ -226,9 +223,9 @@ export function computeProviderDashboardMetrics(
       net: 0,
       bookings: 0,
     };
-    const fee = Math.round(b.totalAmount * feeRate);
-    existing.gross += b.totalAmount;
-    existing.net += b.totalAmount - fee;
+    const fee = Math.round(retained * feeRate);
+    existing.gross += retained;
+    existing.net += retained - fee;
     existing.bookings += 1;
     monthBuckets.set(ym, existing);
   }

@@ -6,6 +6,7 @@ import {
   formatVND,
   type ProviderDashboardMetrics,
 } from '../../utils/business';
+import { BOOKING_STATUS_META } from '../../utils/workflow';
 
 export function ProviderStatementTab({
   provider,
@@ -88,31 +89,42 @@ export function ProviderStatementTab({
               <th className="py-3.5 px-4">Ngày</th>
               <th className="py-3.5 px-4">Trải nghiệm</th>
               <th className="py-3.5 px-4">Khách hàng</th>
-              <th className="py-3.5 px-4 text-right">Tổng thu</th>
+              <th className="py-3.5 px-4">Trạng thái</th>
+              <th className="py-3.5 px-4 text-right">Giữ lại (Thu gộp)</th>
               <th className="py-3.5 px-4 text-right">Phí ({provider.commissionRate}%)</th>
               <th className="py-3.5 px-4 text-right">Thực nhận</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border-warm/70">
-            {metrics.statementRows.map((row) => (
-              <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
-                <td className="py-3.5 px-4 font-mono font-bold text-ink">{row.bookingCode}</td>
-                <td className="py-3.5 px-4 font-mono text-ink-muted">{row.date}</td>
-                <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
-                <td className="py-3.5 px-4 text-ink-body">
-                  {row.visitorName} ({row.guests} khách)
-                </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink">
-                  {formatVND(row.grossAmount)}
-                </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger">
-                  -{formatVND(row.platformFee)}
-                </td>
-                <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong">
-                  {formatVND(row.netPayout)}
-                </td>
-              </tr>
-            ))}
+            {metrics.statementRows.map((row) => {
+              const stMeta = BOOKING_STATUS_META[row.status];
+              return (
+                <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
+                  <td className="py-3.5 px-4 font-mono font-bold text-ink">{row.bookingCode}</td>
+                  <td className="py-3.5 px-4 font-mono text-ink-muted">{row.date}</td>
+                  <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
+                  <td className="py-3.5 px-4 text-ink-body">
+                    {row.visitorName} ({row.guests} khách)
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${stMeta?.cls || ''}`}
+                    >
+                      {stMeta?.label || row.status}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink">
+                    {formatVND(row.grossAmount)}
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger">
+                    -{formatVND(row.platformFee)}
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong">
+                    {formatVND(row.netPayout)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {metrics.statementRows.length === 0 && (

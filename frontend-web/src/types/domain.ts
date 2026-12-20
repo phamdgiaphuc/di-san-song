@@ -111,7 +111,15 @@ export type BookingStatus =
   | 'no_show'
   | 'refunded';
 
-export type PaymentStatus = 'unpaid' | 'paid' | 'refund_pending' | 'refunded';
+export type PaymentStatus =
+  | 'unpaid'
+  | 'paid'
+  | 'non_refundable'
+  | 'refund_pending'
+  | 'partially_refunded'
+  | 'refunded'
+  | 'refund_failed'
+  | 'refund_rejected';
 
 export type CraftDeliveryStatus =
   | 'none'
@@ -144,6 +152,18 @@ export interface Booking {
   companions?: BookingCompanion[];
   status: BookingStatus;
   paymentStatus: PaymentStatus;
+  capturedAmount?: number;
+  retainedAmount?: number;
+  refundStatus?: string;
+  refundReason?: string;
+  effectiveRefundPercent?: number | null;
+  tourTitle?: string;
+  tourStatus?: TourStatus;
+  providerName?: string;
+  slotDate?: string;
+  slotStartTime?: string;
+  slotStartAt?: string;
+  slotEndAt?: string;
   orderRef?: string;
   paymentUrl?: string;
   checkinToken?: string;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarRange, X } from 'lucide-react';
 import type { Tour } from '../../types/domain';
 import { getVnDateString } from '../../utils/workflow';
@@ -38,7 +38,31 @@ export function RecurringSlotForm({
   const [endDate, setEndDate] = useState(() => getVnDateString(14));
   const [weekdays, setWeekdays] = useState<number[]>([6, 0]);
   const [startTime, setStartTime] = useState('09:00');
-  const [capacity, setCapacity] = useState(12);
+  const [capacity, setCapacity] = useState('12');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const selectedTour = tours.find((t) => t.id === tourId) || tours[0];
+  const maxCap = selectedTour?.maxCapacity || 100;
+
+  useEffect(() => {
+    if (tours.length > 0 && !tours.some((t) => t.id === tourId)) {
+      setTourId(tours[0].id);
+    }
+  }, [tours, tourId]);
+
+  useEffect(() => {
+    if (!selectedTour) return;
+    setCapacity((prev) => {
+      const n = Number(prev);
+      if (!Number.isFinite(n) || n < 1) {
+        return String(Math.min(12, selectedTour.maxCapacity));
+      }
+      if (n > selectedTour.maxCapacity) {
+        return String(selectedTour.maxCapacity);
+      }
+      return prev;
+    });
+  }, [selectedTour?.id, selectedTour?.maxCapacity]);
 
   const toggleDay = (d: number) => {
     setWeekdays((prev) =>
@@ -50,14 +74,41 @@ export function RecurringSlotForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (submitting || !tourId || weekdays.length === 0) return;
+        if (submitting) return;
+        setFormError(null);
+        if (!selectedTour) {
+          setFormError('Vui lòng chọn trải nghiệm.');
+          return;
+        }
+        if (!startDate || !endDate) {
+          setFormError('Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.');
+          return;
+        }
+        if (endDate < startDate) {
+          setFormError('Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.');
+          return;
+        }
+        if (weekdays.length === 0) {
+          setFormError('Vui lòng chọn ít nhất một thứ trong tuần.');
+          return;
+        }
+        if (!startTime) {
+          setFormError('Vui lòng chọn giờ bắt đầu.');
+          return;
+        }
+        const rawCap = capacity.trim();
+        const parsedCap = Number(rawCap);
+        if (!rawCap || !Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > maxCap) {
+          setFormError(`Số chỗ mỗi suất phải là số nguyên từ 1 đến ${maxCap}.`);
+          return;
+        }
         void onGenerate({
-          tourId,
+          tourId: selectedTour.id,
           startDate,
           endDate,
           weekdays,
           startTime,
-          capacity: Number(capacity) || 12,
+          capacity: parsedCap,
         });
       }}
       className="rounded-2xl border border-accent-border bg-accent-soft/35 p-5 space-y-4"
@@ -166,19 +217,28 @@ export function RecurringSlotForm({
 
         <div>
           <label htmlFor="rec-cap" className="block text-xs font-semibold text-ink mb-1">
-            Số chỗ / suất
+            Số chỗ / suất (tối đa {maxCap})
           </label>
           <input
             id="rec-cap"
             type="number"
             min={1}
-            max={50}
+            max={maxCap}
             value={capacity}
-            onChange={(e) => setCapacity(Number(e.target.value))}
+            onChange={(e) => setCapacity(e.target.value)}
             className="w-full h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
           />
         </div>
       </div>
+
+      {formError && (
+        <p
+          role="alert"
+          className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2 rounded-xl"
+        >
+          {formError}
+        </p>
+      )}
 
       <div className="flex items-center gap-2.5">
         <button

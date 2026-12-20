@@ -3,12 +3,17 @@ import { CheckCircle2, QrCode, Search, ShieldCheck, Stamp } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Booking, CraftDeliveryStatus, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND } from '../../utils/business';
-import { BOOKING_STATUS_META, CRAFT_DELIVERY_LABELS } from '../../utils/workflow';
+import {
+  BOOKING_STATUS_META,
+  CANCEL_REASON_META,
+  CRAFT_DELIVERY_LABELS,
+  PAYMENT_STATUS_META,
+} from '../../utils/workflow';
 import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
 import { QrCameraScannerButton } from './QrCameraScannerButton';
 import { SessionCheckInPanel } from './SessionCheckInPanel';
 
-type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending';
+type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending' | 'closed';
 
 export function ProviderBookingsTab({
   bookings,
@@ -54,7 +59,18 @@ export function ProviderBookingsTab({
 
   const filtered = useMemo(() => {
     return bookings.filter((b) => {
-      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (statusFilter === 'closed') {
+        if (
+          b.status !== 'cancelled' &&
+          b.status !== 'expired' &&
+          b.status !== 'refunded' &&
+          b.status !== 'no_show'
+        ) {
+          return false;
+        }
+      } else if (statusFilter !== 'all' && b.status !== statusFilter) {
+        return false;
+      }
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
       return (
@@ -74,6 +90,7 @@ export function ProviderBookingsTab({
     { id: 'checked_in', label: 'Đang tại xưởng' },
     { id: 'completed', label: 'Hoàn tất' },
     { id: 'pending', label: 'Chờ thanh toán' },
+    { id: 'closed', label: 'Đã đóng / Hủy' },
   ];
 
   return (
@@ -156,14 +173,33 @@ export function ProviderBookingsTab({
         tours={tours}
         slots={slots}
         bookings={bookings}
+        busy={busyAction}
         onCheckIn={async (id) => {
-          const b = bookings.find((x) => x.id === id);
-          const res = await checkInBooking({ code: b?.code || id });
-          setFeedback({ ok: res.ok, text: res.message });
+          if (busyActionRef.current) return;
+          busyActionRef.current = true;
+          setBusyAction(true);
+          setFeedback(null);
+          try {
+            const b = bookings.find((x) => x.id === id);
+            const res = await checkInBooking({ code: b?.code || id });
+            setFeedback({ ok: res.ok, text: res.message });
+          } finally {
+            busyActionRef.current = false;
+            setBusyAction(false);
+          }
         }}
         onStamp={async (id) => {
-          const res = await stampBookingComplete(id);
-          setFeedback({ ok: res.ok, text: res.message });
+          if (busyActionRef.current) return;
+          busyActionRef.current = true;
+          setBusyAction(true);
+          setFeedback(null);
+          try {
+            const res = await stampBookingComplete(id);
+            setFeedback({ ok: res.ok, text: res.message });
+          } finally {
+            busyActionRef.current = false;
+            setBusyAction(false);
+          }
         }}
       />
 
@@ -214,6 +250,18 @@ export function ProviderBookingsTab({
               const tour = tourMap.get(bk.tourId);
               const slot = slotMap.get(bk.slotId);
               const meta = BOOKING_STATUS_META[bk.status];
+              const payMeta = PAYMENT_STATUS_META[bk.paymentStatus];
+              const isClosed =
+                bk.status === 'cancelled' ||
+                bk.status === 'expired' ||
+                bk.status === 'refunded' ||
+                bk.status === 'no_show';
+              const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
+              const displaySlotText = slot
+                ? `${formatSlotDate(slot.date)} ${slot.startTime}`
+                : bk.slotDate && bk.slotStartTime
+                  ? `${formatSlotDate(bk.slotDate)} ${bk.slotStartTime}`
+                  : '';
               return (
                 <div
                   key={bk.id}
@@ -229,14 +277,26 @@ export function ProviderBookingsTab({
                       >
                         {meta?.label || bk.status}
                       </span>
+                      {isClosed && !(bk.status === 'refunded' && bk.paymentStatus === 'refunded') && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${payMeta?.cls || ''}`}
+                        >
+                          {payMeta?.label || bk.paymentStatus}
+                        </span>
+                      )}
+                      {bk.cancelledReason && (
+                        <span className="text-[11px] text-ink-muted">
+                          ({CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason})
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm font-semibold text-ink">
-                      {tour?.title} · <span className="text-accent">{bk.visitorName}</span> ({bk.guests} khách)
+                      {displayTourTitle} · <span className="text-accent">{bk.visitorName}</span> ({bk.guests} khách)
                     </p>
                     <p className="text-xs text-ink-muted">
                       SĐT: <span className="font-mono">{bk.visitorPhone}</span> · CCCD:{' '}
-                      <span className="font-mono">{bk.visitorCccd}</span> ·{' '}
-                      {slot ? `${formatSlotDate(slot.date)} ${slot.startTime}` : ''} ·{' '}
+                      <span className="font-mono">{bk.visitorCccd}</span>
+                      {displaySlotText ? ` · ${displaySlotText}` : ''} ·{' '}
                       <span className="font-mono font-bold text-ink">
                         {formatVND(bk.totalAmount)}
                       </span>
@@ -252,8 +312,9 @@ export function ProviderBookingsTab({
                     {bk.status === 'confirmed' && (
                       <button
                         type="button"
+                        disabled={busyAction}
                         onClick={() => handleQrSubmit(bk.code, 'checkin')}
-                        className="px-3.5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
                         Check-in ngay
                       </button>
@@ -261,8 +322,9 @@ export function ProviderBookingsTab({
                     {bk.status === 'checked_in' && (
                       <button
                         type="button"
+                        disabled={busyAction}
                         onClick={() => handleQrSubmit(bk.id, 'stamp')}
-                        className="px-3.5 min-h-10 py-2 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-3.5 min-h-10 py-2 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Stamp className="w-3.5 h-3.5" />
                         <span>Hoàn tất &amp; Đóng dấu</span>
@@ -273,7 +335,10 @@ export function ProviderBookingsTab({
                         value={bk.craftStatus || 'none'}
                         disabled={busyAction}
                         onChange={async (e) => {
+                          if (busyActionRef.current) return;
                           const next = e.target.value as CraftDeliveryStatus;
+                          busyActionRef.current = true;
+                          setBusyAction(true);
                           setFeedback(null);
                           try {
                             await updateBookingCraftStatus(bk.id, next);
@@ -283,6 +348,9 @@ export function ProviderBookingsTab({
                               ok: false,
                               text: err instanceof Error ? err.message : 'Cập nhật trạng thái thành phẩm thất bại.',
                             });
+                          } finally {
+                            busyActionRef.current = false;
+                            setBusyAction(false);
                           }
                         }}
                         aria-label="Cập nhật thành phẩm"

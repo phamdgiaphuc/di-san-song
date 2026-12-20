@@ -15,7 +15,7 @@ from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
-from src.tour.deletion import delete_tour_cascade
+from src.tour.deletion import cancel_tour_active_bookings, delete_tour_cascade
 from src.tour.models import Provider, Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
 from src.tour.service import (
     apply_tour_changes,
@@ -186,15 +186,40 @@ def moderate_tour_action(
             raise AppError(409, "BAD_STATE", "Chỉ có thể tạm đình chỉ tour đang published.")
         tour.status = "suspended"
         tour.auto_delete_at = None
+        cancel_tour_active_bookings(
+            db,
+            tour,
+            actor_id=admin_id,
+            reason=(notes or "").strip() or "Tour bị tạm đình chỉ bởi Quản trị viên.",
+            cancelled_reason="tour_suspended",
+            include_confirmed=False,
+            lock_sessions=False,
+        )
     elif action == "reinstate":
         if tour.status != "suspended":
             raise AppError(409, "BAD_STATE", "Chỉ có thể khôi phục tour đang suspended.")
         tour.status = "published"
         tour.auto_delete_at = None
     elif action == "archive":
+        if tour.status == "archived":
+            raise AppError(409, "BAD_STATE", "Tour đã ở trạng thái lưu trữ.")
         tour.status = "archived"
         tour.is_active = False
         tour.auto_delete_at = None
+        if pending_rev:
+            pending_rev.status = "rejected"
+            pending_rev.review_notes = "Tour đã được lưu trữ bởi Quản trị viên."
+            pending_rev.reviewed_by = admin_id
+            pending_rev.reviewed_at = utc_now()
+        cancel_tour_active_bookings(
+            db,
+            tour,
+            actor_id=admin_id,
+            reason=(notes or "").strip() or "Tour đã bị lưu trữ bởi Quản trị viên.",
+            cancelled_reason="tour_archived",
+            include_confirmed=True,
+            lock_sessions=True,
+        )
 
     if notes is not None:
         tour.review_notes = notes.strip() or None
@@ -678,8 +703,12 @@ def update_system_config_value(
 ) -> dict[str, Any]:
     if key not in ALLOWED_CONFIG_KEYS:
         raise AppError(422, "VALIDATION_ERROR", f"Khóa cấu hình '{key}' không được phép sửa.")
-    if not reason.strip():
-        raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do thay đổi cấu hình.")
+    if len(reason.strip()) < 2:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Vui lòng nhập lý do thay đổi cấu hình (tối thiểu 2 ký tự).",
+        )
     _validate_config_value(key, value)
     old_val = get_config_value(db, key, None)
     entry = set_config_value(db, key, value, changed_by=admin_id)
@@ -719,6 +748,10 @@ def replace_refund_policies(
     for p in policies:
         h = int(p["hours_before"])
         pct = int(p["refund_percent"])
+        if h < 0:
+            raise AppError(422, "VALIDATION_ERROR", "Số giờ trước suất không được âm.")
+        if not (0 <= pct <= 100):
+            raise AppError(422, "VALIDATION_ERROR", "Tỷ lệ hoàn tiền phải từ 0% đến 100%.")
         if h in seen_hours:
             raise AppError(
                 422,

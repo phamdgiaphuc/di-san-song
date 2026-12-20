@@ -29,7 +29,11 @@ from src.tour.models import Provider, Tour, TourSession
 from src.tour.service import release_seats, reserve_seats
 
 from .models import Booking
-from .state_machine import assert_booking_transition, derive_payment_status
+from .state_machine import (
+    assert_booking_transition,
+    compute_booking_retained_amount,
+    derive_payment_status,
+)
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 MAX_RESCHEDULES_PER_BOOKING = 2
@@ -50,6 +54,47 @@ def _compute_request_hash(body_dict: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _compute_effective_cancel_refund_percent(
+    db: Session,
+    booking: Booking,
+    session: TourSession | None,
+    tour: Tour | None,
+    now: Any,
+) -> tuple[int, bool]:
+    """Return (refund_percent, waived_by_tour_state)."""
+    if booking.status != "confirmed":
+        return 0, False
+    if not tour or tour.status in ("suspended", "archived", "deleted"):
+        return 100, True
+    hours_until = (
+        (ensure_utc(session.start_at) - now).total_seconds() / 3600.0
+        if session
+        else 48.0
+    )
+    refund_percent = get_refund_percent_for_hours(db, hours_until)
+    # Prevent reschedule-then-cancel refund policy bypass: cap refund_percent at the
+    # lowest policy percentage that applied prior to any earlier reschedule of this booking.
+    if booking.reschedule_count > 0:
+        resched_logs = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == "BOOKING_RESCHEDULE",
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking.id,
+            )
+            .all()
+        )
+        prior_caps = [
+            int(log.old_value["max_refund_percent"])
+            for log in resched_logs
+            if isinstance(log.old_value, dict)
+            and log.old_value.get("max_refund_percent") is not None
+        ]
+        if prior_caps:
+            refund_percent = min(refund_percent, min(prior_caps))
+    return refund_percent, False
+
+
 def serialize_booking(
     db: Session,
     b: Booking,
@@ -62,10 +107,24 @@ def serialize_booking(
     refunds = db.query(Refund).filter(Refund.booking_id == b.id).order_by(Refund.created_at.desc()).all()
     review = db.query(Review).filter(Review.booking_id == b.id).first()
     session = db.query(TourSession).filter(TourSession.id == b.session_id).first()
+    tour = db.query(Tour).filter(Tour.id == b.tour_id).first()
+    provider = db.query(Provider).filter(Provider.id == b.provider_id).first()
 
-    payment_status = derive_payment_status(payments, refunds)
+    payment_status = derive_payment_status(payments, refunds, booking_status=b.status)
+    captured_amount, retained_amount = compute_booking_retained_amount(
+        b.status, b.total_price, b.refund_amount, payments, refunds
+    )
     latest_payment = payments[0] if payments else None
+    latest_refund = refunds[0] if refunds else None
     now = utc_now()
+
+    effective_refund_percent: int | None = None
+    if b.status == "confirmed" and (not session or ensure_utc(session.start_at) > now):
+        effective_refund_percent = _compute_effective_cancel_refund_percent(
+            db, b, session, tour, now
+        )[0]
+    elif b.status == "pending":
+        effective_refund_percent = 0
 
     checkin_token: str | None = None
     if include_checkin_token and b.status == "confirmed" and b.checkin_jti and session:
@@ -126,6 +185,18 @@ def serialize_booking(
         "companions": companions_out,
         "status": b.status,
         "payment_status": payment_status,
+        "captured_amount": captured_amount,
+        "retained_amount": retained_amount,
+        "refund_status": latest_refund.status if latest_refund else None,
+        "refund_reason": latest_refund.reason if latest_refund else None,
+        "effective_refund_percent": effective_refund_percent,
+        "tour_title": tour.title if tour else None,
+        "tour_status": tour.status if tour else None,
+        "provider_name": provider.business_name if provider else None,
+        "slot_date": session.date if session else None,
+        "slot_start_time": session.start_time if session else None,
+        "slot_start_at": to_utc_iso(session.start_at) if session else None,
+        "slot_end_at": to_utc_iso(session.end_at) if session else None,
         "order_ref": latest_payment.order_ref if latest_payment else None,
         "payment_url": payment_url,
         "checkin_token": checkin_token,
@@ -177,9 +248,24 @@ def create_booking(
         return serialize_booking(db, existing, include_payment_url=True), True
 
     # 2. Validate inputs
+    clean_name = body.visitor_name.strip()
+    if len(clean_name) < 2:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Họ và tên người đại diện cần có ít nhất 2 ký tự.",
+        )
+    raw_email = (body.visitor_email or "").strip().lower()
+    if raw_email and not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", raw_email):
+        raise AppError(422, "VALIDATION_ERROR", "Email liên hệ không hợp lệ.")
+    clean_email = raw_email or None
     clean_cccd = normalize_cccd(body.visitor_cccd) or ""
     if not is_plausible_cccd(clean_cccd):
-        raise AppError(422, "VALIDATION_ERROR", "Số CCCD không hợp lệ (cần 12 chữ số đúng cấu trúc).")
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "Số CCCD không hợp lệ (cần đúng 12 chữ số, không được gồm 12 chữ số giống nhau).",
+        )
     clean_phone = normalize_phone(body.visitor_phone)
     if not re.match(r"^0\d{9,10}$", clean_phone):
         raise AppError(422, "VALIDATION_ERROR", "Số điện thoại cần gồm 10–11 chữ số.")
@@ -304,10 +390,10 @@ def create_booking(
         session_id=slot.id,
         tour_id=tour.id,
         provider_id=tour.provider_id,
-        visitor_name=body.visitor_name.strip(),
+        visitor_name=clean_name,
         visitor_cccd=clean_cccd,
         visitor_phone=clean_phone,
-        visitor_email=body.visitor_email.strip() if body.visitor_email else None,
+        visitor_email=clean_email,
         status="pending",
         guest_count=body.guests,
         total_price=total_price,
@@ -420,39 +506,18 @@ def cancel_booking_by_user(
         raise AppError(409, "BAD_STATE", f"Không thể hủy đơn ở trạng thái '{booking.status}'.")
 
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
+    tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
     now = utc_now()
     if booking.status == "confirmed" and session and ensure_utc(session.start_at) <= now:
         raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu nên không thể hủy đơn.")
 
     refund_percent = 0
     refund_amount = 0
+    waived_by_tour = False
     if booking.status == "confirmed":
-        hours_until = (
-            (ensure_utc(session.start_at) - now).total_seconds() / 3600.0
-            if session
-            else 48.0
+        refund_percent, waived_by_tour = _compute_effective_cancel_refund_percent(
+            db, booking, session, tour, now
         )
-        refund_percent = get_refund_percent_for_hours(db, hours_until)
-        # Prevent reschedule-then-cancel refund policy bypass: cap refund_percent at the
-        # lowest policy percentage that applied prior to any earlier reschedule of this booking.
-        if booking.reschedule_count > 0:
-            resched_logs = (
-                db.query(AuditLog)
-                .filter(
-                    AuditLog.action == "BOOKING_RESCHEDULE",
-                    AuditLog.entity_type == "booking",
-                    AuditLog.entity_id == booking.id,
-                )
-                .all()
-            )
-            prior_caps = [
-                int(log.old_value["max_refund_percent"])
-                for log in resched_logs
-                if isinstance(log.old_value, dict)
-                and log.old_value.get("max_refund_percent") is not None
-            ]
-            if prior_caps:
-                refund_percent = min(refund_percent, min(prior_caps))
         refund_amount = round(booking.total_price * refund_percent / 100)
 
     old_status = booking.status
@@ -501,10 +566,14 @@ def cancel_booking_by_user(
                     booking_id=booking.id,
                     payment_id=paid_pay.id if paid_pay else None,
                     amount=refund_amount,
-                    reason="customer",
+                    reason="provider_cancel" if waived_by_tour else "customer",
                     status="pending",
-                    requested_by=user_id,
-                    notes=f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền).",
+                    requested_by=None if waived_by_tour else user_id,
+                    notes=(
+                        "Hoàn 100% do tour đang tạm đình chỉ hoặc ngưng hoạt động."
+                        if waived_by_tour
+                        else f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền)."
+                    ),
                 )
             )
 
@@ -517,11 +586,12 @@ def cancel_booking_by_user(
     db.commit()
     db.refresh(booking)
 
-    msg = (
-        f"Đã hủy đơn {booking.code} và tạo yêu cầu hoàn {refund_amount:,} đ ({refund_percent}%)."
-        if refund_amount > 0
-        else f"Đã hủy đơn {booking.code} và trả lại {booking.guest_count} chỗ trống."
-    )
+    if refund_amount > 0:
+        msg = f"Đã hủy đơn {booking.code} và tạo yêu cầu hoàn {refund_amount:,} đ ({refund_percent}%)."
+    elif old_status == "confirmed":
+        msg = f"Đã hủy đơn {booking.code}. Do hủy dưới 24 giờ trước giờ học nên không hoàn tiền (0%) theo chính sách; đã trả lại {booking.guest_count} chỗ trống."
+    else:
+        msg = f"Đã hủy đơn chờ thanh toán {booking.code} và trả lại {booking.guest_count} chỗ trống."
     return {
         "ok": True,
         "message": msg,

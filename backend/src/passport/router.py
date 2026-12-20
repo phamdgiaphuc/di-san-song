@@ -29,11 +29,11 @@ router = APIRouter(tags=["Passport, Reviews & Rankings"])
 class CreateReviewRequest(BaseModel):
     booking_id: str
     rating: int = Field(ge=1, le=5)
-    comment: str = Field(min_length=1, max_length=2000)
+    comment: str = Field(max_length=2000)
 
 
 class ReplyReviewRequest(BaseModel):
-    reply: str = Field(min_length=1, max_length=2000)
+    reply: str = Field(max_length=2000)
 
 
 class InteractionRequest(BaseModel):

@@ -267,14 +267,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         skipAuth: true,
         body: JSON.stringify({
           role: payload.role,
-          name: payload.name,
-          phone: payload.phone,
+          name: payload.name.trim(),
+          phone: payload.phone.trim(),
           password: payload.password,
-          email: payload.email || undefined,
-          cccd: payload.cccd || undefined,
-          craft: payload.craft || undefined,
-          address: payload.address || undefined,
-          artisan_name: payload.artisanName || undefined,
+          email: payload.email?.trim() || undefined,
+          cccd: payload.cccd?.trim() || undefined,
+          craft: payload.craft?.trim() || undefined,
+          address: payload.address?.trim() || undefined,
+          artisan_name: payload.artisanName?.trim() || undefined,
         }),
       });
       storeTokens(res.access_token, res.refresh_token);

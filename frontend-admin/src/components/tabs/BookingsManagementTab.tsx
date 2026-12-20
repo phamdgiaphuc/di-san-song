@@ -4,6 +4,15 @@ import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
 
+const CANCEL_REASON_LABEL: Record<string, string> = {
+  customer: 'Khách hủy',
+  tour_deleted: 'Xóa tour',
+  tour_archived: 'Lưu trữ tour',
+  tour_suspended: 'Tạm đình chỉ tour',
+  provider_cancel: 'Hủy từ làng nghề',
+  user_deleted: 'Xóa tài khoản',
+};
+
 export function BookingsManagementTab() {
   const { confirmAction } = useAdminAuth();
   const [bookings, setBookings] = useState<any[]>([]);
@@ -137,6 +146,7 @@ export function BookingsManagementTab() {
             <option value="completed">Hoàn tất</option>
             <option value="expired">Hết hạn</option>
             <option value="cancelled">Đã hủy</option>
+            <option value="no_show">Vắng mặt</option>
             <option value="refunded">Đã hoàn tiền</option>
           </select>
         </div>
@@ -180,9 +190,38 @@ export function BookingsManagementTab() {
                     {formatVND(b.total_price ?? b.total_amount)}
                   </td>
                   <td className="py-3.5 px-4">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusPill status={b.status} />
-                      <StatusPill status={b.payment_status} />
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusPill status={b.status} />
+                        {!(b.status === 'refunded' && b.payment_status === 'refunded') && (
+                          <StatusPill status={b.payment_status} />
+                        )}
+                      </div>
+                      {(b.cancelled_reason || b.refund_amount > 0 || b.payment_status === 'non_refundable') && (
+                        <p className="text-[11px] text-ink-muted leading-snug">
+                          {b.cancelled_reason
+                            ? CANCEL_REASON_LABEL[b.cancelled_reason] || b.cancelled_reason
+                            : ''}
+                          {b.cancelled_reason && (b.refund_amount > 0 || b.payment_status === 'non_refundable')
+                            ? ' · '
+                            : ''}
+                          {b.refund_amount > 0 ? (
+                            <>
+                              Hoàn: <span className="font-mono font-semibold text-teal">{formatVND(b.refund_amount)}</span>
+                              {b.retained_amount > 0 && (
+                                <>
+                                  {' '}· Giữ lại:{' '}
+                                  <span className="font-mono font-semibold text-ink">
+                                    {formatVND(b.retained_amount)}
+                                  </span>
+                                </>
+                              )}
+                            </>
+                          ) : b.payment_status === 'non_refundable' ? (
+                            <span>Giữ lại 100% (hủy &lt;24h)</span>
+                          ) : null}
+                        </p>
+                      )}
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
