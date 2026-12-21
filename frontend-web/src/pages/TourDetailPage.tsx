@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -14,7 +15,7 @@ import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import { validateCccd, validatePhoneInput } from '../utils/auth';
-import { calculateBookingTotal } from '../utils/workflow';
+import { calculateBookingTotal, getSlotRefundTier } from '../utils/workflow';
 import { ActiveBookingCard } from '../components/tour/ActiveBookingCard';
 import { BookingForm } from '../components/tour/BookingForm';
 import { TourInfoColumn } from '../components/tour/TourInfoColumn';
@@ -25,7 +26,7 @@ import {
   StatusBadge,
 } from '../components/ui/DesignSystem';
 
-function SlotPreview({ slots }: { slots: TourSlot[] }) {
+function SlotPreview({ slots, now }: { slots: TourSlot[]; now: Date }) {
   if (slots.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
@@ -43,14 +44,22 @@ function SlotPreview({ slots }: { slots: TourSlot[] }) {
         {slots.map((s) => {
           const rem = getSlotRemaining(s);
           const closed = s.isLocked || (s.status && s.status !== 'open') || rem <= 0;
+          const tier = !closed ? getSlotRefundTier(s, now) : null;
           return (
             <li
               key={s.id}
               className="px-3.5 py-2.5 rounded-xl border border-border-warm bg-canvas flex items-center justify-between text-xs gap-2"
             >
-              <span className="font-semibold text-ink truncate">
-                {formatSlotDate(s.date)} · {s.startTime}
-              </span>
+              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-ink truncate">
+                  {formatSlotDate(s.date)} · {s.startTime}
+                </span>
+                {tier?.tier === 'non_refundable' && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-danger-soft border border-danger-border/70 text-[10px] font-bold text-danger whitespace-nowrap">
+                    {tier.shortBadge}
+                  </span>
+                )}
+              </div>
               <span
                 className={`font-mono font-medium shrink-0 tabular-nums ${
                   closed ? 'text-ink-muted' : 'text-moss'
@@ -121,8 +130,19 @@ export function TourDetailPage({
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
+  const [ackLastMinuteNoRefund, setAckLastMinuteNoRefund] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const bookingIdemRef = useRef<{ sig: string; key: string } | null>(null);
   const bookingCardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setAckLastMinuteNoRefund(false);
+  }, [selectedSlotId]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (!selectedSlotId && firstBookable) {
@@ -192,11 +212,28 @@ export function TourDetailPage({
     );
   }
 
+  const now = new Date(nowMs);
   const selectedSlot = slots.find((s) => s.id === selectedSlotId);
+  const selectedSlotTier = selectedSlot ? getSlotRefundTier(selectedSlot, now) : null;
   const slotRemaining = selectedSlot ? getSlotRemaining(selectedSlot) : 0;
   const activeBooking = activeBookingId
     ? data.bookings.find((b) => b.id === activeBookingId) || null
     : null;
+  const activeBookingSlot = activeBooking
+    ? slots.find((s) => s.id === activeBooking.slotId) ||
+      (activeBooking.slotDate && activeBooking.slotStartTime
+        ? {
+            date: activeBooking.slotDate,
+            startTime: activeBooking.slotStartTime,
+            startAt: activeBooking.slotStartAt,
+          }
+        : undefined)
+    : undefined;
+  const footerRefundTier = activeBooking
+    ? activeBookingSlot
+      ? getSlotRefundTier(activeBookingSlot, now)
+      : null
+    : selectedSlotTier;
 
   const selectedAddons = (tour.addons || []).filter((a) => selectedAddonIds.includes(a.id));
   const unlockedVouchers = data.passport?.unlockedVouchers || [];
@@ -229,6 +266,17 @@ export function TourDetailPage({
     setErrorMsg(null);
     if (!selectedSlot) {
       setErrorMsg('Vui lòng chọn khung giờ tham gia.');
+      return;
+    }
+    const submitSlotTier = getSlotRefundTier(selectedSlot, new Date());
+    if (submitSlotTier.tier === 'started') {
+      setErrorMsg('Suất trải nghiệm này đã bắt đầu. Vui lòng chọn khung giờ khác.');
+      return;
+    }
+    if (submitSlotTier.tier === 'non_refundable' && !ackLastMinuteNoRefund) {
+      setErrorMsg(
+        'Vui lòng tích xác nhận bạn đã hiểu suất sát giờ (<24h) sẽ hoàn tiền 0% nếu hủy sau khi thanh toán.'
+      );
       return;
     }
     const cleanName = visitorName.trim();
@@ -369,7 +417,7 @@ export function TourDetailPage({
               />
             ) : !currentUser ? (
               <div className="mt-5 space-y-4">
-                <SlotPreview slots={slots} />
+                <SlotPreview slots={slots} now={now} />
                 <div className="rounded-2xl bg-cream border border-border-warm p-4 text-xs text-ink-body space-y-2">
                   <p className="font-semibold text-ink flex items-center gap-1.5">
                     <Info className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
@@ -441,6 +489,10 @@ export function TourDetailPage({
                 errorMsg={errorMsg}
                 submitting={submitting}
                 selectedSlot={selectedSlot}
+                selectedSlotTier={selectedSlotTier}
+                ackLastMinuteNoRefund={ackLastMinuteNoRefund}
+                setAckLastMinuteNoRefund={setAckLastMinuteNoRefund}
+                now={now}
               />
             )}
 
@@ -451,8 +503,27 @@ export function TourDetailPage({
                 <span>Giữ chỗ 15p</span>
               </div>
               <div className="flex flex-col items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
-                <span>Hoàn 100% ≥48h</span>
+                {footerRefundTier?.tier === 'non_refundable' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-danger" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck
+                    className={`w-3.5 h-3.5 ${
+                      footerRefundTier?.tier === 'partial' ? 'text-warning-strong' : 'text-moss'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className={
+                    footerRefundTier?.tier === 'non_refundable'
+                      ? 'font-semibold text-danger'
+                      : footerRefundTier?.tier === 'partial'
+                        ? 'font-semibold text-warning-strong'
+                        : undefined
+                  }
+                >
+                  {footerRefundTier ? footerRefundTier.footerLabel : 'Hoàn 100% trước ≥48h'}
+                </span>
               </div>
               <div className="flex flex-col items-center gap-1">
                 <QrCode className="w-3.5 h-3.5 text-moss" aria-hidden="true" />

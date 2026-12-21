@@ -1,7 +1,9 @@
 import React from 'react';
 import {
+  AlertTriangle,
   Calendar,
   Check,
+  Info,
   Lock,
   Minus,
   Plus,
@@ -13,7 +15,12 @@ import {
 } from 'lucide-react';
 import type { BookingCompanion, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../../utils/business';
-import type { BookingPriceBreakdown } from '../../utils/workflow';
+import {
+  formatHoursRemainingVi,
+  getSlotRefundTier,
+  type BookingPriceBreakdown,
+  type SlotRefundTier,
+} from '../../utils/workflow';
 import { Button, FormField } from '../ui/DesignSystem';
 
 interface BookingFormProps {
@@ -44,6 +51,10 @@ interface BookingFormProps {
   errorMsg: string | null;
   submitting: boolean;
   selectedSlot: TourSlot | undefined;
+  selectedSlotTier: SlotRefundTier | null;
+  ackLastMinuteNoRefund: boolean;
+  setAckLastMinuteNoRefund: React.Dispatch<React.SetStateAction<boolean>>;
+  now: Date;
 }
 
 export function BookingForm({
@@ -74,6 +85,10 @@ export function BookingForm({
   errorMsg,
   submitting,
   selectedSlot,
+  selectedSlotTier,
+  ackLastMinuteNoRefund,
+  setAckLastMinuteNoRefund,
+  now,
 }: BookingFormProps) {
   const minGroup = tour.groupDiscountMinGuests;
   const groupPct = tour.groupDiscountPercent;
@@ -103,6 +118,7 @@ export function BookingForm({
                 (slot.status && slot.status !== 'open') ||
                 rem <= 0;
               const active = selectedSlotId === slot.id;
+              const tier = !disabled ? getSlotRefundTier(slot, now) : null;
               return (
                 <button
                   key={slot.id}
@@ -126,9 +142,21 @@ export function BookingForm({
                     >
                       {active && <Check className="w-2.5 h-2.5" />}
                     </span>
-                    <span className="font-semibold text-ink truncate">
-                      {formatSlotDate(slot.date)} · {slot.startTime}
-                    </span>
+                    <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-ink truncate">
+                        {formatSlotDate(slot.date)} · {slot.startTime}
+                      </span>
+                      {tier?.tier === 'non_refundable' && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-danger-soft border border-danger-border/70 text-[10px] font-bold text-danger whitespace-nowrap">
+                          {tier.shortBadge}
+                        </span>
+                      )}
+                      {tier?.tier === 'partial' && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-warning-soft border border-warning-border/70 text-[10px] font-semibold text-warning-strong whitespace-nowrap">
+                          {tier.shortBadge}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <span
                     className={`font-mono font-medium shrink-0 ml-2 tabular-nums ${
@@ -430,6 +458,60 @@ export function BookingForm({
         </div>
       </div>
 
+      {/* 8. Last-minute (<24h) / Partial (24-48h) Refund Policy Warning */}
+      {selectedSlotTier?.tier === 'non_refundable' && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-danger-border bg-danger-soft/85 p-3.5 space-y-2.5 text-xs"
+        >
+          <div className="flex items-start gap-2.5 text-danger">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-bold leading-snug">
+                Cảnh báo đặt suất sát giờ (còn {formatHoursRemainingVi(selectedSlotTier.hoursUntilSlot)} trước giờ học)
+              </p>
+              <p className="text-ink-body leading-relaxed">
+                Suất này bắt đầu trong vòng <strong>dưới 24 giờ</strong> tới. Vì vậy, sau khi
+                thanh toán thành công, nếu bạn hủy đơn sẽ được{' '}
+                <strong className="text-danger">hoàn tiền 0% (không hoàn tiền)</strong>.
+              </p>
+              <p className="text-[11px] text-ink-muted leading-relaxed">
+                Trong lúc chưa thanh toán (15 phút giữ chỗ) bạn vẫn có thể hủy miễn phí; sau khi
+                thanh toán chỉ hỗ trợ <strong>đổi suất 1 lần</strong> (đổi sang suất khác không
+                làm tăng mức hoàn 0%).
+              </p>
+            </div>
+          </div>
+          <label className="flex items-start gap-2 pt-2 border-t border-danger-border/60 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={ackLastMinuteNoRefund}
+              onChange={(e) => setAckLastMinuteNoRefund(e.target.checked)}
+              className="mt-0.5 accent-accent shrink-0"
+            />
+            <span className="text-[11px] font-semibold text-ink leading-snug">
+              Tôi đã hiểu suất sát giờ (&lt;24h) sẽ hoàn tiền 0% nếu hủy sau khi thanh toán.
+            </span>
+          </label>
+        </div>
+      )}
+
+      {selectedSlotTier?.tier === 'partial' && (
+        <div
+          role="status"
+          className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3.5 flex items-start gap-2.5 text-xs"
+        >
+          <Info className="w-4 h-4 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-ink-body leading-relaxed">
+            <strong className="text-warning-strong">
+              Lưu ý hoàn hủy (còn {formatHoursRemainingVi(selectedSlotTier.hoursUntilSlot)} trước giờ học):
+            </strong>{' '}
+            Suất nằm trong khung 24–48 giờ trước giờ bắt đầu — sau khi thanh toán, nếu hủy đơn
+            bạn được <strong>hoàn 50%</strong> (hoặc đổi khung giờ miễn phí).
+          </p>
+        </div>
+      )}
+
       {errorMsg && (
         <p
           role="alert"
@@ -444,7 +526,12 @@ export function BookingForm({
         variant="primary"
         size="lg"
         loading={submitting}
-        disabled={!selectedSlot || slotRemaining < guests}
+        disabled={
+          !selectedSlot ||
+          slotRemaining < guests ||
+          (selectedSlotTier?.tier === 'non_refundable' && !ackLastMinuteNoRefund) ||
+          selectedSlotTier?.tier === 'started'
+        }
         className="w-full"
       >
         {submitting ? 'Đang khóa suất giữ chỗ...' : 'Đặt suất & Giữ chỗ 15 phút'}

@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Info,
   Lock,
   Maximize2,
   Package,
@@ -31,7 +32,9 @@ import {
   CRAFT_DELIVERY_LABELS,
   PAYMENT_STATUS_META,
   canUserRescheduleOrCancel,
+  formatHoursRemainingVi,
   getBookableTourSlots,
+  getSlotRefundTier,
 } from '../utils/workflow';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
@@ -504,7 +507,8 @@ export function JourneyPage({
           </h1>
           <p className="mt-2 text-sm text-ink-muted max-w-2xl leading-relaxed">
             Xuất trình mã QR ký số ES256 tại xưởng để check-in, theo dõi tiến độ nung/sơn thành
-            phẩm và quản lý đổi lịch hoặc hoàn hủy minh bạch (≥48h: 100%, 24–48h: 50%, &lt;24h: 0%).
+            phẩm và quản lý đổi lịch hoặc hủy đơn minh bạch (hủy trước giờ học ≥48h: hoàn 100%,
+            24–48h: hoàn 50%, &lt;24h: hoàn 0%).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -593,6 +597,7 @@ export function JourneyPage({
               ? CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason
               : null;
             const policy = canUserRescheduleOrCancel(bk, slot);
+            const slotTier = slot ? getSlotRefundTier(slot, new Date(nowMs)) : null;
             const bookableSlots = tour
               ? getBookableTourSlots(data.slots, tour.id).filter(
                   (s) => s.id !== bk.slotId && getSlotRemaining(s) >= bk.guests
@@ -826,6 +831,36 @@ export function JourneyPage({
                   )}
                 </div>
 
+                {/* Pre-payment Last-Minute / Partial Refund Warning for Pending Bookings */}
+                {bk.status === 'pending' && !holdExpired && slotTier?.tier === 'non_refundable' && (
+                  <div
+                    role="alert"
+                    className="mt-4 rounded-2xl border border-danger-border bg-danger-soft/80 px-3.5 py-2.5 flex items-start gap-2.5 text-xs"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-ink-body leading-relaxed">
+                      <strong className="text-danger">
+                        Cảnh báo suất sát giờ (còn {formatHoursRemainingVi(slotTier.hoursUntilSlot)} trước giờ học):
+                      </strong>{' '}
+                      Bạn có thể hủy miễn phí lúc chưa thanh toán. Nếu tiếp tục thanh toán thành
+                      công, đơn hủy sau đó sẽ được <strong className="text-danger">hoàn tiền 0%</strong>{' '}
+                      (chỉ hỗ trợ đổi suất 1 lần).
+                    </p>
+                  </div>
+                )}
+                {bk.status === 'pending' && !holdExpired && slotTier?.tier === 'partial' && (
+                  <div className="mt-4 rounded-2xl border border-warning-border bg-warning-soft/75 px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                    <Info className="w-4 h-4 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-ink-body leading-relaxed">
+                      <strong className="text-warning-strong">
+                        Lưu ý trước khi thanh toán (còn {formatHoursRemainingVi(slotTier.hoursUntilSlot)}):
+                      </strong>{' '}
+                      Suất diễn ra trong 24–48 giờ tới — sau khi thanh toán, nếu hủy đơn bạn được{' '}
+                      <strong>hoàn 50%</strong> (hoặc đổi suất miễn phí).
+                    </p>
+                  </div>
+                )}
+
                 {/* Perforated Divider & Actions Footer */}
                 <div className="mt-5 pt-4 ticket-divider flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -965,17 +1000,26 @@ export function JourneyPage({
                       Chọn khung giờ mới muốn chuyển sang:
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {bookableSlots.map((ns) => (
-                        <button
-                          key={ns.id}
-                          type="button"
-                          disabled={busyBookingId === bk.id}
-                          onClick={() => handleReschedule(bk.id, ns.id)}
-                          className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent disabled:opacity-50 text-xs font-medium text-ink transition-colors cursor-pointer"
-                        >
-                          {formatSlotDate(ns.date)} · {ns.startTime} (còn {getSlotRemaining(ns)} chỗ)
-                        </button>
-                      ))}
+                      {bookableSlots.map((ns) => {
+                        const targetTier = getSlotRefundTier(ns, new Date(nowMs));
+                        return (
+                          <button
+                            key={ns.id}
+                            type="button"
+                            disabled={busyBookingId === bk.id}
+                            onClick={() => handleReschedule(bk.id, ns.id)}
+                            className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent disabled:opacity-50 text-xs font-medium text-ink transition-colors cursor-pointer"
+                          >
+                            {formatSlotDate(ns.date)} · {ns.startTime} (còn {getSlotRemaining(ns)} chỗ
+                            {targetTier.tier === 'non_refundable'
+                              ? ' · sát giờ, hoàn 0%'
+                              : targetTier.tier === 'partial'
+                                ? ' · hoàn 50%'
+                                : ''}
+                            )
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -492,7 +492,8 @@ export function TourInfoColumn({
                 <div className="p-3.5 rounded-xl bg-surface border border-border-warm">
                   <p className="font-bold text-ink">Dưới 24 giờ</p>
                   <p className="mt-1 text-ink-muted leading-relaxed">
-                    Không hoàn tiền khi hủy; hỗ trợ đổi suất 1 lần.
+                    Không hoàn tiền (0%) khi hủy — kể cả đơn mới đặt sát giờ (&lt;24h); hỗ trợ đổi
+                    suất 1 lần.
                   </p>
                 </div>
               </div>

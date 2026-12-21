@@ -1,9 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, Lock, RotateCcw, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Info,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatVND } from '../../utils/business';
 import { useTripleClick } from '../../utils/useTripleClick';
-import { BOOKING_STATUS_META } from '../../utils/workflow';
+import {
+  BOOKING_STATUS_META,
+  formatHoursRemainingVi,
+  getSlotRefundTier,
+} from '../../utils/workflow';
 import { QrCodeSvg } from '../QrCodeSvg';
 import { Button, StatusBadge } from '../ui/DesignSystem';
 import { HoldCountdown } from './HoldCountdown';
@@ -20,7 +35,7 @@ export function ActiveBookingCard({
   onNavigate,
   setActiveBookingId,
 }: ActiveBookingCardProps) {
-  const { demoPayBooking } = useApp();
+  const { data, demoPayBooking } = useApp();
   const [copied, setCopied] = useState(false);
   const [demoPaying, setDemoPaying] = useState(false);
   const [demoMsg, setDemoMsg] = useState<string | null>(null);
@@ -42,6 +57,16 @@ export function ActiveBookingCard({
   }, [activeBooking.id, activeBooking.status, activeBooking.holdExpiresAt]);
 
   const isPaymentLocked = activeBooking.status === 'expired' || (activeBooking.status === 'pending' && holdExpired);
+  const bookingSlot =
+    data.slots.find((s) => s.id === activeBooking.slotId) ||
+    (activeBooking.slotDate && activeBooking.slotStartTime
+      ? {
+          date: activeBooking.slotDate,
+          startTime: activeBooking.slotStartTime,
+          startAt: activeBooking.slotStartAt,
+        }
+      : undefined);
+  const bookingSlotTier = bookingSlot ? getSlotRefundTier(bookingSlot) : null;
 
   const handleQrBypass = async () => {
     if (activeBooking.status !== 'pending' || holdExpired || demoPaying) return;
@@ -163,6 +188,31 @@ export function ActiveBookingCard({
             Để đảm bảo an toàn, vé QR check-in chỉ được phát hành tự động sau khi cổng thanh
             toán xác thực webhook chữ ký số (hoặc Super Admin đối soát).
           </p>
+
+          {bookingSlotTier?.tier === 'non_refundable' && (
+            <div
+              role="alert"
+              className="rounded-xl border border-danger-border bg-danger-soft/90 px-3 py-2.5 flex items-start gap-2 text-[11px] text-danger"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed text-ink-body">
+                <strong className="text-danger">Suất sát giờ (còn {formatHoursRemainingVi(bookingSlotTier.hoursUntilSlot)}):</strong>{' '}
+                Bạn vẫn có thể hủy miễn phí trước khi thanh toán. Sau khi thanh toán thành công,
+                hủy đơn sẽ được <strong className="text-danger">hoàn tiền 0%</strong> (chỉ hỗ trợ
+                đổi suất 1 lần).
+              </p>
+            </div>
+          )}
+
+          {bookingSlotTier?.tier === 'partial' && (
+            <div className="rounded-xl border border-warning-border bg-surface/90 px-3 py-2 flex items-start gap-2 text-[11px] text-ink-body">
+              <Info className="w-3.5 h-3.5 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">
+                Suất diễn ra trong 24–48 giờ tới: sau khi thanh toán, hủy đơn được{' '}
+                <strong>hoàn 50%</strong> (hoặc đổi suất miễn phí).
+              </p>
+            </div>
+          )}
 
           {activeBooking.paymentUrl && activeBooking.orderRef ? (
             <Button

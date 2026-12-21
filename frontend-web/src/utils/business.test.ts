@@ -19,9 +19,11 @@ import {
   canUserRescheduleOrCancel,
   computePassportRewards,
   computeProviderCashflow,
+  formatHoursRemainingVi,
   generateRecurringSlots,
   getBookableTourSlots,
   getBrandIdentityForRole,
+  getSlotRefundTier,
   getVisibleNavTags,
 } from './workflow';
 import type { Booking, PassportStamp, Review, Tour, TourSlot } from '../types/domain';
@@ -459,4 +461,51 @@ test('retained revenue, cashflow, and effectiveRefundPercent match backend accou
     effectiveRefundPercent: undefined,
   };
   assert.equal(canUserRescheduleOrCancel(unknownBooking, undefined).refundPercent, 0);
+});
+
+test('getSlotRefundTier classifies <24h last-minute, 24-48h partial, >=48h full, and started slots accurately in VN UTC+7', () => {
+  // Slot: 2026-12-10 09:00 VN (+07:00) == 2026-12-10 02:00 UTC
+  const slot: TourSlot = {
+    id: 's-tier',
+    tourId: 't-1',
+    date: '2026-12-10',
+    startTime: '09:00',
+    capacity: 10,
+    bookedSeats: 1,
+  };
+
+  // 50 hours before => full (100% refund, no warning badge)
+  const fullTier = getSlotRefundTier(slot, new Date('2026-12-08T00:00:00Z'));
+  assert.equal(fullTier.tier, 'full');
+  assert.equal(fullTier.refundPercent, 100);
+  assert.equal(fullTier.isLastMinute, false);
+  assert.equal(fullTier.isPartialRefund, false);
+  assert.equal(fullTier.shortBadge, null);
+
+  // 30 hours before => partial (50% refund)
+  const partialTier = getSlotRefundTier(slot, new Date('2026-12-08T20:00:00Z'));
+  assert.equal(partialTier.tier, 'partial');
+  assert.equal(partialTier.refundPercent, 50);
+  assert.equal(partialTier.isLastMinute, false);
+  assert.equal(partialTier.isPartialRefund, true);
+  assert.equal(partialTier.shortBadge, 'Hủy hoàn 50%');
+
+  // 10 hours before => last-minute non_refundable (0% refund, must warn user before booking/payment)
+  const lastMinuteTier = getSlotRefundTier(slot, new Date('2026-12-09T16:00:00Z'));
+  assert.equal(lastMinuteTier.tier, 'non_refundable');
+  assert.equal(lastMinuteTier.refundPercent, 0);
+  assert.equal(lastMinuteTier.isLastMinute, true);
+  assert.equal(lastMinuteTier.shortBadge, 'Sát giờ · Hoàn 0%');
+  assert.equal(formatHoursRemainingVi(lastMinuteTier.hoursUntilSlot), 'khoảng 10 giờ');
+
+  // 30 minutes before => still non_refundable, formats in minutes
+  const underAnHour = getSlotRefundTier(slot, new Date('2026-12-10T01:30:00Z'));
+  assert.equal(underAnHour.tier, 'non_refundable');
+  assert.equal(formatHoursRemainingVi(underAnHour.hoursUntilSlot), 'khoảng 30 phút');
+
+  // Already started => started
+  const startedTier = getSlotRefundTier(slot, new Date('2026-12-10T02:05:00Z'));
+  assert.equal(startedTier.tier, 'started');
+  assert.equal(startedTier.refundPercent, 0);
+  assert.equal(startedTier.isLastMinute, true);
 });

@@ -18,7 +18,7 @@ from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment
 from src.scheduler.jobs import expire_booking_if_past_hold, sweep_expired_holds
 from src.security.checkin_qr import get_public_checkin_keys
-from src.tour.models import Provider
+from src.tour.models import Provider, TourSession
 
 from .models import Booking
 from .schemas import (
@@ -322,6 +322,11 @@ def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
     if booking and expire_booking_if_past_hold(db, booking):
         relay_pending_events(db)
         db.commit()
+    session = (
+        db.query(TourSession).filter(TourSession.id == booking.session_id).first()
+        if booking
+        else None
+    )
     now = utc_now()
     is_expired = bool(
         booking
@@ -339,6 +344,9 @@ def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
         "booking_code": booking.code if booking else None,
         "booking_status": booking.status if booking else None,
         "tour_id": booking.tour_id if booking else None,
+        "slot_date": session.date if session else None,
+        "slot_start_time": session.start_time if session else None,
+        "slot_start_at": to_utc_iso(session.start_at) if session else None,
         "is_expired": is_expired,
         "hold_expires_at": to_utc_iso(booking.hold_expires_at) if booking else None,
     }

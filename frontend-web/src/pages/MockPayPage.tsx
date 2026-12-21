@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   CheckCircle2,
   ChevronDown,
   Clock,
   CreditCard,
+  Info,
   Lock,
   RotateCcw,
   ShieldCheck,
@@ -17,6 +19,7 @@ import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/business';
 import { useTripleClick } from '../utils/useTripleClick';
+import { formatHoursRemainingVi, getSlotRefundTier } from '../utils/workflow';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
 import { StatusBadge } from '../components/ui/DesignSystem';
@@ -138,6 +141,14 @@ export function MockPayPage({
     Boolean(info) &&
     !isAlreadyConfirmed &&
     (isLockedExpired || info.booking_status !== 'pending');
+  const slotTier =
+    info && (info.slot_start_at || (info.slot_date && info.slot_start_time))
+      ? getSlotRefundTier({
+          startAt: info.slot_start_at || undefined,
+          date: info.slot_date || '',
+          startTime: info.slot_start_time || '00:00',
+        })
+      : null;
 
   const triggerOutcome = async (status: 'PAID' | 'FAILED', simulateLate = false) => {
     if (busyRef.current || isClosedUnpayable || isAlreadyConfirmed) return;
@@ -467,6 +478,36 @@ export function MockPayPage({
                       xác nhận qua webhook HMAC của cổng thử nghiệm.
                     </p>
                   </fieldset>
+
+                  {slotTier?.tier === 'non_refundable' && (
+                    <div
+                      role="alert"
+                      className="rounded-2xl border border-danger-border bg-danger-soft/85 p-3.5 flex items-start gap-2.5 text-xs"
+                    >
+                      <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-ink-body leading-relaxed">
+                        <strong className="text-danger">
+                          Cảnh báo suất sát giờ (còn {formatHoursRemainingVi(slotTier.hoursUntilSlot)} trước giờ học):
+                        </strong>{' '}
+                        Sau khi thanh toán thành công, nếu hủy đơn bạn sẽ được{' '}
+                        <strong className="text-danger">hoàn tiền 0% (không hoàn tiền)</strong>,
+                        chỉ hỗ trợ đổi suất 1 lần.
+                      </p>
+                    </div>
+                  )}
+
+                  {slotTier?.tier === 'partial' && (
+                    <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-3.5 flex items-start gap-2.5 text-xs">
+                      <Info className="w-4 h-4 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-ink-body leading-relaxed">
+                        <strong className="text-warning-strong">
+                          Lưu ý (còn {formatHoursRemainingVi(slotTier.hoursUntilSlot)} trước giờ học):
+                        </strong>{' '}
+                        Suất diễn ra trong 24–48 giờ tới — sau khi thanh toán, hủy đơn được{' '}
+                        <strong>hoàn 50%</strong> (hoặc đổi suất miễn phí).
+                      </p>
+                    </div>
+                  )}
 
                   {/* Primary Crimson CTA */}
                   <button

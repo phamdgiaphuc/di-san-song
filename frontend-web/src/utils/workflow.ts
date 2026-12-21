@@ -59,6 +59,90 @@ export function calculateBookingTotal(params: {
   };
 }
 
+export type SlotRefundTierKind = 'full' | 'partial' | 'non_refundable' | 'started';
+
+export interface SlotRefundTier {
+  tier: SlotRefundTierKind;
+  refundPercent: number;
+  hoursUntilSlot: number;
+  isLastMinute: boolean;
+  isPartialRefund: boolean;
+  shortBadge: string | null;
+  footerLabel: string;
+}
+
+export function parseSlotStartDate(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>
+): Date {
+  return slot.startAt
+    ? new Date(slot.startAt)
+    : new Date(`${slot.date}T${slot.startTime}:00+07:00`);
+}
+
+export function formatHoursRemainingVi(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return 'đã đến giờ';
+  if (hours < 1) {
+    const mins = Math.max(1, Math.round(hours * 60));
+    return `khoảng ${mins} phút`;
+  }
+  const rounded = Math.floor(hours);
+  return `khoảng ${rounded} giờ`;
+}
+
+export function getSlotRefundTier(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
+  now: Date = new Date()
+): SlotRefundTier {
+  const slotDateTime = parseSlotStartDate(slot);
+  const diffHours = (slotDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+  if (diffHours <= 0) {
+    return {
+      tier: 'started',
+      refundPercent: 0,
+      hoursUntilSlot: 0,
+      isLastMinute: true,
+      isPartialRefund: false,
+      shortBadge: 'Đã bắt đầu',
+      footerLabel: 'Suất đã bắt đầu',
+    };
+  }
+
+  if (diffHours < 24) {
+    return {
+      tier: 'non_refundable',
+      refundPercent: 0,
+      hoursUntilSlot: diffHours,
+      isLastMinute: true,
+      isPartialRefund: false,
+      shortBadge: 'Sát giờ · Hoàn 0%',
+      footerLabel: 'Hủy hoàn 0% (<24h)',
+    };
+  }
+
+  if (diffHours < 48) {
+    return {
+      tier: 'partial',
+      refundPercent: 50,
+      hoursUntilSlot: diffHours,
+      isLastMinute: false,
+      isPartialRefund: true,
+      shortBadge: 'Hủy hoàn 50%',
+      footerLabel: 'Hủy hoàn 50% (24–48h)',
+    };
+  }
+
+  return {
+    tier: 'full',
+    refundPercent: 100,
+    hoursUntilSlot: diffHours,
+    isLastMinute: false,
+    isPartialRefund: false,
+    shortBadge: null,
+    footerLabel: 'Hoàn 100% trước ≥48h',
+  };
+}
+
 export interface ReschedulePolicyResult {
   canReschedule: boolean;
   canCancel: boolean;
@@ -141,9 +225,7 @@ export function canUserRescheduleOrCancel(
     };
   }
 
-  const slotDateTime = slot.startAt
-    ? new Date(slot.startAt)
-    : new Date(`${slot.date}T${slot.startTime}:00+07:00`);
+  const slotDateTime = parseSlotStartDate(slot);
   const diffHours = (slotDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
 
   if (diffHours <= 0) {
