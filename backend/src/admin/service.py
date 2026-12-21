@@ -15,6 +15,7 @@ from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
+from src.scheduler.jobs import expire_booking_if_past_hold
 from src.tour.deletion import cancel_tour_active_bookings, delete_tour_cascade
 from src.tour.models import Provider, Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
 from src.tour.service import (
@@ -34,6 +35,7 @@ ALLOWED_CONFIG_KEYS = {
     "refund_large_threshold_vnd",
     "refund_preview_ttl_minutes",
     "checkin_grace_minutes",
+    "unpaid_booking_cleanup_hours",
 }
 
 
@@ -45,6 +47,7 @@ CONFIG_BOUNDS: dict[str, tuple[int, int]] = {
     "refund_large_threshold_vnd": (0, 10_000_000_000),
     "refund_preview_ttl_minutes": (1, 1440),
     "checkin_grace_minutes": (0, 1440),
+    "unpaid_booking_cleanup_hours": (0, 720),
 }
 
 
@@ -605,19 +608,37 @@ def admin_confirm_booking_payment(
     booking_id: str,
     admin_id: str,
     note: str | None = None,
-    allow_expired_override: bool = False,
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
-    """Fix Bug #1: Only Super Admin (via admin-api) may manually confirm payment."""
+    """Fix Bug #1: Only Super Admin (via admin-api) may manually confirm payment.
+
+    Strict policy: NEVER confirm expired bookings or holds past hold_expires_at (zero exceptions).
+    """
     booking = db.query(Booking).filter(Booking.id == booking_id).first()
     if not booking:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
+    if booking.status == "expired":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã hết hạn giữ chỗ và đã bị khóa thanh toán. Không có ngoại lệ — khách hàng bắt buộc phải chọn lại trải nghiệm và thanh toán lại.",
+        )
     if booking.status != "pending":
         raise AppError(
             409,
             "BAD_STATE",
             f"Chỉ có thể xác nhận thanh toán cho đơn pending (hiện tại: {booking.status}).",
+        )
+    now = utc_now()
+    if ensure_utc(booking.hold_expires_at) <= now:
+        if expire_booking_if_past_hold(db, booking):
+            relay_pending_events(db)
+            db.commit()
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã quá hạn giữ chỗ và lập tức bị khóa thanh toán. Không có ngoại lệ — khách hàng bắt buộc phải chọn lại trải nghiệm và thanh toán lại.",
         )
     customer = db.query(User).filter(User.id == booking.user_id).first()
     if not customer or customer.status == "deleted" or customer.deleted_at is not None:
@@ -635,16 +656,9 @@ def admin_confirm_booking_payment(
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
     if not tour or tour.status != "published" or not tour.is_active:
         raise AppError(409, "BAD_STATE", "Tour không còn hoạt động nên không thể xác nhận đơn.")
-    now = utc_now()
     slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     if not slot or slot.status == "cancelled" or ensure_utc(slot.end_at) <= now:
         raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã kết thúc hoặc đã bị hủy.")
-    if ensure_utc(booking.hold_expires_at) < now and not allow_expired_override:
-        raise AppError(
-            409,
-            "BAD_STATE",
-            "Đơn đã quá hạn giữ chỗ 15 phút. Bật xác nhận ngoại lệ hoặc chạy sweeper.",
-        )
 
     payment = (
         db.query(Payment)
@@ -679,7 +693,7 @@ def admin_confirm_booking_payment(
 
 def get_system_configs_list(db: Session) -> list[dict[str, Any]]:
     latest = get_all_latest_configs(db)
-    return [
+    items = [
         {
             "key": k,
             "version": cfg.version,
@@ -689,6 +703,18 @@ def get_system_configs_list(db: Session) -> list[dict[str, Any]]:
         }
         for k, cfg in sorted(latest.items())
     ]
+    if "unpaid_booking_cleanup_hours" not in latest:
+        items.append(
+            {
+                "key": "unpaid_booking_cleanup_hours",
+                "version": 0,
+                "value": 24,
+                "changed_by": None,
+                "updated_at": None,
+            }
+        )
+        items.sort(key=lambda x: x["key"])
+    return items
 
 
 def update_system_config_value(

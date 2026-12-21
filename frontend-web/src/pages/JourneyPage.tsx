@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -10,10 +10,12 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Lock,
   Maximize2,
   Package,
   QrCode,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Star,
   Ticket,
@@ -288,13 +290,31 @@ export function JourneyPage({
   const [zoomQrBooking, setZoomQrBooking] = useState<Booking | null>(null);
   const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const busyBookingRef = useRef(false);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
   const qrContainersRef = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const zoomQrContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const hasPendingBooking = useMemo(
+    () => data.bookings.some((b) => b.status === 'pending'),
+    [data.bookings]
+  );
+
+  useEffect(() => {
+    if (!hasPendingBooking) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasPendingBooking]);
+
+  const isBookingHoldExpired = (bk: Booking) =>
+    bk.status === 'expired' ||
+    (bk.status === 'pending' &&
+      Boolean(bk.holdExpiresAt) &&
+      new Date(bk.holdExpiresAt).getTime() <= nowMs);
+
   const handlePendingQrClick = (bk: Booking) => {
-    if (bk.status !== 'pending' || demoPayingId === bk.id) return;
+    if (bk.status !== 'pending' || isBookingHoldExpired(bk) || demoPayingId === bk.id) return;
     const now = Date.now();
     const prev = qrClicksRef.current.get(bk.id);
     const nextCount = prev && now - prev.lastAt <= 1500 ? prev.count + 1 : 1;
@@ -581,11 +601,13 @@ export function JourneyPage({
             const craftMeta = bk.craftStatus ? CRAFT_DELIVERY_LABELS[bk.craftStatus] : null;
             const canReview =
               (bk.status === 'checked_in' || bk.status === 'completed') && !bk.reviewId;
-            const badgeTone = BOOKING_BADGE_TONE[bk.status] || 'neutral';
+            const holdExpired = isBookingHoldExpired(bk);
+            const effectiveStatus = bk.status === 'pending' && holdExpired ? 'expired' : bk.status;
+            const badgeTone = BOOKING_BADGE_TONE[effectiveStatus] || 'neutral';
             const badgeLabel =
-              bk.status === 'confirmed'
+              effectiveStatus === 'confirmed'
                 ? 'Đã xác nhận'
-                : statusMeta?.label || bk.status;
+                : BOOKING_STATUS_META[effectiveStatus]?.label || effectiveStatus;
 
             return (
               <article
@@ -739,7 +761,7 @@ export function JourneyPage({
                   </div>
 
                   {/* Right Perforated QR Ticket Stub */}
-                  {bk.status === 'pending' && (
+                  {bk.status === 'pending' && !holdExpired && (
                     <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0 w-full md:w-[196px]">
                       <div
                         className="select-none"
@@ -816,7 +838,7 @@ export function JourneyPage({
                       <span>Xem chi tiết</span>
                     </button>
 
-                    {bk.status === 'pending' && bk.paymentUrl && bk.orderRef && (
+                    {bk.status === 'pending' && !holdExpired && bk.paymentUrl && bk.orderRef && (
                       <button
                         type="button"
                         onClick={() =>
@@ -830,12 +852,29 @@ export function JourneyPage({
                       </button>
                     )}
 
-                    {bk.status === 'pending' && (
+                    {bk.status === 'pending' && !holdExpired && (
                       <span className="text-xs text-ink-muted inline-flex items-center gap-1.5 px-1">
                         <Clock className="w-3.5 h-3.5 text-warning-strong" />
                         <span>Giữ chỗ còn</span>
                         <HoldCountdown expiresAt={bk.holdExpiresAt} />
                       </span>
+                    )}
+
+                    {(bk.status === 'expired' || (bk.status === 'pending' && holdExpired)) && (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-danger-soft border border-danger-border/80 text-xs font-semibold text-danger">
+                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Đã hết hạn · Khóa thanh toán</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/tours/${bk.tourId}`)}
+                          className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Chọn lại trải nghiệm &amp; Đặt mới</span>
+                        </button>
+                      </>
                     )}
 
                     {policy.canReschedule && bookableSlots.length > 0 && (

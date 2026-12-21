@@ -752,3 +752,180 @@ def test_project_wide_validation_errors_are_clear_vietnamese_and_trim_safe(test_
     )
     assert r_cfg_reason.status_code == 422
     assert "lý do" in r_cfg_reason.json()["message"].lower()
+
+
+def test_analytics_daily_stock_series_and_unambiguous_month_labels(test_env):
+    import re
+
+    adm = test_env["admin"]
+    h_adm = _h(login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"])
+
+    res = adm.get("/api/v1/admin/analytics/overview", headers=h_adm)
+    assert res.status_code == 200, res.text
+    data = res.json()
+
+    monthly = data["monthly_series"]
+    daily = data["daily_series"]
+    assert len(monthly) >= 1
+    assert len(daily) >= 28
+
+    # Monthly labels use explicit ThMM/YYYY format (never ambiguous T12/26)
+    for m in monthly:
+        assert re.match(r"^Th\d{2}/\d{4}$", m["label"]), m["label"]
+
+    # Daily series expands full calendar days of every covered month with dd/MM labels
+    by_month: dict[str, list[dict]] = {}
+    for d in daily:
+        assert re.match(r"^\d{2}/\d{2}$", d["label"]), d["label"]
+        assert re.match(r"^\d{2}/\d{2}/\d{4}$", d["full_label"]), d["full_label"]
+        by_month.setdefault(d["month"], []).append(d)
+    for ym, rows in by_month.items():
+        assert rows[0]["day"] == 1
+        assert len(rows) in (28, 29, 30, 31)
+
+    # Sum of daily gross equals overview total_gmv
+    assert sum(d["gross"] for d in daily) == data["overview"]["total_gmv"]
+
+    # /analytics/revenue also returns daily_series alongside monthly_series
+    rev_res = adm.get("/api/v1/admin/analytics/revenue", headers=h_adm)
+    assert rev_res.status_code == 200
+    assert len(rev_res.json()["daily_series"]) == len(daily)
+
+
+def test_expired_booking_strictly_locks_payment_no_override(test_env):
+    from datetime import timedelta
+    from src.booking.models import Booking
+    from src.common.time_utils import utc_now
+    from src.tour.models import TourSession
+
+    pub, adm = test_env["public"], test_env["admin"]
+    SessionLocal = test_env["SessionLocal"]
+    h_cust = _customer(pub)
+    h_adm = _h(login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"])
+
+    with SessionLocal() as s:
+        before_booked = s.query(TourSession).filter(TourSession.id == "slot-3").one().booked_count
+
+    r = _book(pub, h_cust, "slot-3", "strict-expire-1")
+    assert r.status_code == 201, r.text
+    bk = r.json()["booking"]
+
+    # Force hold expiration in DB
+    with SessionLocal() as s:
+        row = s.query(Booking).filter(Booking.id == bk["id"]).one()
+        row.hold_expires_at = utc_now() - timedelta(minutes=2)
+        s.commit()
+
+    # 1. Admin confirm-payment rejects past-hold booking EVEN if client passes allow_expired_override=True,
+    #    and immediately expires the booking + releases seats.
+    r_adm = adm.post(
+        f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
+        headers=h_adm,
+        json={"note": "try override", "allow_expired_override": True},
+    )
+    assert r_adm.status_code == 409, r_adm.text
+    assert r_adm.json()["code"] == "BAD_STATE"
+    with SessionLocal() as s:
+        row = s.query(Booking).filter(Booking.id == bk["id"]).one()
+        assert row.status == "expired"
+        assert s.query(TourSession).filter(TourSession.id == "slot-3").one().booked_count == before_booked
+
+    # 2. Second attempt on already-expired booking is also rejected (zero exceptions)
+    r_adm2 = adm.post(
+        f"/api/v1/admin/bookings/{bk['id']}/confirm-payment",
+        headers=h_adm,
+        json={"note": "retry on expired", "allow_expired_override": True},
+    )
+    assert r_adm2.status_code == 409
+
+    # 3. Customer demo-pay on expired booking is strictly blocked with 409
+    r_demo = pub.post(f"/api/v1/bookings/{bk['id']}/demo-pay", headers=h_cust)
+    assert r_demo.status_code == 409
+
+    # 4. Mock gateway GET reports is_expired=True and tour_id for rebooking redirect
+    r_gw = pub.get(f"/api/v1/dev/mock-gateway/{bk['order_ref']}")
+    assert r_gw.status_code == 200
+    gw = r_gw.json()
+    assert gw["is_expired"] is True
+    assert gw["booking_status"] == "expired"
+    assert gw["tour_id"] == bk["tour_id"]
+
+
+def test_auto_cleanup_unpaid_abandoned_bookings_protects_paid_and_refunded(test_env):
+    from datetime import timedelta
+    from src.booking.models import Booking
+    from src.common.time_utils import utc_now
+    from src.payment.models import Payment, Refund
+
+    pub, adm = test_env["public"], test_env["admin"]
+    SessionLocal = test_env["SessionLocal"]
+    h_cust = _customer(pub)
+    h_adm = _h(login_admin(adm, "admin@disansong.vn", "Admin@123456")["access_token"])
+
+    # Create 2 unpaid bookings: one expired, one cancelled (never paid)
+    r_exp = _book(pub, h_cust, "slot-3", "clean-exp-1")
+    r_can = _book(pub, h_cust, "slot-3", "clean-can-1")
+    assert r_exp.status_code == 201 and r_can.status_code == 201
+    bk_exp = r_exp.json()["booking"]
+    bk_can = r_can.json()["booking"]
+
+    # Cancel the second unpaid booking
+    assert pub.post(f"/api/v1/bookings/{bk_can['id']}/cancel", headers=h_cust).status_code == 200
+
+    # Expire the first unpaid booking and backdate updated_at past 24h retention
+    with SessionLocal() as s:
+        b1 = s.query(Booking).filter(Booking.id == bk_exp["id"]).one()
+        b1.hold_expires_at = utc_now() - timedelta(hours=30)
+        b1.status = "expired"
+        b1.updated_at = utc_now() - timedelta(hours=30)
+        b2 = s.query(Booking).filter(Booking.id == bk_can["id"]).one()
+        b2.updated_at = utc_now() - timedelta(hours=2)  # recent (<24h), should stay until manual cleanup
+        s.commit()
+
+    # 1. Automatic cleanup (via GET /admin/bookings or run_all_jobs) removes >24h expired unpaid booking,
+    #    keeps <24h cancelled unpaid booking, AND strictly preserves paid/refunded bookings (bk-101, bk-late-1).
+    list_res = adm.get("/api/v1/admin/bookings", headers=h_adm)
+    assert list_res.status_code == 200, list_res.text
+    body = list_res.json()
+    assert body["cleanup_policy_hours"] == 24
+    assert body["auto_cleaned_count"] >= 1
+    ids_after_auto = {x["id"] for x in body["data"]}
+    assert bk_exp["id"] not in ids_after_auto
+    assert bk_can["id"] in ids_after_auto
+    assert "bk-101" in ids_after_auto
+    assert "bk-late-1" in ids_after_auto
+
+    # 2. Manual immediate cleanup removes remaining unpaid cancelled booking, STILL protects paid & late_payment refunded
+    clean_res = adm.post(
+        "/api/v1/admin/bookings/cleanup-unpaid",
+        headers=h_adm,
+        json={"older_than_hours": 0},
+    )
+    assert clean_res.status_code == 200, clean_res.text
+    assert clean_res.json()["cleaned_bookings"] >= 1
+    assert bk_can["code"] in clean_res.json()["cleaned_codes"]
+
+    with SessionLocal() as s:
+        assert s.query(Booking).filter(Booking.id == bk_can["id"]).first() is None
+        assert s.query(Payment).filter(Payment.booking_id == bk_can["id"]).first() is None
+        # Paid booking & expired late-payment booking with refund remain untouched
+        assert s.query(Booking).filter(Booking.id == "bk-101").first() is not None
+        assert s.query(Booking).filter(Booking.id == "bk-late-1").first() is not None
+        assert s.query(Refund).filter(Refund.booking_id == "bk-late-1").first() is not None
+
+    # 3. Audit hash chain remains 100% valid after cleanup logs
+    chain_res = adm.post("/api/v1/admin/audit-logs/verify-chain", headers=h_adm)
+    assert chain_res.status_code == 200
+    assert chain_res.json()["ok"] is True
+
+    # 4. System config allows updating unpaid_booking_cleanup_hours in 0..720 and rejects out-of-range
+    assert adm.patch(
+        "/api/v1/admin/config",
+        headers=h_adm,
+        json={"key": "unpaid_booking_cleanup_hours", "value": 12, "reason": "Adjust cleanup window"},
+    ).status_code == 200
+    assert adm.patch(
+        "/api/v1/admin/config",
+        headers=h_adm,
+        json={"key": "unpaid_booking_cleanup_hours", "value": 999, "reason": "Too big"},
+    ).status_code == 422

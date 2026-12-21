@@ -7,6 +7,7 @@ import {
   Clock,
   CreditCard,
   Lock,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   Wallet,
@@ -17,6 +18,7 @@ import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/business';
 import { useTripleClick } from '../utils/useTripleClick';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { HoldCountdown } from '../components/tour/HoldCountdown';
 import { StatusBadge } from '../components/ui/DesignSystem';
 
 type PaymentMethodId = 'card' | 'momo' | 'zalopay' | 'vnpay';
@@ -80,6 +82,7 @@ export function MockPayPage({
   const busyRef = useRef(false);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>('vnpay');
   const [showDevOptions, setShowDevOptions] = useState(false);
+  const [holdExpired, setHoldExpired] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -88,7 +91,16 @@ export function MockPayPage({
         const res = await apiFetch(`/api/v1/dev/mock-gateway/${encodeURIComponent(orderRef)}`, {
           skipAuth: true,
         });
-        if (active) setInfo(res);
+        if (active) {
+          setInfo(res);
+          const expiredNow =
+            Boolean(res?.is_expired) ||
+            res?.booking_status === 'expired' ||
+            (res?.booking_status === 'pending' &&
+              Boolean(res?.hold_expires_at) &&
+              new Date(res.hold_expires_at).getTime() <= Date.now());
+          setHoldExpired(expiredNow);
+        }
       } catch (err) {
         if (active) {
           const isNotFound =
@@ -113,8 +125,30 @@ export function MockPayPage({
     };
   }, [orderRef]);
 
+  const isLockedExpired =
+    Boolean(info) &&
+    (holdExpired ||
+      Boolean(info.is_expired) ||
+      info.booking_status === 'expired' ||
+      (info.booking_status === 'pending' &&
+        Boolean(info.hold_expires_at) &&
+        new Date(info.hold_expires_at).getTime() <= Date.now()));
+  const isAlreadyConfirmed = info?.booking_status === 'confirmed';
+  const isClosedUnpayable =
+    Boolean(info) &&
+    !isAlreadyConfirmed &&
+    (isLockedExpired || info.booking_status !== 'pending');
+
   const triggerOutcome = async (status: 'PAID' | 'FAILED', simulateLate = false) => {
-    if (busyRef.current) return;
+    if (busyRef.current || isClosedUnpayable || isAlreadyConfirmed) return;
+    if (
+      info?.hold_expires_at &&
+      new Date(info.hold_expires_at).getTime() <= Date.now()
+    ) {
+      setHoldExpired(true);
+      await refreshAll();
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -130,6 +164,7 @@ export function MockPayPage({
           'Webhook HMAC-SHA256 hợp lệ đã xác nhận thanh toán và phát hành vé QR Check-in ES256.'
         );
       } else if (res.outcome === 'late_payment') {
+        setHoldExpired(true);
         setResultMsg(
           'Thanh toán đến sau khi hết hạn giữ chỗ 15 phút: đơn giữ trạng thái expired và hệ thống tự động tạo lệnh hoàn tiền (late_payment) chờ Super Admin phê duyệt.'
         );
@@ -145,7 +180,7 @@ export function MockPayPage({
   };
 
   const qrTripleClick = useTripleClick(() => {
-    if (!busy && !resultMsg) {
+    if (!busy && !resultMsg && !isClosedUnpayable && !isAlreadyConfirmed) {
       void triggerOutcome('PAID', false);
     }
   });
@@ -218,14 +253,23 @@ export function MockPayPage({
                 </p>
               </div>
 
-              {/* Order Summary & Simulated QR (preserving useTripleClick) */}
+              {/* Order Summary & Simulated QR (only active while hold is valid) */}
               <div className="rounded-2xl bg-canvas/80 border border-border-warm p-4 flex flex-col sm:flex-row items-center gap-4">
-                <div className="select-none shrink-0" {...qrTripleClick}>
-                  <QrCodeSvg
-                    value={`VIETQR:${info.order_ref}:${info.amount}`}
-                    size={104}
-                  />
-                </div>
+                {!isClosedUnpayable && !isAlreadyConfirmed ? (
+                  <div className="select-none shrink-0" {...qrTripleClick}>
+                    <QrCodeSvg
+                      value={`VIETQR:${info.order_ref}:${info.amount}`}
+                      size={104}
+                    />
+                  </div>
+                ) : (
+                  <div className="w-[104px] h-[104px] rounded-2xl border border-dashed border-danger-border bg-danger-soft/60 flex flex-col items-center justify-center gap-1.5 text-danger shrink-0">
+                    <Lock className="w-6 h-6" aria-hidden="true" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider">
+                      {isAlreadyConfirmed ? 'Đã thanh toán' : 'Đã khóa'}
+                    </span>
+                  </div>
+                )}
                 <div className="flex-1 w-full space-y-2 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="text-ink-muted">Mã giao dịch</span>
@@ -239,8 +283,22 @@ export function MockPayPage({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Trạng thái</span>
-                    <StatusBadge tone="neutral">{info.booking_status}</StatusBadge>
+                    <StatusBadge tone={isClosedUnpayable ? 'danger' : isAlreadyConfirmed ? 'success' : 'neutral'}>
+                      {isLockedExpired ? 'Hết hạn · Đã khóa' : info.booking_status}
+                    </StatusBadge>
                   </div>
+                  {info.booking_status === 'pending' && info.hold_expires_at && !isClosedUnpayable && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-warm/60">
+                      <span className="text-ink-muted">Giữ chỗ còn</span>
+                      <HoldCountdown
+                        expiresAt={info.hold_expires_at}
+                        onExpire={() => {
+                          setHoldExpired(true);
+                          void refreshAll();
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -300,6 +358,60 @@ export function MockPayPage({
                     </div>
                   </div>
                 )
+              ) : isAlreadyConfirmed ? (
+                <div className="rounded-2xl border border-moss-border bg-moss-soft/80 p-5 text-sm space-y-4">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
+                    <p className="font-medium leading-relaxed text-ink">
+                      Đơn đặt chỗ này đã được thanh toán thành công và phát hành vé QR Check-in ES256.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/journey')}
+                    className="w-full min-h-11 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Xem vé QR trong Hành trình của tôi →
+                  </button>
+                </div>
+              ) : isClosedUnpayable ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-danger-border bg-danger-soft/90 p-5 text-sm space-y-4"
+                >
+                  <div className="flex items-start gap-2.5 text-danger">
+                    <Lock className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-bold">
+                        {isLockedExpired
+                          ? 'Đã khóa thanh toán — Đơn đặt chỗ đã quá hạn giữ chỗ'
+                          : 'Đơn đặt chỗ không còn ở trạng thái cho phép thanh toán'}
+                      </p>
+                      <p className="text-xs text-ink-body leading-relaxed">
+                        Khi quá hạn giữ chỗ, hệ thống lập tức khóa chức năng thanh toán và hoàn
+                        trả suất về xưởng (tuyệt đối không có ngoại lệ). Vui lòng chọn lại trải
+                        nghiệm đó và thực hiện đặt chỗ thanh toán mới.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(info.tour_id ? `/tours/${info.tour_id}` : '/tours')}
+                      className="flex-1 min-h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>Chọn lại trải nghiệm &amp; Đặt mới</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/journey')}
+                      className="min-h-11 px-4 rounded-xl border border-border bg-surface hover:border-accent text-ink text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Về Hành trình
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <>
                   {/* 4 Client-side Payment Method Radio Cards (ref-2.png + G-08) */}

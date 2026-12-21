@@ -45,7 +45,10 @@ def admin_analytics_revenue(
     db: Session = Depends(get_db),
 ):
     data = compute_admin_analytics(db)
-    return {"monthly_series": data["monthly_series"]}
+    return {
+        "monthly_series": data["monthly_series"],
+        "daily_series": data["daily_series"],
+    }
 
 
 @router.get("/analytics/crafts")

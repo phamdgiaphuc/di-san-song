@@ -1,7 +1,8 @@
+import calendar
 import csv
 import io
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from sqlalchemy.orm import Session
 from src.audit.models import AuditLog
@@ -9,7 +10,7 @@ from src.auth.models import User
 from src.booking.models import Booking
 from src.booking.state_machine import compute_booking_retained_amount
 from src.common.models import get_config_value
-from src.common.time_utils import VN_TZ, ensure_utc
+from src.common.time_utils import VN_TZ, ensure_utc, utc_now
 from src.passport.models import Review
 from src.payment.models import Payment, Refund
 from src.tour.models import Provider, Tour, TourSession
@@ -155,12 +156,14 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
         round((completed_count / len(revenue_rows)) * 100, 1) if revenue_rows else 0.0
     )
 
-    # Real monthly revenue series grouped by VN month (YYYY-MM)
+    # Real monthly & daily revenue series grouped by Vietnam time (UTC+7)
     monthly_map: dict[str, dict[str, Any]] = {}
+    daily_bucket: dict[str, dict[str, int]] = {}
     for b, retained, fee in revenue_rows:
         dt_vn = ensure_utc(b.paid_at or b.created_at).astimezone(VN_TZ)
         ym = dt_vn.strftime("%Y-%m")
-        label = f"T{dt_vn.month}/{str(dt_vn.year)[2:]}"
+        ymd = dt_vn.strftime("%Y-%m-%d")
+        label = f"Th{dt_vn.month:02d}/{dt_vn.year}"
         if ym not in monthly_map:
             monthly_map[ym] = {
                 "month": ym,
@@ -175,7 +178,45 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
         monthly_map[ym]["net"] += retained - fee
         monthly_map[ym]["bookings"] += 1
 
+        if ymd not in daily_bucket:
+            daily_bucket[ymd] = {"gross": 0, "commission": 0, "net": 0, "bookings": 0}
+        daily_bucket[ymd]["gross"] += retained
+        daily_bucket[ymd]["commission"] += fee
+        daily_bucket[ymd]["net"] += retained - fee
+        daily_bucket[ymd]["bookings"] += 1
+
     monthly_series = [monthly_map[k] for k in sorted(monthly_map.keys())]
+
+    # Expand every covered month (plus current VN month if any revenue exists) into full calendar days
+    today_vn = utc_now().astimezone(VN_TZ).date()
+    covered_months = set(monthly_map.keys())
+    if revenue_rows:
+        covered_months.add(today_vn.strftime("%Y-%m"))
+
+    daily_series: list[dict[str, Any]] = []
+    for ym in sorted(covered_months):
+        year_i, month_i = int(ym[:4]), int(ym[5:7])
+        days_in_month = calendar.monthrange(year_i, month_i)[1]
+        month_label = f"Tháng {month_i:02d}/{year_i}"
+        for day_num in range(1, days_in_month + 1):
+            d_obj = date(year_i, month_i, day_num)
+            ymd = d_obj.strftime("%Y-%m-%d")
+            bucket = daily_bucket.get(ymd)
+            daily_series.append(
+                {
+                    "date": ymd,
+                    "month": ym,
+                    "month_label": month_label,
+                    "day": day_num,
+                    "label": f"{day_num:02d}/{month_i:02d}",
+                    "full_label": f"{day_num:02d}/{month_i:02d}/{year_i}",
+                    "gross": bucket["gross"] if bucket else 0,
+                    "commission": bucket["commission"] if bucket else 0,
+                    "net": bucket["net"] if bucket else 0,
+                    "bookings": bucket["bookings"] if bucket else 0,
+                    "is_future": d_obj > today_vn,
+                }
+            )
 
     # Craft category breakdown
     craft_map: dict[str, dict[str, Any]] = {}
@@ -250,6 +291,7 @@ def compute_admin_analytics(db: Session) -> dict[str, Any]:
             "status_counts": dict(status_counts),
         },
         "monthly_series": monthly_series,
+        "daily_series": daily_series,
         "craft_breakdown": craft_breakdown,
         "provider_performance": provider_perf,
     }

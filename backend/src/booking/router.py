@@ -12,8 +12,11 @@ from src.auth.deps import (
 from src.common.config import get_settings
 from src.common.db import get_db
 from src.common.errors import AppError
+from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
+from src.outbox.service import relay_pending_events
 from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment
+from src.scheduler.jobs import expire_booking_if_past_hold, sweep_expired_holds
 from src.security.checkin_qr import get_public_checkin_keys
 from src.tour.models import Provider
 
@@ -50,6 +53,9 @@ def list_my_bookings(
     principal: AuthPrincipal = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    if sweep_expired_holds(db) > 0:
+        relay_pending_events(db)
+        db.commit()
     rows = (
         db.query(Booking)
         .filter(Booking.user_id == principal.user.id)
@@ -81,6 +87,9 @@ def get_booking_detail(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
     if booking.user_id != principal.user.id:
         raise AppError(403, "NOT_OWNER", "Bạn không có quyền xem đơn của người khác.")
+    if expire_booking_if_past_hold(db, booking):
+        relay_pending_events(db)
+        db.commit()
     response.headers["Cache-Control"] = "no-store"
     return {
         "booking": serialize_booking(
@@ -163,8 +172,23 @@ def post_demo_pay_booking(
                 include_payment_url=True,
             ),
         }
+    if booking.status == "expired":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã hết hạn giữ chỗ và đã bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và thanh toán lại.",
+        )
     if booking.status != "pending":
         raise AppError(409, "BAD_STATE", "Đơn không còn ở trạng thái chờ thanh toán.")
+    if ensure_utc(booking.hold_expires_at) <= utc_now():
+        if expire_booking_if_past_hold(db, booking):
+            relay_pending_events(db)
+            db.commit()
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã quá hạn giữ chỗ và lập tức bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và thanh toán lại.",
+        )
 
     payment = (
         db.query(Payment)
@@ -214,6 +238,9 @@ def provider_list_bookings(
     ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
     db: Session = Depends(get_db),
 ):
+    if sweep_expired_holds(db) > 0:
+        relay_pending_events(db)
+        db.commit()
     _, provider = ctx
     rows = (
         db.query(Booking)
@@ -292,6 +319,17 @@ def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
     if not payment:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy giao dịch.")
     booking = db.query(Booking).filter(Booking.id == payment.booking_id).first()
+    if booking and expire_booking_if_past_hold(db, booking):
+        relay_pending_events(db)
+        db.commit()
+    now = utc_now()
+    is_expired = bool(
+        booking
+        and (
+            booking.status == "expired"
+            or (booking.status == "pending" and ensure_utc(booking.hold_expires_at) <= now)
+        )
+    )
     return {
         "order_ref": payment.order_ref,
         "amount": payment.amount,
@@ -300,7 +338,9 @@ def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
         "booking_id": booking.id if booking else None,
         "booking_code": booking.code if booking else None,
         "booking_status": booking.status if booking else None,
-        "hold_expires_at": booking.hold_expires_at.isoformat() if booking else None,
+        "tour_id": booking.tour_id if booking else None,
+        "is_expired": is_expired,
+        "hold_expires_at": to_utc_iso(booking.hold_expires_at) if booking else None,
     }
 
 

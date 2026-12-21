@@ -53,82 +53,187 @@ interface MonthlyPoint {
   bookings: number;
 }
 
-/** Smooth responsive SVG Area/Line chart for monthly GMV trend (ref-2.png) */
-function MonthlyTrendAreaChart({ data }: { data: MonthlyPoint[] }) {
+interface DailyPoint {
+  date: string;
+  month: string;
+  month_label: string;
+  day: number;
+  label: string;
+  full_label: string;
+  gross: number;
+  commission: number;
+  net: number;
+  bookings: number;
+  is_future?: boolean;
+}
+
+function formatMonthLabel(monthKey: string, fallbackLabel?: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey || '');
+  if (m) return `Th${m[2]}/${m[1]}`;
+  return fallbackLabel || monthKey;
+}
+
+function computeNiceYMax(rawMax: number): number {
+  if (rawMax <= 0) return 1_000_000;
+  const target = rawMax * 1.12;
+  const mag = Math.pow(10, Math.floor(Math.log10(target)));
+  const norm = target / mag;
+  const niceNorm = norm <= 1.2 ? 1.2 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 4 ? 4 : norm <= 5 ? 5 : norm <= 8 ? 8 : 10;
+  return Math.max(100_000, Math.ceil(niceNorm * mag));
+}
+
+/** Stock-exchange style straight-line daily revenue chart (Oy: Doanh thu VND, Ox: Ngày trong tháng) */
+function DailyRevenueStockChart({
+  data,
+  mode,
+}: {
+  data: DailyPoint[];
+  mode: 'daily' | 'cumulative';
+}) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const width = 640;
-  const height = 220;
-  const padL = 52;
+  const width = 700;
+  const height = 264;
+  const padL = 58;
   const padR = 20;
-  const padT = 20;
-  const padB = 34;
+  const padT = 22;
+  const padB = 38;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
-  const maxVal = Math.max(100_000, ...data.map((d) => d.gross));
-  const yMax = Math.ceil(maxVal / 100_000) * 100_000;
+  const series = useMemo(() => {
+    let runningGross = 0;
+    let runningCommission = 0;
+    let runningBookings = 0;
+    return data.map((d) => {
+      if (!d.is_future) {
+        runningGross += d.gross;
+        runningCommission += d.commission;
+        runningBookings += d.bookings;
+      }
+      return {
+        ...d,
+        plotGross: mode === 'cumulative' ? runningGross : d.gross,
+        plotCommission: mode === 'cumulative' ? runningCommission : d.commission,
+        plotBookings: mode === 'cumulative' ? runningBookings : d.bookings,
+      };
+    });
+  }, [data, mode]);
 
-  const points = useMemo(() => {
-    if (data.length === 0) return [];
-    if (data.length === 1) {
-      const y = padT + innerH - (data[0].gross / yMax) * innerH;
-      return [{ x: padL + innerW / 2, y, d: data[0] }];
-    }
-    return data.map((d, i) => ({
-      x: padL + (i / (data.length - 1)) * innerW,
-      y: padT + innerH - (d.gross / yMax) * innerH,
-      d,
-    }));
-  }, [data, innerW, innerH, yMax]);
+  const activeSeries = useMemo(() => series.filter((d) => !d.is_future), [series]);
+  const maxVal = Math.max(0, ...activeSeries.map((d) => d.plotGross));
+  const yMax = computeNiceYMax(maxVal);
 
+  const totalDays = Math.max(1, series.length);
+  const xForIndex = (idx: number) =>
+    totalDays <= 1 ? padL + innerW / 2 : padL + (idx / (totalDays - 1)) * innerW;
+  const yForValue = (val: number) => padT + innerH - (Math.max(0, val) / yMax) * innerH;
+
+  const plottedPoints = useMemo(
+    () =>
+      series.map((d, idx) => ({
+        idx,
+        x: xForIndex(idx),
+        y: yForValue(d.plotGross),
+        d,
+      })),
+    [series, yMax, innerW, innerH]
+  );
+
+  const activePlotted = useMemo(
+    () => plottedPoints.filter((pt) => !pt.d.is_future),
+    [plottedPoints]
+  );
+
+  // Straight-line stock-chart polyline (M ... L ... — zero bezier overshoot)
   const linePath = useMemo(() => {
-    if (points.length === 0) return '';
-    if (points.length === 1) {
-      return `M ${padL} ${points[0].y} L ${width - padR} ${points[0].y}`;
-    }
-    let path = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 0; i < points.length - 1; i++) {
-      const p0 = points[i];
-      const p1 = points[i + 1];
-      const cx = (p0.x + p1.x) / 2;
-      path += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
-    }
-    return path;
-  }, [points]);
+    if (activePlotted.length === 0) return '';
+    return activePlotted
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+      .join(' ');
+  }, [activePlotted]);
 
   const areaPath = useMemo(() => {
-    if (!linePath || points.length === 0) return '';
+    if (!linePath || activePlotted.length === 0) return '';
     const base = padT + innerH;
-    if (points.length === 1) {
-      return `${linePath} L ${width - padR} ${base} L ${padL} ${base} Z`;
-    }
-    return `${linePath} L ${points[points.length - 1].x} ${base} L ${points[0].x} ${base} Z`;
-  }, [linePath, points, innerH]);
+    const first = activePlotted[0];
+    const last = activePlotted[activePlotted.length - 1];
+    return `${linePath} L ${last.x.toFixed(1)} ${base} L ${first.x.toFixed(1)} ${base} Z`;
+  }, [linePath, activePlotted, innerH]);
 
-  const gridTicks = [0, 0.25, 0.5, 0.75, 1];
-  const active = hoverIdx !== null ? points[hoverIdx] : null;
+  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const xTickIndices = useMemo(() => {
+    if (series.length <= 8) return series.map((_, i) => i);
+    const wanted = new Set<number>([0, series.length - 1]);
+    for (const dayMark of [5, 10, 15, 20, 25]) {
+      const idx = series.findIndex((d) => d.day === dayMark);
+      if (idx >= 0 && idx < series.length - 2) wanted.add(idx);
+    }
+    return Array.from(wanted).sort((a, b) => a - b);
+  }, [series]);
+
+  const lastActivePoint = activePlotted.length > 0 ? activePlotted[activePlotted.length - 1] : null;
+  const activePoint =
+    hoverIdx !== null && plottedPoints[hoverIdx] ? plottedPoints[hoverIdx] : null;
+
+  const deltaFromPrev = useMemo(() => {
+    if (!activePoint || activePoint.d.is_future) return null;
+    if (activePoint.idx === 0) return null;
+    const prev = plottedPoints[activePoint.idx - 1];
+    if (!prev || prev.d.is_future) return null;
+    return activePoint.d.plotGross - prev.d.plotGross;
+  }, [activePoint, plottedPoints]);
+
+  const handlePointerMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (plottedPoints.length === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * width;
+    const clampedX = Math.max(padL, Math.min(width - padR, relX));
+    const ratio = (clampedX - padL) / Math.max(1, innerW);
+    const idx = Math.round(ratio * (plottedPoints.length - 1));
+    setHoverIdx(Math.max(0, Math.min(plottedPoints.length - 1, idx)));
+  };
 
   return (
     <div className="relative">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-52 sm:h-56 block"
+        className="w-full h-60 sm:h-64 block select-none cursor-crosshair"
         role="img"
-        aria-label="Biểu đồ xu hướng doanh thu theo tháng"
+        aria-label="Biểu đồ đường thẳng doanh thu theo ngày trong tháng"
+        onMouseMove={handlePointerMove}
+        onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
-          <linearGradient id="dss-trend-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--color-moss)" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="var(--color-moss)" stopOpacity="0.02" />
+          <linearGradient id="dss-stock-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--color-moss)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--color-moss)" stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
-        {/* Horizontal grid lines */}
-        {gridTicks.map((t) => {
+        {/* Subtle vertical day grid lines at X ticks */}
+        {xTickIndices.map((idx) => {
+          const x = xForIndex(idx);
+          return (
+            <line
+              key={`vx-${idx}`}
+              x1={x}
+              x2={x}
+              y1={padT}
+              y2={padT + innerH}
+              stroke="var(--color-border-warm)"
+              strokeOpacity="0.45"
+              strokeDasharray="3 4"
+              strokeWidth={1}
+            />
+          );
+        })}
+
+        {/* Horizontal Oy grid lines & revenue ticks */}
+        {yTicks.map((t) => {
           const y = padT + innerH - t * innerH;
           return (
-            <g key={t}>
+            <g key={`hy-${t}`}>
               <line
                 x1={padL}
                 x2={width - padR}
@@ -136,11 +241,11 @@ function MonthlyTrendAreaChart({ data }: { data: MonthlyPoint[] }) {
                 y2={y}
                 stroke="var(--color-border-warm)"
                 strokeDasharray={t === 0 ? undefined : '4 4'}
-                strokeWidth={t === 0 ? 1.2 : 1}
+                strokeWidth={t === 0 ? 1.3 : 1}
               />
               <text
                 x={padL - 8}
-                y={y + 4}
+                y={y + 3.5}
                 textAnchor="end"
                 fill="var(--color-ink-muted)"
                 className="font-mono text-[10px]"
@@ -151,86 +256,173 @@ function MonthlyTrendAreaChart({ data }: { data: MonthlyPoint[] }) {
           );
         })}
 
-        {/* Area & Smooth Line */}
-        <path d={areaPath} fill="url(#dss-trend-area)" />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="var(--color-moss)"
-          strokeWidth="2.6"
-          strokeLinecap="round"
+        {/* Axis line Oy */}
+        <line
+          x1={padL}
+          x2={padL}
+          y1={padT}
+          y2={padT + innerH}
+          stroke="var(--color-border-warm)"
+          strokeWidth={1.2}
         />
 
-        {/* Hover vertical guide */}
-        {active && (
-          <line
-            x1={active.x}
-            x2={active.x}
-            y1={padT}
-            y2={padT + innerH}
+        {/* Stock Area & Crisp Straight Line */}
+        {areaPath && <path d={areaPath} fill="url(#dss-stock-area)" />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
             stroke="var(--color-moss)"
-            strokeOpacity="0.35"
-            strokeDasharray="3 3"
+            strokeWidth="2.4"
+            strokeLinejoin="miter"
+            strokeLinecap="square"
           />
         )}
 
-        {/* Data points & X-axis labels */}
-        {points.map((pt, idx) => {
-          const isHover = hoverIdx === idx;
+        {/* Highlight markers on days with revenue > 0 */}
+        {activePlotted.map((pt) => {
+          if (pt.d.gross <= 0) return null;
+          const isHover = activePoint?.idx === pt.idx;
           return (
-            <g
-              key={pt.d.month}
-              className="cursor-pointer"
-              onMouseEnter={() => setHoverIdx(idx)}
-              onMouseLeave={() => setHoverIdx(null)}
-              onFocus={() => setHoverIdx(idx)}
-              onBlur={() => setHoverIdx(null)}
-              tabIndex={0}
-              aria-label={`${pt.d.label}: ${formatVND(pt.d.gross)}, ${pt.d.bookings} đơn`}
-            >
-              <rect
-                x={pt.x - 24}
-                y={padT}
-                width={48}
-                height={innerH + 26}
-                fill="transparent"
-              />
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r={isHover ? 6.5 : 4.2}
-                fill="var(--color-surface)"
-                stroke="var(--color-moss)"
-                strokeWidth={isHover ? 3 : 2.2}
-              />
-              <text
-                x={pt.x}
-                y={height - 10}
-                textAnchor="middle"
-                fill="var(--color-ink-muted)"
-                className="font-mono text-[10px] font-medium"
-              >
-                {pt.d.label}
-              </text>
-            </g>
+            <circle
+              key={`dot-${pt.d.date}`}
+              cx={pt.x}
+              cy={pt.y}
+              r={isHover ? 5.5 : 3.2}
+              fill="var(--color-surface)"
+              stroke="var(--color-moss)"
+              strokeWidth={isHover ? 2.6 : 1.8}
+            />
           );
         })}
+
+        {/* Latest active day indicator */}
+        {lastActivePoint && activePoint?.idx !== lastActivePoint.idx && (
+          <circle
+            cx={lastActivePoint.x}
+            cy={lastActivePoint.y}
+            r={4.2}
+            fill="var(--color-accent)"
+            stroke="var(--color-surface)"
+            strokeWidth={2}
+          />
+        )}
+
+        {/* Stock-exchange Crosshair (vertical + horizontal guide lines) */}
+        {activePoint && (
+          <g className="pointer-events-none">
+            <line
+              x1={activePoint.x}
+              x2={activePoint.x}
+              y1={padT}
+              y2={padT + innerH}
+              stroke="var(--color-accent)"
+              strokeOpacity="0.65"
+              strokeDasharray="3 3"
+              strokeWidth={1.2}
+            />
+            {!activePoint.d.is_future && (
+              <>
+                <line
+                  x1={padL}
+                  x2={width - padR}
+                  y1={activePoint.y}
+                  y2={activePoint.y}
+                  stroke="var(--color-moss)"
+                  strokeOpacity="0.45"
+                  strokeDasharray="3 3"
+                  strokeWidth={1}
+                />
+                <circle
+                  cx={activePoint.x}
+                  cy={activePoint.y}
+                  r={5.5}
+                  fill="var(--color-accent)"
+                  stroke="var(--color-surface)"
+                  strokeWidth={2.2}
+                />
+              </>
+            )}
+          </g>
+        )}
+
+        {/* X-axis day/month labels (dd/MM) */}
+        {xTickIndices.map((idx) => {
+          const pt = plottedPoints[idx];
+          if (!pt) return null;
+          return (
+            <text
+              key={`xl-${pt.d.date}`}
+              x={pt.x}
+              y={height - 14}
+              textAnchor={idx === 0 ? 'start' : idx === series.length - 1 ? 'end' : 'middle'}
+              fill="var(--color-ink-muted)"
+              className="font-mono text-[10px] font-medium"
+            >
+              {pt.d.label}
+            </text>
+          );
+        })}
+
+        {/* Subtle axis captions */}
+        <text
+          x={padL - 8}
+          y={12}
+          textAnchor="end"
+          fill="var(--color-ink-muted)"
+          className="font-mono text-[9px] uppercase"
+        >
+          VND
+        </text>
+        <text
+          x={width - padR}
+          y={height - 2}
+          textAnchor="end"
+          fill="var(--color-ink-muted)"
+          className="font-mono text-[9px]"
+        >
+          Ngày / Tháng (UTC+7)
+        </text>
       </svg>
 
-      {/* Interactive Tooltip */}
-      {active && (
+      {/* Stock-style Interactive HUD Tooltip */}
+      {activePoint && (
         <div
-          className="pointer-events-none absolute top-2 right-2 rounded-xl border border-border-warm bg-surface-elevated px-3 py-2 text-[11px] shadow-[var(--shadow-card)] space-y-0.5"
+          className="pointer-events-none absolute top-2 right-2 rounded-xl border border-border-warm bg-surface-elevated/95 backdrop-blur-xs px-3 py-2 text-[11px] shadow-[var(--shadow-card)] space-y-0.5 min-w-[170px]"
           role="tooltip"
         >
-          <p className="font-bold text-ink">{active.d.label}</p>
-          <p className="font-mono text-moss tabular-nums">
-            GMV: <strong>{formatVND(active.d.gross)}</strong>
-          </p>
-          <p className="font-mono text-accent tabular-nums">
-            Hoa hồng: {formatVND(active.d.commission)}
-          </p>
-          <p className="text-ink-muted tabular-nums">{active.d.bookings} đơn thanh toán</p>
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-mono font-bold text-ink">{activePoint.d.full_label}</span>
+            {activePoint.d.is_future ? (
+              <span className="text-[10px] font-semibold text-ink-muted">Chưa tới</span>
+            ) : deltaFromPrev !== null && deltaFromPrev !== 0 ? (
+              <span
+                className={`font-mono text-[10px] font-bold tabular-nums ${
+                  deltaFromPrev > 0 ? 'text-success-strong' : 'text-danger'
+                }`}
+              >
+                {deltaFromPrev > 0 ? '+' : ''}
+                {formatCompactVND(deltaFromPrev)}
+              </span>
+            ) : null}
+          </div>
+          {activePoint.d.is_future ? (
+            <p className="text-ink-muted">Ngày chưa phát sinh dữ liệu</p>
+          ) : (
+            <>
+              <p className="font-mono text-moss tabular-nums">
+                {mode === 'cumulative' ? 'Lũy kế' : 'Doanh thu'}:{' '}
+                <strong>{formatVND(activePoint.d.plotGross)}</strong>
+              </p>
+              <p className="font-mono text-accent tabular-nums">
+                Hoa hồng: {formatVND(activePoint.d.plotCommission)}
+              </p>
+              <p className="text-ink-muted tabular-nums">
+                {activePoint.d.bookings} đơn trong ngày
+                {mode === 'cumulative' ? ` · ${activePoint.d.plotBookings} đơn lũy kế` : ''}
+              </p>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -343,6 +535,8 @@ export function AnalyticsOverviewTab() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'recalc' | 'jobs' | 'csv' | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<string>('');
+  const [chartMode, setChartMode] = useState<'daily' | 'cumulative'>('daily');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -410,7 +604,7 @@ export function AnalyticsOverviewTab() {
       }
       setMsg({
         ok: true,
-        text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds ?? 0} đơn giữ chỗ hết hạn, xử lý ${res.refunds_processed ?? 0} lệnh hoàn tiền.`,
+        text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds ?? 0} đơn giữ chỗ hết hạn, dọn ${res.unpaid_bookings_cleaned ?? 0} đơn chưa TT cũ, xử lý ${res.refunds_processed ?? 0} lệnh hoàn tiền.`,
       });
       await loadData();
     } catch (err) {
@@ -473,6 +667,19 @@ export function AnalyticsOverviewTab() {
 
   const ov = analytics.overview;
   const monthly: MonthlyPoint[] = analytics.monthly_series || [];
+  const dailyAll: DailyPoint[] = analytics.daily_series || [];
+  const availableMonths = Array.from(new Set(dailyAll.map((d) => d.month))).sort();
+  const activeMonth =
+    selectedMonth && availableMonths.includes(selectedMonth)
+      ? selectedMonth
+      : availableMonths[availableMonths.length - 1] || '';
+  const monthDaily = dailyAll.filter((d) => d.month === activeMonth);
+  const monthTotalGross = monthDaily.reduce((s, d) => s + (d.is_future ? 0 : d.gross), 0);
+  const monthActiveDays = monthDaily.filter((d) => !d.is_future && d.gross > 0).length;
+  const peakDay = monthDaily.reduce<DailyPoint | null>(
+    (best, d) => (!d.is_future && d.gross > (best?.gross ?? 0) ? d : best),
+    null
+  );
   const crafts: Array<{ craft: string; bookings: number; guests: number; gross: number }> =
     analytics.craft_breakdown || [];
   const providerPerf: any[] = analytics.provider_performance || [];
@@ -600,30 +807,90 @@ export function AnalyticsOverviewTab() {
         ))}
       </div>
 
-      {/* Row 1: Smooth Trend Area Chart (ref-2.png) + Craft Donut Chart (ref-1.png) */}
+      {/* Row 1: Daily Stock-Style Revenue Line Chart + Craft Donut Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
             <div>
               <h3 className="font-display font-bold text-lg text-ink">
-                Xu hướng doanh thu thực tế
+                Biểu đồ doanh thu theo ngày trong tháng
               </h3>
               <p className="text-xs text-ink-muted">
-                GMV ròng sau hoàn tiền theo từng tháng (VND)
+                Trục Oy: Doanh thu thực tế (VND) · Trục Ox: Ngày trong tháng (giờ VN UTC+7)
               </p>
             </div>
-            <span className="px-2.5 py-1 rounded-full bg-moss-soft text-moss border border-moss-border/70 font-mono text-[10px] font-bold">
-              {monthly.length} tháng dữ liệu
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {availableMonths.length > 0 && (
+                <select
+                  aria-label="Chọn tháng xem doanh thu theo ngày"
+                  value={activeMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="h-8 px-2.5 rounded-lg bg-canvas border border-border font-mono text-[11px] font-semibold text-ink cursor-pointer"
+                >
+                  {availableMonths.map((ym) => (
+                    <option key={ym} value={ym}>
+                      {`Tháng ${ym.slice(5, 7)}/${ym.slice(0, 4)}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="inline-flex rounded-lg border border-border-warm bg-canvas p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setChartMode('daily')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    chartMode === 'daily'
+                      ? 'bg-moss text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Theo ngày
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartMode('cumulative')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    chartMode === 'cumulative'
+                      ? 'bg-moss text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Lũy kế
+                </button>
+              </div>
+            </div>
           </div>
 
-          {monthly.length === 0 ? (
+          {monthDaily.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted bg-cream/65 border border-border-warm/80 rounded-xl px-3 py-2">
+              <span>
+                Tổng tháng:{' '}
+                <strong className="font-mono text-moss tabular-nums">
+                  {formatVND(monthTotalGross)}
+                </strong>
+              </span>
+              <span>
+                Ngày phát sinh đơn:{' '}
+                <strong className="font-mono text-ink tabular-nums">{monthActiveDays} ngày</strong>
+              </span>
+              {peakDay && (
+                <span>
+                  Đỉnh cao nhất:{' '}
+                  <strong className="font-mono text-accent tabular-nums">
+                    {peakDay.label} ({formatCompactVND(peakDay.gross)})
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
+
+          {monthDaily.length === 0 ? (
             <EmptyState
-              title="Chưa có dữ liệu doanh thu theo tháng"
-              hint="Biểu đồ sẽ hiển thị ngay khi có đơn được thanh toán."
+              title="Chưa có dữ liệu doanh thu theo ngày"
+              hint="Đồ thị doanh thu sẽ hiển thị ngay khi có đơn được thanh toán."
             />
           ) : (
-            <MonthlyTrendAreaChart data={monthly} />
+            <DailyRevenueStockChart data={monthDaily} mode={chartMode} />
           )}
         </Card>
 
@@ -692,28 +959,28 @@ export function AnalyticsOverviewTab() {
                     Math.round((m.commission / maxGross) * 100)
                   );
                   return (
-                    <div
-                      key={m.month}
-                      className="flex-1 flex flex-col items-center justify-end h-full gap-1.5"
-                      title={`${m.label}: GMV ${formatVND(m.gross)} | Hoa hồng ${formatVND(m.commission)} | ${m.bookings} đơn`}
-                    >
-                      <span className="font-mono text-[10px] font-semibold text-ink-body tabular-nums whitespace-nowrap">
-                        {formatCompactVND(m.gross)}
-                      </span>
-                      <div className="w-full max-w-[54px] h-full flex items-end justify-center gap-1">
-                        <div
-                          className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-all"
-                          style={{ height: `${grossH}%` }}
-                        />
-                        <div
-                          className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-all"
-                          style={{ height: `${commH}%` }}
-                        />
+                      <div
+                        key={m.month}
+                        className="flex-1 flex flex-col items-center justify-end h-full gap-1.5"
+                        title={`${formatMonthLabel(m.month, m.label)}: GMV ${formatVND(m.gross)} | Hoa hồng ${formatVND(m.commission)} | ${m.bookings} đơn`}
+                      >
+                        <span className="font-mono text-[10px] font-semibold text-ink-body tabular-nums whitespace-nowrap">
+                          {formatCompactVND(m.gross)}
+                        </span>
+                        <div className="w-full max-w-[54px] h-full flex items-end justify-center gap-1">
+                          <div
+                            className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-all"
+                            style={{ height: `${grossH}%` }}
+                          />
+                          <div
+                            className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-all"
+                            style={{ height: `${commH}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] font-semibold text-ink pt-1 whitespace-nowrap">
+                          {formatMonthLabel(m.month, m.label)}
+                        </span>
                       </div>
-                      <span className="font-mono text-[11px] font-semibold text-ink pt-1 whitespace-nowrap">
-                        {m.label}
-                      </span>
-                    </div>
                   );
                 })}
               </div>

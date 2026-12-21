@@ -23,11 +23,18 @@ from src.payment.service import (
     retry_refund,
     serialize_refund,
 )
+from src.scheduler.jobs import cleanup_stale_unpaid_bookings, sweep_expired_holds
 from src.tour.models import Provider, Tour
 from .service import (
     admin_confirm_booking_payment,
 )
-from .schemas import ConfirmPaymentBody, RefundDecideBody, RefundReconcileBody, RefundRetryBody
+from .schemas import (
+    CleanupUnpaidBookingsBody,
+    ConfirmPaymentBody,
+    RefundDecideBody,
+    RefundReconcileBody,
+    RefundRetryBody,
+)
 
 
 router = APIRouter()
@@ -40,6 +47,10 @@ def admin_list_bookings(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_db),
 ):
+    expired_swept = sweep_expired_holds(db)
+    cleanup_res = cleanup_stale_unpaid_bookings(db)
+    if expired_swept > 0:
+        relay_pending_events(db)
     q = db.query(Booking)
     if status:
         q = q.filter(Booking.status == status)
@@ -63,7 +74,35 @@ def admin_list_bookings(
         item["tour_title"] = tour_map.get(b.tour_id, "")
         item["provider_name"] = prov_map.get(b.provider_id, "")
         out.append(item)
-    return {"data": out}
+    return {
+        "data": out,
+        "cleanup_policy_hours": cleanup_res["retention_hours"],
+        "auto_cleaned_count": cleanup_res["cleaned_bookings"],
+    }
+
+
+@router.post("/bookings/cleanup-unpaid")
+def admin_cleanup_unpaid_bookings(
+    body: CleanupUnpaidBookingsBody | None = None,
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    expired = sweep_expired_holds(db)
+    if expired > 0:
+        relay_pending_events(db)
+    res = cleanup_stale_unpaid_bookings(
+        db,
+        older_than_hours=body.older_than_hours if body else 0,
+        actor_id=principal.user.id,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+    db.commit()
+    return {
+        "expired_holds": expired,
+        "cleaned_bookings": res["cleaned_bookings"],
+        "cleaned_codes": res["cleaned_codes"],
+    }
 
 
 @router.post("/bookings/{booking_id}/confirm-payment")
@@ -78,7 +117,6 @@ def admin_confirm_payment(
         booking_id=booking_id,
         admin_id=principal.user.id,
         note=body.note if body else None,
-        allow_expired_override=body.allow_expired_override if body else False,
         ip_address=principal.ip_address,
         user_agent=principal.user_agent,
     )

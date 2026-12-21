@@ -22,7 +22,10 @@ class UserActionBody(BaseModel):
 
 class ConfirmPaymentBody(BaseModel):
     note: str | None = None
-    allow_expired_override: bool = False
+
+
+class CleanupUnpaidBookingsBody(BaseModel):
+    older_than_hours: int = Field(default=0, ge=0, le=720)
 
 
 class RefundDecideBody(BaseModel):

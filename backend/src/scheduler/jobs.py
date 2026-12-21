@@ -6,14 +6,16 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.ai.search import refresh_tour_embeddings
+from src.audit.service import write_audit_log
 from src.booking.models import Booking
 from src.booking.state_machine import assert_booking_transition
 from src.common.models import get_config_value
 from src.common.time_utils import ensure_utc, utc_now
 from src.notification.service import dispatch_due_notifications
 from src.outbox.service import enqueue_event, relay_pending_events
-from src.payment.models import Payment
+from src.passport.models import PassportStamp, Review
 from src.passport.service import refresh_rankings_if_stale
+from src.payment.models import Payment, Refund
 from src.payment.service import finalize_completed_refunds, process_approved_refunds
 from src.tour.deletion import purge_expired_rejected_tours
 from src.tour.models import TourSession
@@ -22,49 +24,136 @@ from src.tour.service import release_seats
 logger = logging.getLogger(__name__)
 
 
+def expire_booking_if_past_hold(db: Session, booking: Booking) -> bool:
+    """Atomically expire a single pending booking if its hold_expires_at has passed."""
+    now = utc_now()
+    if booking.status != "pending" or ensure_utc(booking.hold_expires_at) > now:
+        return False
+    assert_booking_transition(booking.status, "expired")
+    claim = db.execute(
+        update(Booking)
+        .where(
+            Booking.id == booking.id,
+            Booking.status == "pending",
+            Booking.hold_expires_at <= now,
+        )
+        .values(status="expired", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.refresh(booking)
+        return False
+    db.refresh(booking)
+    release_seats(db, booking.session_id, booking.guest_count)
+
+    pending_payments = (
+        db.query(Payment)
+        .filter(Payment.booking_id == booking.id, Payment.status == "pending")
+        .all()
+    )
+    for pay in pending_payments:
+        pay.status = "failed"
+
+    enqueue_event(
+        db,
+        topic="booking.expired",
+        payload={"booking_id": booking.id, "booking_code": booking.code, "user_id": booking.user_id},
+    )
+    db.flush()
+    return True
+
+
 def sweep_expired_holds(db: Session) -> int:
     """Fix Bug #3: Atomically expire pending bookings past hold_expires_at and release seats."""
     now = utc_now()
     candidates = (
         db.query(Booking)
-        .filter(Booking.status == "pending", Booking.hold_expires_at < now)
+        .filter(Booking.status == "pending", Booking.hold_expires_at <= now)
         .all()
     )
     expired_count = 0
     for b in candidates:
-        assert_booking_transition(b.status, "expired")
-        claim = db.execute(
-            update(Booking)
-            .where(
-                Booking.id == b.id,
-                Booking.status == "pending",
-                Booking.hold_expires_at < now,
-            )
-            .values(status="expired", updated_at=now)
-            .execution_options(synchronize_session=False)
-        )
-        if claim.rowcount != 1:
-            continue
-        db.refresh(b)
-        release_seats(db, b.session_id, b.guest_count)
-
-        pending_pay = (
-            db.query(Payment)
-            .filter(Payment.booking_id == b.id, Payment.status == "pending")
-            .first()
-        )
-        if pending_pay:
-            pending_pay.status = "failed"
-
-        enqueue_event(
-            db,
-            topic="booking.expired",
-            payload={"booking_id": b.id, "booking_code": b.code, "user_id": b.user_id},
-        )
-        expired_count += 1
+        if expire_booking_if_past_hold(db, b):
+            expired_count += 1
     if expired_count:
         db.flush()
     return expired_count
+
+
+def cleanup_stale_unpaid_bookings(
+    db: Session,
+    *,
+    older_than_hours: int | None = None,
+    actor_id: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Automatically purge abandoned unpaid expired/cancelled bookings with zero financial/audit records.
+
+    Strictly preserves ANY booking that was paid, has a refund (including late_payment),
+    has a review, or has a passport stamp.
+    """
+    retention_hours = (
+        int(get_config_value(db, "unpaid_booking_cleanup_hours", 24))
+        if older_than_hours is None
+        else max(0, int(older_than_hours))
+    )
+    cutoff = utc_now() - timedelta(hours=retention_hours)
+    candidates = (
+        db.query(Booking)
+        .filter(
+            Booking.status.in_(["expired", "cancelled"]),
+            Booking.paid_at.is_(None),
+            Booking.refund_amount == 0,
+            Booking.updated_at <= cutoff,
+        )
+        .all()
+    )
+    cleaned_codes: list[str] = []
+    for b in candidates:
+        has_financial_payment = (
+            db.query(Payment.id)
+            .filter(
+                Payment.booking_id == b.id,
+                Payment.status.in_(["paid", "refunded", "partially_refunded"]),
+            )
+            .first()
+            is not None
+        )
+        if has_financial_payment:
+            continue
+        if db.query(Refund.id).filter(Refund.booking_id == b.id).first() is not None:
+            continue
+        if db.query(Review.id).filter(Review.booking_id == b.id).first() is not None:
+            continue
+        if db.query(PassportStamp.id).filter(PassportStamp.booking_id == b.id).first() is not None:
+            continue
+
+        db.query(Payment).filter(Payment.booking_id == b.id).delete(synchronize_session=False)
+        cleaned_codes.append(b.code)
+        db.delete(b)
+
+    if cleaned_codes:
+        write_audit_log(
+            db,
+            actor_id=actor_id,
+            action="ADMIN_CLEANUP_UNPAID_BOOKINGS" if actor_id else "AUTO_CLEANUP_UNPAID_BOOKINGS",
+            entity_type="booking",
+            new_value={
+                "cleaned_count": len(cleaned_codes),
+                "older_than_hours": retention_hours,
+                "booking_codes": cleaned_codes[:50],
+            },
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.flush()
+
+    return {
+        "cleaned_bookings": len(cleaned_codes),
+        "cleaned_codes": cleaned_codes,
+        "retention_hours": retention_hours,
+    }
 
 
 def update_session_lifecycle(db: Session) -> dict[str, int]:
@@ -129,6 +218,7 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
 def run_all_jobs(db: Session) -> dict[str, Any]:
     purged_rejected = purge_expired_rejected_tours(db)
     expired = sweep_expired_holds(db)
+    cleanup_res = cleanup_stale_unpaid_bookings(db)
     lifecycle = update_session_lifecycle(db)
     completed_refunds = process_approved_refunds(db)
     if completed_refunds:
@@ -146,6 +236,7 @@ def run_all_jobs(db: Session) -> dict[str, Any]:
     return {
         "rejected_tours_purged": purged_rejected,
         "expired_holds": expired,
+        "unpaid_bookings_cleaned": cleanup_res["cleaned_bookings"],
         "sessions_closed": lifecycle["closed"],
         "bookings_no_show": lifecycle["no_show"],
         "sessions_done": lifecycle["done"],

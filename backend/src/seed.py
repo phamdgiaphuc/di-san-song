@@ -55,6 +55,7 @@ def seed_reference_data(db: Session) -> None:
         ("refund_large_threshold_vnd", 1000000),
         ("refund_preview_ttl_minutes", 15),
         ("checkin_grace_minutes", 60),
+        ("unpaid_booking_cleanup_hours", 24),
     ]
     for k, v in configs:
         set_config_value(db, k, v)

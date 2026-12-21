@@ -1,16 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Timer } from 'lucide-react';
 
-export function HoldCountdown({ expiresAt }: { expiresAt: string }) {
+export function HoldCountdown({
+  expiresAt,
+  onExpire,
+}: {
+  expiresAt: string;
+  onExpire?: () => void;
+}) {
   const [secs, setSecs] = useState(() =>
     Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000))
   );
+  const firedRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
 
   useEffect(() => {
+    firedRef.current = false;
+    const compute = () =>
+      Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+    const initial = compute();
+    setSecs(initial);
+    if (initial === 0) {
+      firedRef.current = true;
+      onExpireRef.current?.();
+      return;
+    }
     const id = setInterval(() => {
-      setSecs(
-        Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000))
-      );
+      const next = compute();
+      setSecs(next);
+      if (next === 0 && !firedRef.current) {
+        firedRef.current = true;
+        onExpireRef.current?.();
+      }
     }, 1000);
     return () => clearInterval(id);
   }, [expiresAt]);

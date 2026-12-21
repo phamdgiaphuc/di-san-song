@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, Lock, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatVND } from '../../utils/business';
 import { useTripleClick } from '../../utils/useTripleClick';
@@ -24,9 +24,27 @@ export function ActiveBookingCard({
   const [copied, setCopied] = useState(false);
   const [demoPaying, setDemoPaying] = useState(false);
   const [demoMsg, setDemoMsg] = useState<string | null>(null);
+  const [holdExpired, setHoldExpired] = useState(
+    () =>
+      activeBooking.status === 'expired' ||
+      (activeBooking.status === 'pending' &&
+        Boolean(activeBooking.holdExpiresAt) &&
+        new Date(activeBooking.holdExpiresAt).getTime() <= Date.now())
+  );
+
+  useEffect(() => {
+    setHoldExpired(
+      activeBooking.status === 'expired' ||
+        (activeBooking.status === 'pending' &&
+          Boolean(activeBooking.holdExpiresAt) &&
+          new Date(activeBooking.holdExpiresAt).getTime() <= Date.now())
+    );
+  }, [activeBooking.id, activeBooking.status, activeBooking.holdExpiresAt]);
+
+  const isPaymentLocked = activeBooking.status === 'expired' || (activeBooking.status === 'pending' && holdExpired);
 
   const handleQrBypass = async () => {
-    if (activeBooking.status !== 'pending' || demoPaying) return;
+    if (activeBooking.status !== 'pending' || holdExpired || demoPaying) return;
     setDemoPaying(true);
     setDemoMsg(null);
     const res = await demoPayBooking(activeBooking.id);
@@ -34,8 +52,9 @@ export function ActiveBookingCard({
     if ('error' in res) {
       setDemoMsg(res.error);
     } else if (res.outcome === 'late_payment') {
+      setHoldExpired(true);
       setDemoMsg(
-        'Thanh toán đến sau khi hết hạn giữ chỗ: đơn chuyển sang expired và tạo lệnh hoàn tiền.'
+        'Đơn đã quá hạn giữ chỗ và bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và đặt mới.'
       );
     }
   };
@@ -80,13 +99,38 @@ export function ActiveBookingCard({
         </StatusBadge>
       </div>
 
-      {activeBooking.status === 'pending' && (
+      {isPaymentLocked ? (
+        <div className="rounded-2xl border border-danger-border bg-danger-soft/85 p-5 space-y-3.5 text-sm">
+          <div className="flex items-start gap-2.5 text-danger">
+            <Lock className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-bold">Đơn đã hết hạn giữ chỗ — Đã khóa thanh toán</p>
+              <p className="text-xs text-ink-body leading-relaxed">
+                Thời gian giữ chỗ đã kết thúc nên chức năng thanh toán lập tức bị khóa (không có
+                ngoại lệ). Vui lòng chọn lại suất trải nghiệm và đặt đơn mới.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<RotateCcw className="w-4 h-4" aria-hidden="true" />}
+            onClick={() => setActiveBookingId(null)}
+            className="w-full"
+          >
+            Chọn lại suất &amp; Đặt mới
+          </Button>
+        </div>
+      ) : activeBooking.status === 'pending' && (
         <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-4 space-y-3.5 text-sm">
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-warning-strong font-semibold">
               Thời gian giữ chỗ còn lại:
             </span>
-            <HoldCountdown expiresAt={activeBooking.holdExpiresAt} />
+            <HoldCountdown
+              expiresAt={activeBooking.holdExpiresAt}
+              onExpire={() => setHoldExpired(true)}
+            />
           </div>
 
           <div className="flex flex-col items-center gap-2 py-3.5 px-3 bg-surface rounded-xl border border-border-warm">

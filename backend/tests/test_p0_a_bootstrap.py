@@ -107,7 +107,7 @@ def test_seed_if_dev_seeds_in_dev(empty_db, monkeypatch):
     seed_mod.seed_if_dev(empty_db)
     assert empty_db.query(Role).count() == 3
     assert empty_db.query(Category).count() == 12
-    assert empty_db.query(SystemConfig).count() == 6
+    assert empty_db.query(SystemConfig).count() == 7
     assert empty_db.query(RefundPolicy).count() == 3
     users = empty_db.query(User).all()
     assert len(users) == 1

@@ -75,6 +75,14 @@ const CONFIG_META: Record<string, ConfigMeta> = {
     min: 0,
     max: 1440,
   },
+  unpaid_booking_cleanup_hours: {
+    label: 'Tự động dọn đơn hết hạn / hủy chưa thanh toán',
+    hint: 'Số giờ lưu giữ đơn hết hạn hoặc đã hủy chưa thanh toán trước khi hệ thống tự động dọn dẹp (0 = dọn ngay mỗi chu kỳ quét).',
+    unit: 'giờ',
+    group: 'general',
+    min: 0,
+    max: 720,
+  },
   refund_large_threshold_vnd: {
     label: 'Ngưỡng hoàn tiền lớn cần Dry-run HMAC',
     hint: 'Khoản hoàn từ mức này trở lên bắt buộc chạy thử trước khi duyệt.',
