@@ -47,7 +47,7 @@ export function ProviderStatementTab({
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="px-4 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs shrink-0 cursor-pointer"
+          className="px-4 min-h-11 py-2.5 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs shrink-0 cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Tải bảng sao kê CSV (UTF-8)</span>
@@ -70,8 +70,8 @@ export function ProviderStatementTab({
             -{formatVND(metrics.platformFee)}
           </p>
         </div>
-        <div className="rounded-2xl border border-success-border bg-success-soft/65 p-5 shadow-[var(--shadow-soft)]">
-          <p className="text-xs font-semibold text-success-strong">
+        <div className="rounded-2xl border border-moss-border bg-moss-soft/70 p-5 shadow-[var(--shadow-soft)]">
+          <p className="text-xs font-semibold text-moss">
             Thực nhận về xưởng ({100 - provider.commissionRate}%)
           </p>
           <p className="mt-2 font-mono font-bold text-2xl text-success-strong tabular-nums">
@@ -85,14 +85,14 @@ export function ProviderStatementTab({
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-cream border-b border-border-warm text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              <th className="py-3.5 px-4">Mã đơn</th>
-              <th className="py-3.5 px-4">Ngày</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Mã đơn</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Ngày</th>
               <th className="py-3.5 px-4">Trải nghiệm</th>
               <th className="py-3.5 px-4">Khách hàng</th>
-              <th className="py-3.5 px-4">Trạng thái</th>
-              <th className="py-3.5 px-4 text-right">Giữ lại (Thu gộp)</th>
-              <th className="py-3.5 px-4 text-right">Phí ({provider.commissionRate}%)</th>
-              <th className="py-3.5 px-4 text-right">Thực nhận</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Trạng thái</th>
+              <th className="py-3.5 px-4 text-right whitespace-nowrap">Giữ lại (Thu gộp)</th>
+              <th className="py-3.5 px-4 text-right whitespace-nowrap">Phí ({provider.commissionRate}%)</th>
+              <th className="py-3.5 px-4 text-right whitespace-nowrap">Thực nhận</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border-warm/70">
@@ -100,26 +100,26 @@ export function ProviderStatementTab({
               const stMeta = BOOKING_STATUS_META[row.status];
               return (
                 <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
-                  <td className="py-3.5 px-4 font-mono font-bold text-ink">{row.bookingCode}</td>
-                  <td className="py-3.5 px-4 font-mono text-ink-muted">{row.date}</td>
+                  <td className="py-3.5 px-4 font-mono font-bold text-ink whitespace-nowrap">{row.bookingCode}</td>
+                  <td className="py-3.5 px-4 font-mono text-ink-muted whitespace-nowrap">{row.date}</td>
                   <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
                   <td className="py-3.5 px-4 text-ink-body">
                     {row.visitorName} ({row.guests} khách)
                   </td>
-                  <td className="py-3.5 px-4">
+                  <td className="py-3.5 px-4 whitespace-nowrap">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${stMeta?.cls || ''}`}
                     >
                       {stMeta?.label || row.status}
                     </span>
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink">
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink whitespace-nowrap">
                     {formatVND(row.grossAmount)}
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger">
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger whitespace-nowrap">
                     -{formatVND(row.platformFee)}
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong">
+                  <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong whitespace-nowrap">
                     {formatVND(row.netPayout)}
                   </td>
                 </tr>

@@ -3,10 +3,13 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
+  Eye,
   Maximize2,
   Package,
   QrCode,
@@ -30,8 +33,15 @@ import {
 } from '../utils/workflow';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
+import {
+  FilterTabs,
+  Modal,
+  StatusBadge,
+  type BadgeTone,
+  type FilterTabItem,
+} from '../components/ui/DesignSystem';
 
-type JourneyFilter = 'all' | 'pending' | 'ready_qr' | 'attended' | 'closed';
+type JourneyFilter = 'all' | 'active' | 'completed' | 'cancelled';
 
 const CRAFT_STEPS: Array<{ key: CraftDeliveryStatus; short: string }> = [
   { key: 'crafting', short: 'Đang chế tác / nung' },
@@ -39,6 +49,218 @@ const CRAFT_STEPS: Array<{ key: CraftDeliveryStatus; short: string }> = [
   { key: 'shipped', short: 'Đang gửi ship' },
   { key: 'delivered', short: 'Đã nhận thành phẩm' },
 ];
+
+const BOOKING_BADGE_TONE: Record<Booking['status'], BadgeTone> = {
+  pending: 'warning',
+  confirmed: 'moss',
+  checked_in: 'info',
+  completed: 'success',
+  cancelled: 'neutral',
+  expired: 'danger',
+  no_show: 'neutral',
+  refunded: 'info',
+};
+
+function getBookingStepState(status: Booking['status']): {
+  step: 0 | 1 | 2 | 3;
+  closed: boolean;
+} {
+  switch (status) {
+    case 'pending':
+      return { step: 0, closed: false };
+    case 'confirmed':
+      return { step: 1, closed: false };
+    case 'checked_in':
+      return { step: 2, closed: false };
+    case 'completed':
+      return { step: 3, closed: false };
+    default:
+      return { step: 0, closed: true };
+  }
+}
+
+function JourneyStepper({ status }: { status: Booking['status'] }) {
+  const { step, closed } = getBookingStepState(status);
+  const steps = [
+    { key: 'booked', label: 'Đặt vé', reached: step >= 1, active: step === 0 && !closed },
+    { key: 'visit', label: 'Tham quan', reached: step >= 2, active: step === 1 && !closed },
+    { key: 'done', label: 'Hoàn thành', reached: step >= 3, active: step === 2 && !closed },
+  ];
+
+  return (
+    <div className="pt-1 pb-2" aria-label="Tiến trình hành trình">
+      <div className="relative flex items-center justify-between max-w-md">
+        <div
+          className="absolute left-9 right-9 top-3.5 -translate-y-1/2 h-0.5 bg-border-warm"
+          aria-hidden="true"
+        />
+        {!closed && step >= 2 && (
+          <div
+            className={`absolute left-9 top-3.5 -translate-y-1/2 h-0.5 bg-moss transition-all duration-300 ${
+              step >= 3 ? 'right-9' : 'w-[calc(50%-2.25rem)]'
+            }`}
+            aria-hidden="true"
+          />
+        )}
+
+        {steps.map((st, idx) => (
+          <div key={st.key} className="relative z-10 flex flex-col items-center gap-1.5 w-[72px] shrink-0">
+            <div
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
+                closed
+                  ? 'bg-surface-muted border-border text-ink-muted'
+                  : st.reached
+                    ? 'bg-moss border-moss text-white shadow-xs'
+                    : st.active
+                      ? 'bg-surface border-moss text-moss'
+                      : 'bg-surface border-border-warm text-ink-muted'
+              }`}
+            >
+              {!closed && st.reached ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.6]" aria-hidden="true" />
+              ) : (
+                <span className="font-mono text-[11px] tabular-nums">{idx + 1}</span>
+              )}
+            </div>
+            <span
+              className={`text-[11px] leading-none whitespace-nowrap ${
+                closed
+                  ? 'text-ink-muted'
+                  : st.reached || st.active
+                    ? 'font-semibold text-ink'
+                    : 'text-ink-muted'
+              }`}
+            >
+              {st.label}
+            </span>
+          </div>
+        ))}
+      </div>
+      {closed && (
+        <p className="mt-2 text-[11px] font-medium text-ink-muted">
+          Hành trình đã khép lại ({BOOKING_STATUS_META[status]?.label || status}).
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Client-side ticket download (PNG rendered from the live QR SVG element, falling back to SVG).
+ */
+function downloadTicketFromQr(
+  container: HTMLElement | null,
+  booking: Booking,
+  tourTitle: string,
+  slotLabel: string
+) {
+  const svgEl = container?.querySelector('svg');
+  if (!svgEl) return;
+
+  const serializer = new XMLSerializer();
+  const svgString = serializer.serializeToString(svgEl);
+  const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+
+  const triggerDownload = (href: string, filename: string, revoke?: () => void) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (revoke) setTimeout(revoke, 1000);
+  };
+
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const width = 640;
+      const height = 780;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        triggerDownload(svgUrl, `ve-qr-${booking.code}.svg`, () => URL.revokeObjectURL(svgUrl));
+        return;
+      }
+
+      // Warm cream heritage ticket background
+      ctx.fillStyle = '#FFFDF9';
+      ctx.fillRect(0, 0, width, height);
+
+      // Top burgundy strip
+      ctx.fillStyle = '#7A1C1D';
+      ctx.fillRect(0, 0, width, 16);
+
+      // Inner border
+      ctx.strokeStyle = '#E6DBC9';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(24, 34, width - 48, height - 58);
+
+      // Brand label
+      ctx.fillStyle = '#9E2A2B';
+      ctx.font = 'bold 20px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('DI SẢN SỐNG · VÉ TRẢI NGHIỆM QR', width / 2, 86);
+
+      // Tour title (simple wrap)
+      ctx.fillStyle = '#241B15';
+      ctx.font = 'bold 24px sans-serif';
+      const clippedTitle = tourTitle.length > 36 ? `${tourTitle.slice(0, 35)}…` : tourTitle;
+      ctx.fillText(clippedTitle, width / 2, 134);
+
+      // Metadata
+      ctx.fillStyle = '#6B5C50';
+      ctx.font = '18px sans-serif';
+      if (slotLabel) {
+        ctx.fillText(slotLabel, width / 2, 170);
+      }
+      ctx.fillText(`${booking.visitorName} · ${booking.guests} khách`, width / 2, 200);
+
+      // QR frame
+      const qrSize = 360;
+      const qrX = (width - qrSize) / 2;
+      const qrY = 232;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(qrX - 14, qrY - 14, qrSize + 28, qrSize + 28);
+      ctx.strokeStyle = '#D7C7B0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(qrX - 14, qrY - 14, qrSize + 28, qrSize + 28);
+      ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
+
+      // Dashed divider
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = '#D7C7B0';
+      ctx.beginPath();
+      ctx.moveTo(56, 636);
+      ctx.lineTo(width - 56, 636);
+      ctx.stroke();
+      ctx.restore();
+
+      // Booking code & footer
+      ctx.fillStyle = '#241B15';
+      ctx.font = 'bold 28px monospace';
+      ctx.fillText(booking.code, width / 2, 686);
+
+      ctx.fillStyle = '#4A5D46';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('Xuất trình mã QR ký số ES256 tại xưởng để check-in', width / 2, 724);
+
+      const pngUrl = canvas.toDataURL('image/png');
+      URL.revokeObjectURL(svgUrl);
+      triggerDownload(pngUrl, `ve-qr-${booking.code}.png`);
+    } catch {
+      triggerDownload(svgUrl, `ve-qr-${booking.code}.svg`, () => URL.revokeObjectURL(svgUrl));
+    }
+  };
+  img.onerror = () => {
+    triggerDownload(svgUrl, `ve-qr-${booking.code}.svg`, () => URL.revokeObjectURL(svgUrl));
+  };
+  img.src = svgUrl;
+}
 
 export function JourneyPage({
   onNavigate,
@@ -59,6 +281,7 @@ export function JourneyPage({
   const [reschedulingId, setReschedulingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -67,6 +290,8 @@ export function JourneyPage({
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const busyBookingRef = useRef(false);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
+  const qrContainersRef = useRef<Map<string, HTMLDivElement | null>>(new Map());
+  const zoomQrContainerRef = useRef<HTMLDivElement | null>(null);
 
   const handlePendingQrClick = (bk: Booking) => {
     if (bk.status !== 'pending' || demoPayingId === bk.id) return;
@@ -106,12 +331,11 @@ export function JourneyPage({
   const counts = useMemo(
     () => ({
       all: myBookings.length,
-      pending: myBookings.filter((b) => b.status === 'pending').length,
-      ready_qr: myBookings.filter((b) => b.status === 'confirmed').length,
-      attended: myBookings.filter(
+      active: myBookings.filter((b) => b.status === 'pending' || b.status === 'confirmed').length,
+      completed: myBookings.filter(
         (b) => b.status === 'checked_in' || b.status === 'completed'
       ).length,
-      closed: myBookings.filter(
+      cancelled: myBookings.filter(
         (b) =>
           b.status === 'cancelled' ||
           b.status === 'expired' ||
@@ -123,12 +347,13 @@ export function JourneyPage({
   );
 
   const visibleBookings = useMemo(() => {
-    if (filter === 'pending') return myBookings.filter((b) => b.status === 'pending');
-    if (filter === 'ready_qr') return myBookings.filter((b) => b.status === 'confirmed');
-    if (filter === 'attended') {
+    if (filter === 'active') {
+      return myBookings.filter((b) => b.status === 'pending' || b.status === 'confirmed');
+    }
+    if (filter === 'completed') {
       return myBookings.filter((b) => b.status === 'checked_in' || b.status === 'completed');
     }
-    if (filter === 'closed') {
+    if (filter === 'cancelled') {
       return myBookings.filter(
         (b) =>
           b.status === 'cancelled' ||
@@ -206,22 +431,56 @@ export function JourneyPage({
     }
   };
 
-  const filterTabs: Array<{ id: JourneyFilter; label: string; count: number }> = [
-    { id: 'all', label: 'Tất cả đơn', count: counts.all },
-    { id: 'pending', label: 'Chờ thanh toán', count: counts.pending },
-    { id: 'ready_qr', label: 'Sẵn sàng đi (Có QR)', count: counts.ready_qr },
-    { id: 'attended', label: 'Đã tham gia', count: counts.attended },
-    { id: 'closed', label: 'Đã đóng / Hoàn tiền', count: counts.closed },
+  const filterTabs: Array<FilterTabItem<JourneyFilter>> = [
+    { id: 'all', label: 'Tất cả', count: counts.all },
+    { id: 'active', label: 'Đã đặt / Chờ TT', count: counts.active },
+    { id: 'completed', label: 'Hoàn thành', count: counts.completed },
+    { id: 'cancelled', label: 'Đã hủy', count: counts.cancelled },
   ];
 
+  const detailBooking = detailBookingId
+    ? myBookings.find((b) => b.id === detailBookingId) || null
+    : null;
+
+  const resolveBookingMeta = (bk: Booking) => {
+    const tour = data.tours.find((t) => t.id === bk.tourId);
+    const provider = data.providers.find((p) => p.id === bk.providerId);
+    const slotFromCatalog = data.slots.find((s) => s.id === bk.slotId);
+    const slot =
+      slotFromCatalog ||
+      (bk.slotDate && bk.slotStartTime
+        ? {
+            id: bk.slotId,
+            tourId: bk.tourId,
+            date: bk.slotDate,
+            startTime: bk.slotStartTime,
+            startAt: bk.slotStartAt,
+            endAt: bk.slotEndAt,
+            capacity: bk.guests,
+            bookedSeats: bk.guests,
+          }
+        : undefined);
+    return {
+      tour,
+      provider,
+      slot,
+      displayTourTitle: tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề',
+      displayProviderName: provider?.name || bk.providerName || 'Làng nghề',
+      slotLabel: slot ? `${formatSlotDate(slot.date)} · ${slot.startTime}` : '',
+    };
+  };
+
+  const zoomMeta = zoomQrBooking ? resolveBookingMeta(zoomQrBooking) : null;
+  const detailMeta = detailBooking ? resolveBookingMeta(detailBooking) : null;
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 page-enter">
       {/* Header */}
       <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-end justify-between gap-5">
         <div>
-          <span className="eyebrow-pill">Hành trình của {currentUser.name}</span>
-          <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink">
-            Quản lý đơn đặt &amp; Vé QR
+          <span className="eyebrow-pill-moss">Hành trình của {currentUser.name}</span>
+          <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink tracking-tight">
+            Hành trình và vé QR
           </h1>
           <p className="mt-2 text-sm text-ink-muted max-w-2xl leading-relaxed">
             Xuất trình mã QR ký số ES256 tại xưởng để check-in, theo dõi tiến độ nung/sơn thành
@@ -232,60 +491,37 @@ export function JourneyPage({
           <button
             type="button"
             onClick={() => onNavigate('/passport')}
-            className="px-4 min-h-11 py-2.5 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink cursor-pointer"
+            className="px-4 min-h-11 py-2.5 rounded-xl border border-moss-border bg-moss-soft hover:bg-moss hover:text-white text-xs font-semibold text-moss transition-colors cursor-pointer"
           >
-            Sổ Hộ chiếu Di sản
+            Hộ chiếu di sản
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/tours')}
-            className="px-4 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold shadow-xs cursor-pointer"
+            className="px-4 min-h-11 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold shadow-[var(--shadow-soft)] transition-colors cursor-pointer"
           >
             + Đặt thêm trải nghiệm
           </button>
         </div>
       </div>
 
-      {/* Filter Tabs */}
+      {/* Status Filter Pill Tabs */}
       {myBookings.length > 0 && (
-        <div
-          role="tablist"
-          aria-label="Lọc đơn đặt theo trạng thái"
-          className="mt-5 flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-surface border border-border-warm shadow-[var(--shadow-soft)]"
-        >
-          {filterTabs.map((t) => {
-            const active = filter === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setFilter(t.id)}
-                className={`inline-flex items-center gap-1.5 min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-accent text-white font-semibold shadow-2xs'
-                    : 'text-ink-muted hover:text-ink hover:bg-surface-muted/70'
-                }`}
-              >
-                <span>{t.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] tabular-nums ${
-                    active ? 'bg-white/20 text-white' : 'bg-surface-muted text-ink-body'
-                  }`}
-                >
-                  {t.count}
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between gap-4">
+          <FilterTabs<JourneyFilter>
+            items={filterTabs}
+            value={filter}
+            onChange={(next) => setFilter(next)}
+            variant="crimson"
+            ariaLabel="Lọc đơn đặt theo trạng thái"
+          />
         </div>
       )}
 
       {feedback && (
         <div
           role="status"
-          className={`mt-5 px-4 py-3 rounded-2xl text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 ${
+          className={`px-4 py-3 rounded-2xl text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 ${
             feedback.ok
               ? 'bg-success-soft border-success-border text-success-strong'
               : 'bg-danger-soft border-danger-border text-danger'
@@ -304,7 +540,7 @@ export function JourneyPage({
       )}
 
       {myBookings.length === 0 ? (
-        <div className="mt-8 rounded-3xl border border-dashed border-border bg-surface p-12 text-center shadow-[var(--shadow-soft)]">
+        <div className="rounded-3xl border border-dashed border-border bg-surface p-12 text-center shadow-[var(--shadow-soft)]">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-accent-soft text-accent flex items-center justify-center">
             <Ticket className="w-6 h-6" />
           </div>
@@ -323,31 +559,14 @@ export function JourneyPage({
           </button>
         </div>
       ) : visibleBookings.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-dashed border-border bg-surface p-10 text-center text-sm text-ink-muted">
+        <div className="rounded-2xl border border-dashed border-border bg-surface p-10 text-center text-sm text-ink-muted">
           Không có đơn nào trong nhóm trạng thái này.
         </div>
       ) : (
-        <div className="mt-6 space-y-5">
+        <div className="space-y-5">
           {visibleBookings.map((bk) => {
-            const tour = data.tours.find((t) => t.id === bk.tourId);
-            const provider = data.providers.find((p) => p.id === bk.providerId);
-            const slotFromCatalog = data.slots.find((s) => s.id === bk.slotId);
-            const slot =
-              slotFromCatalog ||
-              (bk.slotDate && bk.slotStartTime
-                ? {
-                    id: bk.slotId,
-                    tourId: bk.tourId,
-                    date: bk.slotDate,
-                    startTime: bk.slotStartTime,
-                    startAt: bk.slotStartAt,
-                    endAt: bk.slotEndAt,
-                    capacity: bk.guests,
-                    bookedSeats: bk.guests,
-                  }
-                : undefined);
-            const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
-            const displayProviderName = provider?.name || bk.providerName || 'Làng nghề';
+            const { tour, slot, displayTourTitle, displayProviderName, slotLabel } =
+              resolveBookingMeta(bk);
             const statusMeta = BOOKING_STATUS_META[bk.status];
             const paymentMeta = PAYMENT_STATUS_META[bk.paymentStatus];
             const cancelReasonLabel = bk.cancelledReason
@@ -362,21 +581,26 @@ export function JourneyPage({
             const craftMeta = bk.craftStatus ? CRAFT_DELIVERY_LABELS[bk.craftStatus] : null;
             const canReview =
               (bk.status === 'checked_in' || bk.status === 'completed') && !bk.reviewId;
+            const badgeTone = BOOKING_BADGE_TONE[bk.status] || 'neutral';
+            const badgeLabel =
+              bk.status === 'confirmed'
+                ? 'Đã xác nhận'
+                : statusMeta?.label || bk.status;
 
             return (
               <article
                 key={bk.id}
-                className="rounded-3xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] overflow-hidden"
+                className="rounded-3xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] overflow-hidden transition-shadow hover:shadow-[var(--shadow-lift)]"
               >
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-                  {/* Left Boarding-Pass Info */}
-                  <div className="space-y-2.5 flex-1 min-w-0">
+                  {/* Left Ticket Info */}
+                  <div className="space-y-3 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => copyCode(bk.code)}
                         title="Sao chép mã đơn"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-muted font-mono text-xs font-bold text-ink hover:text-accent cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cream border border-border-warm font-mono text-xs font-bold text-ink hover:text-accent hover:border-accent-border transition-colors cursor-pointer"
                       >
                         <span>{bk.code}</span>
                         {copiedCode === bk.code ? (
@@ -385,22 +609,28 @@ export function JourneyPage({
                           <Copy className="w-3 h-3 text-ink-muted" />
                         )}
                       </button>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-semibold ${statusMeta?.cls || ''}`}
-                      >
-                        {statusMeta?.label || bk.status}
-                      </span>
+
+                      <StatusBadge tone={badgeTone} dot>
+                        {badgeLabel}
+                      </StatusBadge>
+
+                      {bk.status === 'confirmed' && (
+                        <StatusBadge tone="moss">Có vé QR</StatusBadge>
+                      )}
+
                       {bk.refundAmount ? (
                         <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                             paymentMeta?.cls || 'bg-teal-soft text-teal'
                           }`}
                         >
                           Hoàn tiền: {formatVND(bk.refundAmount)} · {paymentMeta?.label || bk.paymentStatus}
                         </span>
-                      ) : bk.status === 'cancelled' || bk.status === 'expired' || bk.status === 'no_show' ? (
+                      ) : bk.status === 'cancelled' ||
+                        bk.status === 'expired' ||
+                        bk.status === 'no_show' ? (
                         <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                             paymentMeta?.cls || 'bg-parchment text-ink-muted'
                           }`}
                         >
@@ -411,6 +641,7 @@ export function JourneyPage({
                               : paymentMeta?.label || bk.paymentStatus}
                         </span>
                       ) : null}
+
                       {cancelReasonLabel && (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-muted text-ink-muted">
                           {cancelReasonLabel}
@@ -426,12 +657,12 @@ export function JourneyPage({
                             e.preventDefault();
                             onNavigate(`/tours/${tour.id}`);
                           }}
-                          className="font-display font-bold text-xl sm:text-2xl text-ink hover:text-accent transition-colors"
+                          className="font-display font-bold text-xl sm:text-2xl text-ink hover:text-accent transition-colors leading-snug"
                         >
                           {displayTourTitle}
                         </a>
                       ) : (
-                        <p className="font-display font-bold text-xl sm:text-2xl text-ink">
+                        <p className="font-display font-bold text-xl sm:text-2xl text-ink leading-snug">
                           {displayTourTitle}
                         </p>
                       )}
@@ -446,42 +677,45 @@ export function JourneyPage({
                       )}
                       <p className="mt-1 text-sm text-ink-muted">
                         {displayProviderName} ·{' '}
-                        <strong className="text-ink">{bk.guests} khách</strong> · Tổng thanh toán{' '}
-                        <span className="font-mono font-bold text-accent">
+                        <strong className="text-ink tabular-nums">{bk.guests} khách</strong> ·{' '}
+                        <span className="font-mono font-bold text-accent tabular-nums">
                           {formatVND(bk.totalAmount)}
                         </span>
                       </p>
                     </div>
 
                     {slot && (
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-border-warm text-xs font-medium text-ink">
-                        <Calendar className="w-3.5 h-3.5 text-accent" />
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-border-warm text-xs font-medium text-ink tabular-nums">
+                        <Calendar className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span>
-                          {formatSlotDate(slot.date)} · <strong>{slot.startTime}</strong> (Giờ VN UTC+7)
+                          {formatSlotDate(slot.date)} · <strong>{slot.startTime}</strong> (UTC+7)
                         </span>
                       </div>
                     )}
 
+                    {/* 3-Step Journey Stepper (ref-1.png) */}
+                    <JourneyStepper status={bk.status} />
+
                     {/* Visual 4-Stage Craft Return Lifecycle Tracker */}
                     {craftMeta && bk.craftStatus && bk.craftStatus !== 'none' && (
-                      <div className="mt-3 p-3.5 rounded-2xl bg-canvas border border-border-warm space-y-2.5">
+                      <div className="mt-2 p-3.5 rounded-2xl bg-canvas border border-border-warm space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-ink inline-flex items-center gap-1.5">
-                            <Package className="w-4 h-4 text-accent" />
+                            <Package className="w-4 h-4 text-moss" />
                             Tiến độ hoàn thiện thành phẩm
                           </span>
                           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${craftMeta.cls}`}>
                             {craftMeta.label}
                           </span>
                         </div>
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {CRAFT_STEPS.map((st, idx) => {
                             const reached = craftMeta.stepIndex >= idx + 1;
                             return (
                               <div key={st.key} className="space-y-1">
                                 <div
                                   className={`h-1.5 rounded-full ${
-                                    reached ? 'bg-accent' : 'bg-surface-muted'
+                                    reached ? 'bg-moss' : 'bg-surface-muted'
                                   }`}
                                 />
                                 <p
@@ -506,7 +740,7 @@ export function JourneyPage({
 
                   {/* Right Perforated QR Ticket Stub */}
                   {bk.status === 'pending' && (
-                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0">
+                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0 w-full md:w-[196px]">
                       <div
                         className="select-none"
                         onClick={() => handlePendingQrClick(bk)}
@@ -516,10 +750,10 @@ export function JourneyPage({
                       >
                         <QrCodeSvg
                           value={`VIETQR:${bk.orderRef || bk.code}:${bk.totalAmount}`}
-                          size={120}
+                          size={128}
                         />
                       </div>
-                      <span className="mt-2 font-mono font-bold text-xs text-accent">
+                      <span className="mt-2 font-mono font-bold text-xs text-accent tabular-nums">
                         {formatVND(bk.totalAmount)}
                       </span>
                       <span className="mt-0.5 font-mono text-[10px] text-ink-muted">
@@ -529,27 +763,59 @@ export function JourneyPage({
                   )}
 
                   {bk.status === 'confirmed' && bk.checkinToken && (
-                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0">
-                      <QrCodeSvg value={bk.checkinToken} size={120} />
-                      <span className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ink">
+                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0 w-full md:w-[208px]">
+                      <div
+                        ref={(el) => {
+                          qrContainersRef.current.set(bk.id, el);
+                        }}
+                      >
+                        <QrCodeSvg value={bk.checkinToken} size={132} />
+                      </div>
+                      <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-moss">
                         <ShieldCheck className="w-3.5 h-3.5 text-success" />
                         QR ES256 · 1 LẦN
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setZoomQrBooking(bk)}
-                        className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent-soft text-accent text-[11px] font-semibold hover:bg-accent hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Maximize2 className="w-3 h-3" />
-                        <span>Phóng to vé QR</span>
-                      </button>
+                      <div className="mt-2.5 flex flex-col gap-1.5 w-full">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadTicketFromQr(
+                              qrContainersRef.current.get(bk.id) || null,
+                              bk,
+                              displayTourTitle,
+                              slotLabel
+                            )
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Tải xuống vé</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setZoomQrBooking(bk)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:border-moss hover:text-moss text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                        >
+                          <Maximize2 className="w-3 h-3" />
+                          <span>Phóng to vé QR</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
 
-                {/* Actions Footer */}
+                {/* Perforated Divider & Actions Footer */}
                 <div className="mt-5 pt-4 ticket-divider flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailBookingId(bk.id)}
+                      className="px-3.5 min-h-10 py-2 rounded-xl border border-border bg-surface hover:border-moss hover:text-moss text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-moss" />
+                      <span>Xem chi tiết</span>
+                    </button>
+
                     {bk.status === 'pending' && bk.paymentUrl && bk.orderRef && (
                       <button
                         type="button"
@@ -565,7 +831,7 @@ export function JourneyPage({
                     )}
 
                     {bk.status === 'pending' && (
-                      <span className="text-xs text-ink-muted inline-flex items-center gap-1.5">
+                      <span className="text-xs text-ink-muted inline-flex items-center gap-1.5 px-1">
                         <Clock className="w-3.5 h-3.5 text-warning-strong" />
                         <span>Giữ chỗ còn</span>
                         <HoldCountdown expiresAt={bk.holdExpiresAt} />
@@ -610,9 +876,9 @@ export function JourneyPage({
                         onClick={() =>
                           setReviewingId(reviewingId === bk.id ? null : bk.id)
                         }
-                        className="px-4 min-h-10 py-2 rounded-xl bg-night hover:bg-night-elevated text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Star className="w-3.5 h-3.5 text-[#F0C66F]" />
+                        <Star className="w-3.5 h-3.5 text-gold-bright fill-gold-bright" />
                         <span>Viết đánh giá trải nghiệm</span>
                       </button>
                     )}
@@ -678,7 +944,7 @@ export function JourneyPage({
                 {/* Review Composer */}
                 {reviewingId === bk.id && (
                   <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border-warm space-y-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-ink">Đánh giá chất lượng buổi học:</span>
                       <div className="inline-flex items-center gap-1">
                         {[1, 2, 3, 4, 5].map((n) => (
@@ -692,7 +958,7 @@ export function JourneyPage({
                             <Star
                               className={`w-5 h-5 ${
                                 n <= rating
-                                  ? 'fill-[#E5A034] text-[#E5A034]'
+                                  ? 'fill-gold-bright text-gold-bright'
                                   : 'text-border'
                               }`}
                             />
@@ -733,8 +999,125 @@ export function JourneyPage({
         </div>
       )}
 
+      {/* Booking Detail Modal ("Xem chi tiết") */}
+      <Modal
+        open={Boolean(detailBooking && detailMeta)}
+        onClose={() => setDetailBookingId(null)}
+        title={detailMeta?.displayTourTitle || 'Chi tiết đơn đặt'}
+        description={detailBooking ? `Mã vé: ${detailBooking.code}` : undefined}
+        size="md"
+        footer={
+          detailBooking && detailMeta && (
+            <>
+              {detailBooking.status === 'confirmed' && detailBooking.checkinToken && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTicketFromQr(
+                      qrContainersRef.current.get(detailBooking.id) || null,
+                      detailBooking,
+                      detailMeta.displayTourTitle,
+                      detailMeta.slotLabel
+                    )
+                  }
+                  className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tải xuống vé</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailBookingId(null)}
+                className="px-4 min-h-10 py-2 rounded-xl border border-border bg-surface text-xs font-semibold text-ink cursor-pointer"
+              >
+                Đóng
+              </button>
+            </>
+          )
+        }
+      >
+        {detailBooking && detailMeta && (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone={BOOKING_BADGE_TONE[detailBooking.status]} dot>
+                {detailBooking.status === 'confirmed'
+                  ? 'Đã xác nhận'
+                  : BOOKING_STATUS_META[detailBooking.status]?.label || detailBooking.status}
+              </StatusBadge>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                  PAYMENT_STATUS_META[detailBooking.paymentStatus]?.cls || ''
+                }`}
+              >
+                {PAYMENT_STATUS_META[detailBooking.paymentStatus]?.label || detailBooking.paymentStatus}
+              </span>
+            </div>
+
+            <JourneyStepper status={detailBooking.status} />
+
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-canvas border border-border-warm p-4 text-xs">
+              <div>
+                <dt className="text-ink-muted">Làng nghề</dt>
+                <dd className="mt-0.5 font-semibold text-ink">{detailMeta.displayProviderName}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Khung giờ</dt>
+                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                  {detailMeta.slotLabel ? `${detailMeta.slotLabel} (UTC+7)` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Khách tham gia</dt>
+                <dd className="mt-0.5 font-semibold text-ink">
+                  {detailBooking.visitorName} ({detailBooking.guests} khách)
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Số điện thoại</dt>
+                <dd className="mt-0.5 font-mono font-semibold text-ink">
+                  {detailBooking.visitorPhone || '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Tổng thanh toán</dt>
+                <dd className="mt-0.5 font-mono font-bold text-accent text-sm tabular-nums">
+                  {formatVND(detailBooking.totalAmount)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Ngày tạo đơn</dt>
+                <dd className="mt-0.5 font-mono text-ink">
+                  {new Date(detailBooking.createdAt).toLocaleString('vi-VN')}
+                </dd>
+              </div>
+              {detailBooking.refundAmount ? (
+                <div className="sm:col-span-2 pt-2 border-t border-dashed border-border">
+                  <dt className="text-ink-muted">Số tiền hoàn lại</dt>
+                  <dd className="mt-0.5 font-mono font-bold text-success-strong tabular-nums">
+                    {formatVND(detailBooking.refundAmount)}
+                  </dd>
+                </div>
+              ) : null}
+              {detailBooking.craftStatus && detailBooking.craftStatus !== 'none' && (
+                <div className="sm:col-span-2 pt-2 border-t border-dashed border-border">
+                  <dt className="text-ink-muted">Tiến độ thành phẩm</dt>
+                  <dd className="mt-0.5 font-semibold text-ink flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-moss" />
+                    <span>{CRAFT_DELIVERY_LABELS[detailBooking.craftStatus].label}</span>
+                  </dd>
+                  {detailBooking.craftNote && (
+                    <dd className="mt-1 text-ink-muted">{detailBooking.craftNote}</dd>
+                  )}
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
+      </Modal>
+
       {/* Fullscreen High-Contrast QR Boarding Modal for Workshop Check-in */}
-      {zoomQrBooking && zoomQrBooking.checkinToken && (
+      {zoomQrBooking && zoomQrBooking.checkinToken && zoomMeta && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setZoomQrBooking(null)}
@@ -760,7 +1143,10 @@ export function JourneyPage({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex justify-center py-3 bg-white rounded-2xl border border-border-warm">
+            <div
+              ref={zoomQrContainerRef}
+              className="flex justify-center py-3 bg-white rounded-2xl border border-border-warm"
+            >
               <QrCodeSvg value={zoomQrBooking.checkinToken} size={232} />
             </div>
             <div>
@@ -772,6 +1158,21 @@ export function JourneyPage({
                 Đưa màn hình này cho nghệ nhân quét camera hoặc nhập mã đơn
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTicketFromQr(
+                  zoomQrContainerRef.current,
+                  zoomQrBooking,
+                  zoomMeta.displayTourTitle,
+                  zoomMeta.slotLabel
+                )
+              }
+              className="w-full min-h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Tải xuống vé QR (PNG)</span>
+            </button>
           </div>
         </div>
       )}

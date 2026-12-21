@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { ChatWidget } from './components/ai/ChatWidget';
+import { SkeletonState } from './components/ui/DesignSystem';
 import { HomePage } from './pages/HomePage';
 import {
   CRAFT_CATEGORIES,
@@ -43,17 +44,7 @@ const NotFoundPage = lazy(() =>
 );
 
 function PageFallback() {
-  return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-4">
-      <div className="h-8 w-56 rounded-xl bg-surface-muted animate-pulse" />
-      <div className="h-44 rounded-2xl bg-surface-muted/80 animate-pulse" />
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-        <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-      </div>
-    </div>
-  );
+  return <SkeletonState variant="page" count={3} />;
 }
 
 function RoleGuard({
@@ -69,17 +60,7 @@ function RoleGuard({
 }) {
   const { currentUser, loading } = useApp();
   if (loading) {
-    return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-4">
-        <div className="h-8 w-56 rounded-xl bg-surface-muted animate-pulse" />
-        <div className="h-44 rounded-2xl bg-surface-muted/80 animate-pulse" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-          <div className="h-28 rounded-xl bg-surface-muted/70 animate-pulse" />
-        </div>
-      </div>
-    );
+    return <SkeletonState variant="page" count={3} />;
   }
   if (!currentUser) {
     return (

@@ -1,40 +1,118 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Search, Trash2, Unlock } from 'lucide-react';
+import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  MoreHorizontal,
+  Phone,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
+import {
+  AlertNotice,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  FormField,
+  Modal,
+  PageHeader,
+  Skeleton,
+  StatusPill,
+} from '../ui';
 
-const ROLE_LABELS: Record<string, { label: string; cls: string }> = {
-  super_admin: { label: 'Super Admin', cls: 'bg-accent-soft text-accent border border-accent-border' },
-  provider: { label: 'Làng nghề (Provider)', cls: 'bg-gold-soft text-gold border border-gold-border' },
-  customer: { label: 'Du khách (User)', cls: 'bg-surface-muted text-ink-body border border-border-warm' },
+type RoleFilter = 'all' | 'customer' | 'provider' | 'super_admin';
+type UserAction = 'lock' | 'unlock' | 'delete';
+
+const ROLE_META: Record<string, { label: string; cls: string }> = {
+  super_admin: {
+    label: 'Quản trị viên',
+    cls: 'bg-accent-soft text-accent border border-accent-border/80',
+  },
+  provider: {
+    label: 'Nhà cung cấp',
+    cls: 'bg-gold-soft text-gold border border-gold-border/80',
+  },
+  customer: {
+    label: 'Người dùng',
+    cls: 'bg-moss-soft text-moss border border-moss-border/80',
+  },
 };
+
+function getAvatarTone(roles: string[]): string {
+  if (roles.includes('super_admin')) return 'bg-accent-soft text-accent border-accent-border/70';
+  if (roles.includes('provider')) return 'bg-gold-soft text-gold border-gold-border/70';
+  return 'bg-moss-soft text-moss border-moss-border/70';
+}
+
+function getInitials(name?: string, email?: string): string {
+  const src = (name || email || 'U').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
+}
 
 export function UsersManagementTab() {
   const { adminUser, confirmAction } = useAdminAuth();
   const [users, setUsers] = useState<any[]>([]);
-  const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Action modal triggered via `•••` button
+  const [actionTarget, setActionTarget] = useState<any | null>(null);
+  const [selectedAction, setSelectedAction] = useState<UserAction>('lock');
+  const [reasonNote, setReasonNote] = useState('');
+
   const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const res = await adminFetch('/api/v1/admin/users');
+      const url = `/api/v1/admin/users?include_deleted=${includeDeleted ? 'true' : 'false'}`;
+      const res = await adminFetch(url);
       setUsers(res.data || []);
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách người dùng.' });
+      setError(
+        err instanceof Error ? err.message : 'Không tải được danh sách người dùng.'
+      );
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [includeDeleted]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
+  const counts = useMemo(
+    () => ({
+      all: users.length,
+      customer: users.filter((u) => (u.roles || []).includes('customer')).length,
+      provider: users.filter((u) => (u.roles || []).includes('provider')).length,
+      super_admin: users.filter((u) => (u.roles || []).includes('super_admin')).length,
+    }),
+    [users]
+  );
+
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return users.filter((u) => {
       if (roleFilter !== 'all' && !(u.roles || []).includes(roleFilter)) return false;
-      const q = search.trim().toLowerCase();
       if (!q) return true;
       return (
         (u.full_name || '').toLowerCase().includes(q) ||
@@ -44,22 +122,45 @@ export function UsersManagementTab() {
     });
   }, [users, roleFilter, search]);
 
-  const handleAction = async (u: any, action: 'lock' | 'unlock' | 'delete') => {
+  const openActionModal = (u: any) => {
+    setActionTarget(u);
+    setSelectedAction(u.status === 'locked' ? 'unlock' : 'lock');
+    setReasonNote('');
+  };
+
+  const closeActionModal = () => {
     if (busyId) return;
+    setActionTarget(null);
+    setReasonNote('');
+  };
+
+  const handleSubmitAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionTarget || busyId) return;
     const actionLabel =
-      action === 'lock' ? 'Khóa' : action === 'unlock' ? 'Mở khóa' : 'Xóa vĩnh viễn';
-    if (!(await confirmAction(`${actionLabel} tài khoản ${u.email}`))) return;
-    setBusyId(u.id);
+      selectedAction === 'lock'
+        ? 'Khóa tài khoản'
+        : selectedAction === 'unlock'
+          ? 'Mở khóa tài khoản'
+          : 'Xóa vĩnh viễn tài khoản';
+    if (!(await confirmAction(`${actionLabel} "${actionTarget.email}"`))) return;
+
+    setBusyId(actionTarget.id);
     setMsg(null);
     try {
-      await adminFetch(`/api/v1/admin/users/${u.id}/action`, {
+      await adminFetch(`/api/v1/admin/users/${actionTarget.id}/action`, {
         method: 'POST',
-        body: JSON.stringify({ action, reason: `Admin action: ${action}` }),
+        body: JSON.stringify({
+          action: selectedAction,
+          reason: reasonNote.trim() || `Admin action: ${selectedAction}`,
+        }),
       });
       setMsg({
         ok: true,
-        text: `Đã thực hiện "${actionLabel}" trên tài khoản ${u.email}.`,
+        text: `Đã thực hiện "${actionLabel}" cho tài khoản ${actionTarget.email}.`,
       });
+      setActionTarget(null);
+      setReasonNote('');
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thao tác thất bại.' });
@@ -68,153 +169,408 @@ export function UsersManagementTab() {
     }
   };
 
+  const tabItems: Array<{ id: RoleFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: counts.all },
+    { id: 'customer', label: 'Người dùng', count: counts.customer },
+    { id: 'provider', label: 'Nhà cung cấp', count: counts.provider },
+    { id: 'super_admin', label: 'Quản trị viên', count: counts.super_admin },
+  ];
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 tab-enter">
       <PageHeader
         eyebrow="Định danh & Phân quyền"
-        title="Quản lý Tài khoản người dùng"
-        description="Quản lý danh sách tài khoản du khách, làng nghề và quản trị viên; khóa, mở khóa hoặc xóa tài khoản vi phạm."
+        title="Quản lý người dùng"
+        description="Theo dõi tài khoản người dùng, nhà cung cấp làng nghề và quản trị viên; khóa, mở khóa hoặc xóa tài khoản kèm lý do lưu vào Audit Log."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+          >
+            Làm mới
+          </Button>
+        }
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
-      <div className="rounded-2xl border border-border-warm bg-surface p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            ['all', 'Tất cả'],
-            ['customer', 'Du khách'],
-            ['provider', 'Làng nghề'],
-            ['super_admin', 'Super Admin'],
-          ].map(([id, label]) => (
+      {/* Filter, Search & Deleted Toggle */}
+      <Card padding="sm" className="space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <FilterTabs
+            items={tabItems}
+            value={roleFilter}
+            onChange={setRoleFilter}
+            variant="moss"
+            ariaLabel="Lọc theo vai trò người dùng"
+          />
+
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+            <div className="relative flex-1 sm:w-64">
+              <Search
+                className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm họ tên, email, SĐT..."
+                aria-label="Tìm kiếm người dùng"
+                className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
+              />
+            </div>
+
             <button
-              key={id}
               type="button"
-              onClick={() => setRoleFilter(id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                roleFilter === id
-                  ? 'bg-accent text-white'
-                  : 'bg-surface-muted text-ink-muted hover:text-ink'
+              role="switch"
+              aria-checked={includeDeleted}
+              onClick={() => setIncludeDeleted((v) => !v)}
+              className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                includeDeleted
+                  ? 'bg-danger-soft border-danger-border text-danger'
+                  : 'bg-canvas border-border text-ink-body hover:border-border-strong'
               }`}
             >
-              {label}
+              {includeDeleted ? (
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>Hiện tài khoản đã xóa</span>
             </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted pt-1 border-t border-border-warm/60">
+          <span>
+            Hiển thị <strong className="font-mono tabular-nums text-ink">{filtered.length}</strong>{' '}
+            / <strong className="font-mono tabular-nums text-ink">{users.length}</strong> tài khoản
+          </span>
+          <span className="inline-flex items-center gap-1 text-moss font-medium">
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            Truy vấn danh sách tự động ghi Audit READ_PII
+          </span>
+        </div>
+      </Card>
+
+      {loading && users.length === 0 ? (
+        <div className="space-y-3">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-16 w-full rounded-2xl" />
           ))}
         </div>
-
-        <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm họ tên, email, SĐT..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
+      ) : error ? (
+        <ErrorState
+          title="Không tải được danh sách người dùng"
+          message={error}
+          onRetry={() => void load()}
+        />
+      ) : filtered.length === 0 ? (
         <EmptyState
           title="Không tìm thấy tài khoản nào"
-          hint="Thử chọn nhóm vai trò khác hoặc xóa từ khóa tìm kiếm."
+          hint="Thử chọn nhóm vai trò khác, bật hiện tài khoản đã xóa hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-cream border-b border-border-warm text-ink-muted">
-                <th className="py-3.5 px-4">Người dùng</th>
-                <th className="py-3.5 px-4">Liên hệ</th>
-                <th className="py-3.5 px-4">Vai trò</th>
-                <th className="py-3.5 px-4">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-warm/70">
-              {filtered.map((u) => (
-                <tr key={u.id}>
-                  <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="w-8 h-8 rounded-lg bg-accent-soft text-accent font-bold text-xs flex items-center justify-center shrink-0"
-                        aria-hidden="true"
-                      >
-                        {(u.full_name || 'U').trim().charAt(0).toUpperCase()}
-                      </span>
-                      <span className="font-semibold text-ink">{u.full_name}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-4 font-mono">
-                    <p className="text-ink">{u.email}</p>
-                    <p className="text-[11px] text-ink-muted mt-0.5">{u.phone || '—'}</p>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <div className="flex flex-wrap gap-1">
-                      {(u.roles || []).map((r: string) => {
-                        const meta = ROLE_LABELS[r];
-                        return (
-                          <span
-                            key={r}
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                              meta?.cls || 'bg-surface-muted text-ink'
-                            }`}
-                          >
-                            {meta?.label || r}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <StatusPill status={u.status} />
-                  </td>
-                  <td className="py-3.5 px-4 text-right">
-                    {u.id === adminUser?.id ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-surface-muted text-[11px] font-medium text-ink-muted">
-                        Tài khoản hiện tại
-                      </span>
-                    ) : u.status === 'deleted' ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-danger-soft text-[11px] font-semibold text-danger">
-                        Đã xóa vĩnh viễn
-                      </span>
-                    ) : (
-                      <div className="inline-flex flex-wrap justify-end gap-1.5">
-                        {u.status === 'active' ? (
-                          <button
-                            type="button"
-                            disabled={busyId === u.id}
-                            onClick={() => handleAction(u, 'lock')}
-                            className="px-3 min-h-9 py-1 rounded-xl border border-border bg-canvas hover:border-accent disabled:opacity-50 text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Lock className="w-3 h-3" /> Khóa
-                          </button>
-                        ) : u.status === 'locked' ? (
-                          <button
-                            type="button"
-                            disabled={busyId === u.id}
-                            onClick={() => handleAction(u, 'unlock')}
-                            className="px-3 min-h-9 py-1 rounded-xl border border-success-border bg-success-soft disabled:opacity-50 text-success-strong text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Unlock className="w-3 h-3" /> Mở khóa
-                          </button>
-                        ) : null}
+        <>
+          {/* Desktop / Tablet DataTable */}
+          <div className="hidden md:block">
+            <DataTable
+              headers={[
+                { key: 'name', label: 'Người dùng' },
+                { key: 'contact', label: 'Email / Điện thoại' },
+                { key: 'role', label: 'Vai trò' },
+                { key: 'status', label: 'Trạng thái' },
+                { key: 'actions', label: 'Tác vụ', align: 'right' },
+              ]}
+            >
+              {filtered.map((u) => {
+                const roles: string[] = u.roles || [];
+                const isSelf = u.id === adminUser?.id;
+                const isDeleted = u.status === 'deleted';
+
+                return (
+                  <tr key={u.id}>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-9 h-9 rounded-full border font-display font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
+                            roles
+                          )}`}
+                          aria-hidden="true"
+                        >
+                          {getInitials(u.full_name, u.email)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink truncate">
+                            {u.full_name || 'Chưa cập nhật'}
+                          </p>
+                          <p className="text-[11px] font-mono text-ink-muted tabular-nums">
+                            {u.created_at
+                              ? `Tham gia ${new Date(u.created_at).toLocaleDateString('vi-VN')}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-4 font-mono text-xs">
+                      <p className="text-ink break-all">{u.email}</p>
+                      <p className="text-[11px] text-ink-muted tabular-nums mt-0.5">
+                        {u.phone || '—'}
+                      </p>
+                    </td>
+
+                    <td className="py-3.5 px-4">
+                      <div className="flex flex-wrap gap-1">
+                        {roles.map((r) => {
+                          const meta = ROLE_META[r];
+                          return (
+                            <span
+                              key={r}
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                                meta?.cls || 'bg-surface-muted text-ink border border-border-warm'
+                              }`}
+                            >
+                              {meta?.label || r}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-4">
+                      <StatusPill status={u.status} />
+                    </td>
+
+                    <td className="py-3.5 px-4 text-right">
+                      {isSelf ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-[11px] font-medium text-ink-muted whitespace-nowrap">
+                          Tài khoản hiện tại
+                        </span>
+                      ) : isDeleted ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-danger-soft text-[11px] font-semibold text-danger whitespace-nowrap">
+                          Đã xóa
+                        </span>
+                      ) : (
                         <button
                           type="button"
+                          onClick={() => openActionModal(u)}
                           disabled={busyId === u.id}
-                          onClick={() => handleAction(u, 'delete')}
-                          className="px-3 min-h-9 py-1 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          aria-label={`Tác vụ cho ${u.full_name || u.email}`}
+                          title="Quản lý tài khoản (Khóa / Mở khóa / Xóa)"
+                          className="w-9 h-9 rounded-xl border border-border bg-surface hover:border-border-strong hover:bg-surface-muted text-ink-body hover:text-ink inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          <Trash2 className="w-3 h-3" /> Xóa
+                          <MoreHorizontal className="w-4 h-4" />
                         </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </DataTable>
+          </div>
+
+          {/* Mobile Responsive Cards (< md) */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((u) => {
+              const roles: string[] = u.roles || [];
+              const isSelf = u.id === adminUser?.id;
+              const isDeleted = u.status === 'deleted';
+
+              return (
+                <Card key={u.id} padding="sm" className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-10 h-10 rounded-full border font-display font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
+                          roles
+                        )}`}
+                        aria-hidden="true"
+                      >
+                        {getInitials(u.full_name, u.email)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-ink truncate">
+                          {u.full_name || 'Chưa cập nhật'}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <StatusPill status={u.status} />
+                          {roles.map((r) => {
+                            const meta = ROLE_META[r];
+                            return (
+                              <span
+                                key={r}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  meta?.cls || 'bg-surface-muted text-ink'
+                                }`}
+                              >
+                                {meta?.label || r}
+                              </span>
+                            );
+                          })}
+                        </div>
                       </div>
+                    </div>
+
+                    {!isSelf && !isDeleted && (
+                      <button
+                        type="button"
+                        onClick={() => openActionModal(u)}
+                        aria-label={`Tác vụ cho ${u.full_name || u.email}`}
+                        className="w-9 h-9 rounded-xl border border-border bg-canvas text-ink-body inline-flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+
+                  <div className="space-y-1 text-xs font-mono text-ink-muted pt-2 border-t border-border-warm/60">
+                    <p className="flex items-center gap-1.5 break-all">
+                      <Mail className="w-3.5 h-3.5 shrink-0 text-accent" aria-hidden="true" />
+                      <span className="text-ink">{u.email}</span>
+                    </p>
+                    <p className="flex items-center gap-1.5 tabular-nums">
+                      <Phone className="w-3.5 h-3.5 shrink-0 text-moss" aria-hidden="true" />
+                      <span>{u.phone || 'Chưa cập nhật SĐT'}</span>
+                    </p>
+                  </div>
+
+                  {isSelf && (
+                    <p className="text-[11px] font-medium text-ink-muted">Tài khoản hiện tại</p>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        </>
       )}
+
+      {/* User Action Modal (`•••`) */}
+      <Modal
+        open={Boolean(actionTarget)}
+        onClose={closeActionModal}
+        title="Thao tác tài khoản"
+        description={
+          actionTarget ? `${actionTarget.full_name || ''} · ${actionTarget.email}` : undefined
+        }
+        size="sm"
+        footer={
+          actionTarget && (
+            <>
+              <Button variant="outline" size="sm" disabled={Boolean(busyId)} onClick={closeActionModal}>
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                form="user-action-form"
+                variant={selectedAction === 'delete' ? 'crimson' : selectedAction === 'unlock' ? 'moss' : 'danger'}
+                size="sm"
+                loading={busyId === actionTarget.id}
+                disabled={Boolean(busyId)}
+              >
+                {selectedAction === 'lock'
+                  ? 'Xác nhận khóa'
+                  : selectedAction === 'unlock'
+                    ? 'Xác nhận mở khóa'
+                    : 'Xóa vĩnh viễn'}
+              </Button>
+            </>
+          )
+        }
+      >
+        {actionTarget && (
+          <form id="user-action-form" onSubmit={handleSubmitAction} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 gap-2">
+              {actionTarget.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction('lock')}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                    selectedAction === 'lock'
+                      ? 'border-warning-border bg-warning-soft text-warning-strong'
+                      : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                  }`}
+                >
+                  <Lock className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Khóa tài khoản</p>
+                    <p className="text-[11px] opacity-85 mt-0.5">
+                      Tạm chặn đăng nhập; có thể mở khóa lại sau.
+                    </p>
+                  </div>
+                </button>
+              )}
+
+              {actionTarget.status === 'locked' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedAction('unlock')}
+                  className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                    selectedAction === 'unlock'
+                      ? 'border-success-border bg-success-soft text-success-strong'
+                      : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                  }`}
+                >
+                  <Unlock className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Mở khóa tài khoản</p>
+                    <p className="text-[11px] opacity-85 mt-0.5">
+                      Khôi phục quyền đăng nhập và đặt trải nghiệm.
+                    </p>
+                  </div>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedAction('delete')}
+                className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                  selectedAction === 'delete'
+                    ? 'border-danger-border bg-danger-soft text-danger'
+                    : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                }`}
+              >
+                <Trash2 className="w-4 h-4 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">Xóa vĩnh viễn tài khoản</p>
+                  <p className="text-[11px] opacity-85 mt-0.5">
+                    Ẩn dữ liệu khỏi hệ thống và ghi nhận xóa mềm vĩnh viễn.
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {selectedAction === 'delete' && (
+              <div className="rounded-xl border border-danger-border bg-danger-soft/75 p-3 flex items-start gap-2 text-danger">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  Hãy cân nhắc khóa tài khoản trước khi xóa vĩnh viễn. Hành động này sẽ ghi vào
+                  nhật ký kiểm toán WORM.
+                </p>
+              </div>
+            )}
+
+            <FormField
+              label="Lý do thực hiện (ghi vào Audit Log)"
+              htmlFor="user-action-reason"
+              hint="Để trống sẽ dùng ghi chú mặc định của hệ thống."
+            >
+              <textarea
+                id="user-action-reason"
+                rows={3}
+                value={reasonNote}
+                onChange={(e) => setReasonNote(e.target.value)}
+                placeholder="VD: Vi phạm quy định cộng đồng / yêu cầu từ chủ tài khoản..."
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted resize-none"
+              />
+            </FormField>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

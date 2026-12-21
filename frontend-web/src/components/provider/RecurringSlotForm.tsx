@@ -111,11 +111,11 @@ export function RecurringSlotForm({
           capacity: parsedCap,
         });
       }}
-      className="rounded-2xl border border-accent-border bg-accent-soft/35 p-5 space-y-4"
+      className="rounded-2xl border border-moss-border bg-moss-soft/35 p-5 space-y-4"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <CalendarRange className="w-5 h-5 text-accent" />
+          <CalendarRange className="w-5 h-5 text-moss" />
           <h4 className="font-display font-bold text-lg text-ink">
             Sinh tự động lịch mở xưởng hàng tuần
           </h4>
@@ -191,8 +191,8 @@ export function RecurringSlotForm({
                   onClick={() => toggleDay(d.val)}
                   className={`px-3 min-h-10 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                     active
-                      ? 'border-accent bg-accent text-white'
-                      : 'border-border bg-surface text-ink hover:border-accent'
+                      ? 'border-moss bg-moss text-white'
+                      : 'border-border bg-surface text-ink hover:border-moss'
                   }`}
                 >
                   {d.label}
@@ -244,7 +244,7 @@ export function RecurringSlotForm({
         <button
           type="submit"
           disabled={submitting || weekdays.length === 0 || !tourId}
-          className="px-5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+          className="px-5 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
         >
           {submitting ? 'Đang sinh lịch...' : 'Sinh lịch suất tự động'}
         </button>

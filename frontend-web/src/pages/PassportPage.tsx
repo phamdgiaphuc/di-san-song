@@ -15,9 +15,23 @@ import { aiRecommendations } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
 import { formatVND } from '../utils/business';
-import { BrandSealIcon, CraftGlyph, HeritageStampSeal } from '../components/HeritageVisuals';
+import { CraftGlyph, HeritageStampSeal, LotusLogoIcon } from '../components/HeritageVisuals';
+import { StatusBadge } from '../components/ui/DesignSystem';
 
 const ROTATIONS = ['-rotate-3', 'rotate-2', '-rotate-2', 'rotate-3', '-rotate-1', 'rotate-1'];
+
+function getUserInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'DS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getClientSubTier(level?: string, totalStamps = 0): 'Đồng' | 'Bạc' | 'Vàng' {
+  if (level === 'legend' || totalStamps >= 5) return 'Vàng';
+  if (level === 'ambassador' || totalStamps >= 3) return 'Bạc';
+  return 'Đồng';
+}
 
 export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, aiStatus } = useApp();
@@ -60,101 +74,211 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
   const nextTarget = totalStamps < 1 ? 1 : totalStamps < 5 ? 5 : 12;
   const progressPct = Math.min(100, Math.round((totalStamps / nextTarget) * 100));
 
+  // Client-mapped tier badge & illustrative points per docs/UI_GAPS.md (G-05)
+  const subTier = getClientSubTier(passport?.level, totalStamps);
+  const illustrativePoints = totalStamps * 100 + distinctCrafts * 50;
+  const pointTarget =
+    illustrativePoints < 500 ? 500 : illustrativePoints < 1000 ? 1000 : illustrativePoints + 500;
+  const pointPct = Math.min(100, Math.round((illustrativePoints / pointTarget) * 100));
+  const initials = getUserInitials(currentUser.name);
+
   const copyVoucher = (code: string) => {
     navigator.clipboard?.writeText(code).catch(() => undefined);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 1800);
   };
 
+  const scrollToMissions = () => {
+    const el = document.getElementById('passport-badges');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      onNavigate('/tours');
+    }
+  };
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10">
-      {/* Tactile Lacquer & Gold-Foil Heritage Passport Cover */}
-      <section className="relative overflow-hidden rounded-3xl bg-night text-white border border-white/10 p-6 sm:p-10 shadow-[var(--shadow-lift)]">
-        <div className="absolute inset-0 lattice-light opacity-60 pointer-events-none" aria-hidden="true" />
-        <div
-          className="absolute inset-3 sm:inset-4 rounded-2xl border border-[#D49B35]/30 pointer-events-none"
-          aria-hidden="true"
-        />
-        <div
-          className="absolute -right-20 -bottom-20 w-72 h-72 rounded-full bg-accent/25 blur-3xl pointer-events-none"
-          aria-hidden="true"
-        />
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10 page-enter">
+      {/* Burgundy Heritage Passport Cover (ref-2.png) + Ivory Companion Stats */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Embossed Burgundy Passport Booklet Cover */}
+        <div className="lg:col-span-5 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#7A1C1D] via-[#8A2223] to-[#561112] text-white p-7 sm:p-8 shadow-[var(--shadow-float)] border border-[#D8A242]/35 flex flex-col items-center text-center justify-between min-h-[430px]">
+          <div className="absolute inset-0 lattice-light opacity-45 pointer-events-none" aria-hidden="true" />
+          <div
+            className="absolute inset-3 rounded-2xl border border-[#D8A242]/45 pointer-events-none"
+            aria-hidden="true"
+          />
+          <div
+            className="absolute inset-4 rounded-[14px] border border-dashed border-[#D8A242]/25 pointer-events-none"
+            aria-hidden="true"
+          />
+          <div
+            className="absolute -top-20 left-1/2 -translate-x-1/2 w-64 h-64 rounded-full bg-[#D8A242]/15 blur-3xl pointer-events-none"
+            aria-hidden="true"
+          />
 
-        <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-8">
-          <div className="max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-[#D49B35]/40 text-[11px] font-bold tracking-[0.16em] text-[#F0C66F] uppercase">
-              <BrandSealIcon className="w-3.5 h-3.5" />
-              <span>Cộng đồng Di Sản Sống · Sổ Hộ Chiếu Văn Hóa</span>
-            </div>
+          <div className="relative z-10 flex flex-col items-center w-full">
+            <LotusLogoIcon className="w-14 h-11 text-[#D8A242] drop-shadow-sm" />
+            <p className="mt-2 font-display font-bold text-xl sm:text-2xl tracking-[0.14em] text-[#F1CC80] uppercase">
+              Hộ chiếu di sản
+            </p>
+            <p className="mt-0.5 text-[10px] tracking-[0.22em] text-white/75 uppercase">
+              Cộng đồng Di Sản Sống
+            </p>
 
-            <div className="mt-4 flex flex-wrap items-baseline gap-3">
-              <h1 className="font-display font-bold text-3xl sm:text-4xl text-white">
-                {currentUser.name}
-              </h1>
-              <span className="px-3 py-0.5 rounded-full bg-accent text-white text-xs font-semibold">
-                {passport?.levelLabel || 'Người khám phá'}
+            {/* User Monogram Avatar */}
+            <div className="mt-5 w-16 h-16 rounded-full bg-white/12 border-2 border-[#D8A242]/80 flex items-center justify-center shadow-inner">
+              <span className="font-display font-bold text-xl text-[#F7DFAA] tracking-wide">
+                {initials}
               </span>
             </div>
 
-            <p className="mt-2.5 text-sm text-night-text leading-relaxed">
-              Mỗi ấn triện là chứng nhận định danh duy nhất khi nghệ nhân xác nhận bạn đã hoàn tất
-              buổi thực hành thủ công tại làng nghề Việt Nam.
-            </p>
+            <h1 className="mt-3 font-display font-bold text-2xl text-white leading-tight">
+              {currentUser.name}
+            </h1>
 
-            {/* Passport Stats & Tier Progress */}
-            <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl bg-white/8 border border-white/10 px-4 py-3">
-                <p className="text-[11px] text-night-text uppercase tracking-wider">Ấn triện</p>
-                <p className="mt-1 font-mono font-bold text-2xl text-[#F0C66F] tabular-nums">
-                  {totalStamps}
-                </p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+              <span className="px-3 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-white">
+                {passport?.levelLabel || 'Người khám phá'}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#D8A242]/20 border border-[#D8A242]/50 text-[11px] font-semibold text-[#F6DFA8]">
+                Hạng phụ: {subTier}
+              </span>
+            </div>
+
+            {/* Client-calculated Illustrative Points Progress (G-05) */}
+            <div className="mt-5 w-full max-w-xs space-y-1.5">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-white/80">Điểm minh họa</span>
+                <span className="font-mono font-bold text-[#F1CC80] tabular-nums">
+                  {illustrativePoints} / {pointTarget} điểm
+                </span>
               </div>
-              <div className="rounded-xl bg-white/8 border border-white/10 px-4 py-3">
-                <p className="text-[11px] text-night-text uppercase tracking-wider">Nghề đã chạm</p>
-                <p className="mt-1 font-mono font-bold text-2xl text-white tabular-nums">
-                  {distinctCrafts}
-                  <span className="text-sm text-night-text font-normal">/{CRAFT_CATEGORIES.length}</span>
-                </p>
+              <div className="h-2.5 rounded-full bg-black/30 border border-[#D8A242]/30 overflow-hidden p-0.5">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#C8922F] via-[#E5B85C] to-[#F7DFAA] transition-all duration-500"
+                  style={{ width: `${pointPct}%` }}
+                />
               </div>
-              <div className="col-span-2 sm:col-span-1 rounded-xl bg-white/8 border border-white/10 px-4 py-3">
-                <div className="flex items-center justify-between text-[11px] text-night-text">
-                  <span>Cột mốc kế</span>
-                  <span className="font-mono text-[#F0C66F]">
-                    {totalStamps}/{nextTarget}
-                  </span>
-                </div>
-                <div className="mt-2.5 h-2 rounded-full bg-white/15 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-accent to-[#F0C66F] transition-all duration-500"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
+              <p className="text-[10px] text-white/65 leading-snug">
+                Quy đổi minh họa: số ấn triện × 100 + số nghề × 50
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-col items-center gap-3 shrink-0 self-center">
-            <HeritageStampSeal
-              title={passport?.level === 'ambassador' ? 'Đại Sứ' : 'Di Sản'}
-              location={`${totalStamps} ẤN TRIỆN`}
-              size="lg"
-              tilted
-            />
-            <span className="font-mono text-[11px] tracking-widest text-[#F0C66F]/90 uppercase">
-              ID · {currentUser.id.slice(-8).toUpperCase()}
-            </span>
+          <div className="relative z-10 w-full max-w-xs mt-6 space-y-3">
+            <button
+              type="button"
+              onClick={scrollToMissions}
+              className="w-full min-h-11 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D8A242] via-[#E3B55B] to-[#D8A242] hover:brightness-105 text-[#241B15] text-sm font-bold shadow-md transition-all cursor-pointer"
+            >
+              Khám phá nhiệm vụ
+            </button>
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#F1CC80]/80 uppercase">
+              ID · {currentUser.id.replace(/^user-/i, '').toUpperCase().slice(0, 12)}
+            </p>
+          </div>
+        </div>
+
+        {/* Companion Warm Ivory Summary & Progress Panel */}
+        <div className="lg:col-span-7 rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-card)] flex flex-col justify-between gap-6 passport-pattern">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
+            <div className="space-y-2 max-w-lg">
+              <span className="eyebrow-pill-moss">Sổ chứng nhận văn hóa</span>
+              <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink leading-tight">
+                Hành trình lưu dấu làng nghề Việt
+              </h2>
+              <p className="text-sm text-ink-muted leading-relaxed">
+                Mỗi ấn triện là chứng nhận định danh duy nhất được đóng dấu khi nghệ nhân xác nhận
+                bạn đã hoàn tất buổi thực hành thủ công tại xưởng.
+              </p>
+            </div>
+            <div className="shrink-0 self-center sm:self-start">
+              <HeritageStampSeal
+                title={passport?.level === 'ambassador' ? 'Đại Sứ' : passport?.level === 'legend' ? 'Huyền Thoại' : 'Di Sản'}
+                location={`${totalStamps} ẤN TRIỆN`}
+                size="md"
+                tilted
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+            <div className="rounded-2xl bg-canvas border border-border-warm p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Ấn triện
+              </p>
+              <p className="mt-1.5 font-mono font-bold text-3xl text-accent tabular-nums">
+                {totalStamps}
+              </p>
+              <p className="mt-1 text-[11px] text-ink-muted">Đã xác thực tại xưởng</p>
+            </div>
+
+            <div className="rounded-2xl bg-canvas border border-border-warm p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Nghề đã chạm
+              </p>
+              <p className="mt-1.5 font-mono font-bold text-3xl text-ink tabular-nums">
+                {distinctCrafts}
+                <span className="text-base font-normal text-ink-muted">
+                  /{CRAFT_CATEGORIES.length}
+                </span>
+              </p>
+              <p className="mt-1 text-[11px] text-ink-muted">Nhóm nghề truyền thống</p>
+            </div>
+
+            <div className="col-span-2 sm:col-span-1 rounded-2xl bg-canvas border border-border-warm p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                <span>Cột mốc kế</span>
+                <span className="font-mono text-moss tabular-nums">
+                  {totalStamps}/{nextTarget}
+                </span>
+              </div>
+              <div className="my-2.5 h-2.5 rounded-full bg-surface-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-moss transition-all duration-500"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-ink-muted">
+                {totalStamps >= 5
+                  ? 'Đã đạt cấp Đại sứ Di sản'
+                  : `Còn ${Math.max(0, nextTarget - totalStamps)} ấn để lên mốc`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-dashed border-border">
+            <p className="text-xs text-ink-muted">
+              Check-in QR tại xưởng để tích thêm ấn triện &amp; mở khóa ưu đãi.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('/journey')}
+                className="px-4 min-h-10 py-2 rounded-xl border border-border bg-surface hover:border-moss text-xs font-semibold text-ink transition-colors cursor-pointer"
+              >
+                Xem vé QR
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/tours')}
+                className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Khám phá trải nghiệm</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
       {/* Milestones & Unlocked Voucher Tickets */}
-      <section>
+      <section id="passport-badges" className="scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent">
-              Đặc quyền thành viên
-            </p>
-            <h2 className="mt-1 font-display font-bold text-2xl text-ink flex items-center gap-2">
+            <p className="eyebrow-pill mb-2">Đặc quyền thành viên</p>
+            <h2 className="font-display font-bold text-2xl text-ink flex items-center gap-2">
               <Award className="w-5 h-5 text-accent" />
               <span>Huy hiệu &amp; Mã ưu đãi đã mở khóa</span>
             </h2>
@@ -180,27 +304,23 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 key={b.id}
                 className={`rounded-2xl border p-5 flex flex-col justify-between shadow-[var(--shadow-soft)] transition-all ${
                   b.unlocked
-                    ? 'border-accent bg-surface'
+                    ? 'border-moss-border bg-surface'
                     : 'border-border-warm bg-cream/70'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                    <span
-                      className={
-                        b.unlocked
-                          ? 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-soft text-success-strong'
-                          : 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-muted text-ink-muted'
-                      }
-                    >
-                      {b.unlocked ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Đã mở khóa
-                        </>
-                      ) : (
-                        <>Mục tiêu: {b.requirementLabel}</>
-                      )}
-                    </span>
+                    {b.unlocked ? (
+                      <StatusBadge tone="moss">
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Đã mở khóa
+                        </span>
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge tone="neutral">
+                        Mục tiêu: {b.requirementLabel}
+                      </StatusBadge>
+                    )}
                     <span className="font-mono text-ink-muted tabular-nums">
                       {b.progressCurrent}/{b.progressTarget}
                     </span>
@@ -215,10 +335,10 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 </div>
 
                 <div className="mt-4 pt-3.5 border-t border-dashed border-border-warm space-y-3">
-                  <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden">
+                  <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        b.unlocked ? 'bg-success' : 'bg-accent'
+                        b.unlocked ? 'bg-moss' : 'bg-accent'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -233,7 +353,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                       <button
                         type="button"
                         onClick={() => copyVoucher(b.rewardCode!)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface text-ink text-[11px] font-semibold hover:text-accent cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface text-ink text-[11px] font-semibold hover:text-accent cursor-pointer border border-border-warm"
                       >
                         {copiedCode === b.rewardCode ? (
                           <>
@@ -308,7 +428,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 key={s.id}
                 className="relative rounded-2xl border border-border bg-canvas/95 p-5 shadow-[var(--shadow-soft)] flex items-center gap-4"
               >
-                <span className="absolute top-3 right-3.5 font-mono text-[10px] font-bold text-ink-muted/70">
+                <span className="absolute top-3 right-3.5 font-mono text-[10px] font-bold text-ink-muted/70 tabular-nums">
                   VISA #{String(idx + 1).padStart(2, '0')}
                 </span>
                 <div className={ROTATIONS[idx % ROTATIONS.length]}>
@@ -322,7 +442,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                   <h3 className="mt-0.5 font-display font-bold text-base text-ink truncate">
                     {s.village}
                   </h3>
-                  <p className="text-xs text-ink-muted mt-1 font-mono">
+                  <p className="text-xs text-ink-muted mt-1 font-mono tabular-nums">
                     Đóng dấu: {new Date(s.stampedAt).toLocaleDateString('vi-VN')}
                   </p>
                 </div>
@@ -336,7 +456,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
           <div className="mt-8 pt-6 border-t border-dashed border-border">
             <div className="flex items-center justify-between gap-2 mb-3">
               <p className="text-xs font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5 text-accent" />
+                <Compass className="w-3.5 h-3.5 text-moss" />
                 <span>Ô thị thực còn trống ({uncollectedCrafts.length} nghề chưa sưu tầm)</span>
               </p>
               <span className="text-[11px] text-ink-muted hidden sm:inline">
@@ -349,7 +469,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                   key={craft}
                   type="button"
                   onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-border bg-canvas/80 hover:border-accent hover:border-solid hover:text-accent text-xs text-ink-muted transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-border bg-canvas/80 hover:border-moss hover:border-solid hover:text-moss text-xs text-ink-muted transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3 opacity-70" />
                   <span>{craft}</span>
@@ -386,7 +506,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 <p className="font-display font-bold text-sm text-ink line-clamp-2">
                   {tour.title}
                 </p>
-                <p className="font-mono text-xs font-semibold text-accent">
+                <p className="font-mono text-xs font-semibold text-accent tabular-nums">
                   {formatVND(tour.pricePerPerson)}
                 </p>
               </button>

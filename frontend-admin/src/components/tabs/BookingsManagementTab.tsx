@@ -1,8 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock, RefreshCw, Search } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
-import { useAdminAuth } from '../../context/AdminAuthContext';
-import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
+import {
+  AlertNotice,
+  Button,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  FormField,
+  Modal,
+  PageHeader,
+  Skeleton,
+  StatusPill,
+} from '../ui';
 
 const CANCEL_REASON_LABEL: Record<string, string> = {
   customer: 'Khách hủy',
@@ -13,58 +31,136 @@ const CANCEL_REASON_LABEL: Record<string, string> = {
   user_deleted: 'Xóa tài khoản',
 };
 
+const AVATAR_TONES = [
+  'bg-moss-soft text-moss border-moss-border/80',
+  'bg-accent-soft text-accent border-accent-border/80',
+  'bg-gold-soft text-gold border-gold-border/80',
+  'bg-info-soft text-info border-info-border/80',
+  'bg-neutral-soft text-neutral border-border-warm',
+];
+
+function getInitials(name?: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'KH';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getAvatarTone(seed?: string): string {
+  let hash = 0;
+  const s = seed || '';
+  for (let i = 0; i < s.length; i++) {
+    hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_TONES[hash % AVATAR_TONES.length];
+}
+
+type BookingTabId = '' | 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'other';
+
 export function BookingsManagementTab() {
-  const { confirmAction } = useAdminAuth();
   const [bookings, setBookings] = useState<any[]>([]);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<BookingTabId>('');
+  const [extraStatus, setExtraStatus] = useState('');
   const [search, setSearch] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Confirm Payment modal state
+  const [confirmTarget, setConfirmTarget] = useState<any | null>(null);
+  const [confirmNote, setConfirmNote] = useState('Super Admin đối soát chuyển khoản thành công');
+  const [allowExpiredOverride, setAllowExpiredOverride] = useState(false);
+
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
-      const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-      const res = await adminFetch(`/api/v1/admin/bookings${q}`);
+      const res = await adminFetch('/api/v1/admin/bookings');
       setBookings(res.data || []);
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách đơn đặt.' });
+      const text = err instanceof Error ? err.message : 'Không tải được danh sách đơn đặt.';
+      setLoadError(text);
+    } finally {
+      setLoading(false);
     }
-  }, [statusFilter]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const counts = useMemo(() => {
+    const c = { all: bookings.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0, other: 0 };
+    for (const b of bookings) {
+      if (b.status === 'pending') c.pending++;
+      else if (b.status === 'confirmed') c.confirmed++;
+      else if (b.status === 'completed') c.completed++;
+      else if (b.status === 'cancelled') c.cancelled++;
+      else c.other++;
+    }
+    return c;
+  }, [bookings]);
+
+  const tabs = useMemo(
+    () => [
+      { id: '' as BookingTabId, label: 'Tất cả', count: counts.all },
+      { id: 'pending' as BookingTabId, label: 'Chờ xác nhận', count: counts.pending },
+      { id: 'confirmed' as BookingTabId, label: 'Đã xác nhận', count: counts.confirmed },
+      { id: 'completed' as BookingTabId, label: 'Hoàn thành', count: counts.completed },
+      { id: 'cancelled' as BookingTabId, label: 'Đã hủy', count: counts.cancelled },
+      ...(counts.other > 0
+        ? [{ id: 'other' as BookingTabId, label: 'Khác', count: counts.other }]
+        : []),
+    ],
+    [counts]
+  );
+
   const filteredBookings = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return bookings;
-    return bookings.filter(
-      (b) =>
+    return bookings.filter((b) => {
+      if (extraStatus && b.status !== extraStatus) return false;
+      if (!extraStatus) {
+        if (tab === 'other') {
+          if (['pending', 'confirmed', 'completed', 'cancelled'].includes(b.status)) return false;
+        } else if (tab && b.status !== tab) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
         (b.code || '').toLowerCase().includes(q) ||
         (b.visitor_name || '').toLowerCase().includes(q) ||
         (b.visitor_phone || '').toLowerCase().includes(q) ||
         (b.tour_title || '').toLowerCase().includes(q) ||
         (b.provider_name || '').toLowerCase().includes(q)
-    );
-  }, [bookings, search]);
+      );
+    });
+  }, [bookings, tab, extraStatus, search]);
 
-  const handleConfirmPayment = async (booking: any) => {
-    if (busyKey) return;
-    if (!(await confirmAction(`Xác nhận thanh toán thủ công đơn ${booking.code}`))) return;
-    setBusyKey(booking.id);
+  const openConfirmModal = (booking: any) => {
+    setConfirmTarget(booking);
+    setConfirmNote('Super Admin đối soát chuyển khoản thành công');
+    setAllowExpiredOverride(booking.status === 'expired');
+  };
+
+  const handleSubmitConfirmPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirmTarget || busyKey) return;
+    setBusyKey(confirmTarget.id);
     setMsg(null);
     try {
-      await adminFetch(`/api/v1/admin/bookings/${booking.id}/confirm-payment`, {
+      await adminFetch(`/api/v1/admin/bookings/${confirmTarget.id}/confirm-payment`, {
         method: 'POST',
         body: JSON.stringify({
-          note: 'Super Admin đối soát chuyển khoản thành công',
-          allow_expired_override: false,
+          note: confirmNote.trim() || 'Super Admin đối soát chuyển khoản thành công',
+          allow_expired_override: allowExpiredOverride,
         }),
       });
       setMsg({
         ok: true,
-        text: `Đã xác nhận thanh toán đơn ${booking.code} và phát hành mã QR check-in ES256.`,
+        text: `Đã xác nhận thanh toán đơn ${confirmTarget.code} và phát hành mã QR check-in ES256.`,
       });
+      setConfirmTarget(null);
       await load();
     } catch (err) {
       setMsg({
@@ -83,7 +179,10 @@ export function BookingsManagementTab() {
     try {
       const res = await adminFetch('/api/v1/admin/jobs/run', { method: 'POST' });
       if (res.status === 'skipped') {
-        setMsg({ ok: true, text: 'Job định kỳ đang chạy ở phiên khác, vui lòng thử lại sau giây lát.' });
+        setMsg({
+          ok: true,
+          text: 'Job định kỳ đang chạy ở phiên khác, vui lòng thử lại sau giây lát.',
+        });
         return;
       }
       setMsg({
@@ -98,93 +197,177 @@ export function BookingsManagementTab() {
     }
   };
 
+  const renderBookingMeta = (b: any) => {
+    if (!b.cancelled_reason && !(b.refund_amount > 0) && b.payment_status !== 'non_refundable') {
+      return null;
+    }
+    return (
+      <p className="text-[11px] text-ink-muted leading-snug">
+        {b.cancelled_reason ? CANCEL_REASON_LABEL[b.cancelled_reason] || b.cancelled_reason : ''}
+        {b.cancelled_reason && (b.refund_amount > 0 || b.payment_status === 'non_refundable')
+          ? ' · '
+          : ''}
+        {b.refund_amount > 0 ? (
+          <>
+            Hoàn:{' '}
+            <span className="font-mono font-semibold text-teal">{formatVND(b.refund_amount)}</span>
+            {b.retained_amount > 0 && (
+              <>
+                {' '}
+                · Giữ lại:{' '}
+                <span className="font-mono font-semibold text-ink">
+                  {formatVND(b.retained_amount)}
+                </span>
+              </>
+            )}
+          </>
+        ) : b.payment_status === 'non_refundable' ? (
+          <span>Giữ lại 100% (hủy &lt;24h)</span>
+        ) : null}
+      </p>
+    );
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Tài chính & Đặt chỗ"
-        title="Đơn đặt & Đối soát thanh toán"
-        description="Xác nhận thanh toán chuyển khoản thủ công (chỉ dành cho Super Admin, tự động ghi Audit Log)."
+        title="Quản lý đơn đặt"
+        description="Xác nhận thanh toán chuyển khoản thủ công và đối soát giữ chỗ (chỉ dành cho Super Admin, tự động ghi Audit Log)."
         actions={
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="sm"
+            loading={busyKey === 'sweeper'}
             disabled={busyKey === 'sweeper'}
+            leftIcon={
+              busyKey !== 'sweeper' ? <RefreshCw className="w-3.5 h-3.5 text-moss" /> : undefined
+            }
             onClick={handleRunSweeper}
-            className="h-10 px-3.5 rounded-xl border border-border bg-canvas hover:border-accent disabled:opacity-50 text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-accent" />
-            <span>Quét giữ chỗ hết hạn</span>
-          </button>
+            Quét giữ chỗ hết hạn
+          </Button>
         }
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
-      {/* Search & Status Filter Toolbar */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm mã DSS-XXXXXX, khách hàng, SĐT, tour..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
-          />
-        </div>
+      {/* Filter Tabs + Search Toolbar (ref-2.png) */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-4 space-y-3.5 shadow-[var(--shadow-soft)]">
+        <FilterTabs
+          items={tabs}
+          value={extraStatus ? ('' as BookingTabId) : tab}
+          onChange={(next) => {
+            setExtraStatus('');
+            setTab(next);
+          }}
+          variant="moss"
+          ariaLabel="Lọc đơn đặt theo trạng thái"
+        />
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1 border-t border-border-warm/60">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã DSS-XXXXXX, khách hàng, SĐT, tour..."
+              className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas/80 border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted focus:bg-surface"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Lọc trạng thái đơn"
-            className="h-10 px-3 rounded-xl bg-canvas border border-border text-xs font-medium text-ink cursor-pointer"
+            value={extraStatus}
+            onChange={(e) => {
+              setExtraStatus(e.target.value);
+              if (e.target.value) setTab('');
+            }}
+            aria-label="Lọc trạng thái chi tiết"
+            className="h-10 px-3 rounded-xl bg-canvas/80 border border-border text-xs font-medium text-ink cursor-pointer sm:w-52"
           >
-            <option value="">Tất cả trạng thái ({bookings.length})</option>
-            <option value="pending">Chờ thanh toán</option>
-            <option value="confirmed">Đã xác nhận</option>
-            <option value="checked_in">Đã check-in</option>
-            <option value="completed">Hoàn tất</option>
-            <option value="expired">Hết hạn</option>
-            <option value="cancelled">Đã hủy</option>
-            <option value="no_show">Vắng mặt</option>
-            <option value="refunded">Đã hoàn tiền</option>
+            <option value="">Tất cả trạng thái chi tiết</option>
+            <option value="pending">Chờ thanh toán (pending)</option>
+            <option value="confirmed">Đã xác nhận (confirmed)</option>
+            <option value="checked_in">Đã check-in (checked_in)</option>
+            <option value="completed">Hoàn tất (completed)</option>
+            <option value="expired">Hết hạn (expired)</option>
+            <option value="cancelled">Đã hủy (cancelled)</option>
+            <option value="no_show">Vắng mặt (no_show)</option>
+            <option value="refunded">Đã hoàn tiền (refunded)</option>
           </select>
         </div>
       </div>
 
-      {filteredBookings.length === 0 ? (
+      {loading ? (
+        <div className="space-y-3" role="status" aria-label="Đang tải danh sách đơn đặt">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-20" />
+          ))}
+        </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Không thể tải danh sách đơn đặt"
+          message={loadError}
+          onRetry={load}
+        />
+      ) : filteredBookings.length === 0 ? (
         <EmptyState
           title="Không có đơn đặt nào khớp bộ lọc"
-          hint="Thử đổi trạng thái lọc hoặc xóa từ khóa tìm kiếm."
+          hint="Thử chuyển sang tab trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-cream border-b border-border-warm text-ink-muted">
-                <th className="py-3.5 px-4">Mã đơn</th>
-                <th className="py-3.5 px-4">Khách hàng</th>
-                <th className="py-3.5 px-4">Trải nghiệm / Làng nghề</th>
-                <th className="py-3.5 px-4 text-right">Tổng tiền</th>
-                <th className="py-3.5 px-4">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác đối soát</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-warm/70">
+        <>
+          {/* Desktop Table View (md+) with Avatar Monogram rows */}
+          <div className="hidden md:block">
+            <DataTable
+              headers={[
+                { key: 'customer', label: 'Khách hàng / Mã đơn' },
+                { key: 'tour', label: 'Trải nghiệm / Làng nghề' },
+                { key: 'amount', label: 'Số tiền', align: 'right' },
+                { key: 'status', label: 'Trạng thái' },
+                { key: 'action', label: 'Thao tác', align: 'right' },
+              ]}
+            >
               {filteredBookings.map((b) => (
                 <tr key={b.id}>
-                  <td className="py-3.5 px-4 font-mono font-bold text-ink whitespace-nowrap">
-                    {b.code}
-                  </td>
                   <td className="py-3.5 px-4">
-                    <p className="font-semibold text-ink">{b.visitor_name}</p>
-                    <p className="text-[11px] text-ink-muted font-mono mt-0.5">
-                      {b.visitor_phone} · {b.guests} khách
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`w-10 h-10 rounded-full border text-xs font-bold inline-flex items-center justify-center shrink-0 ${getAvatarTone(
+                          b.visitor_name || b.code
+                        )}`}
+                        aria-hidden="true"
+                      >
+                        {getInitials(b.visitor_name)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink truncate">{b.visitor_name}</p>
+                        <p className="text-[11px] text-ink-muted font-mono mt-0.5 whitespace-nowrap">
+                          <span className="font-bold text-ink-body">{b.code}</span> ·{' '}
+                          {b.visitor_phone} · {b.guests} khách
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3.5 px-4 max-w-[260px]">
+                    <p className="font-medium text-ink truncate" title={b.tour_title}>
+                      {b.tour_title}
                     </p>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <p className="font-medium text-ink">{b.tour_title}</p>
-                    <p className="text-[11px] text-ink-muted mt-0.5">{b.provider_name}</p>
+                    <p className="text-[11px] text-ink-muted mt-0.5 truncate">{b.provider_name}</p>
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono font-bold text-ink tabular-nums whitespace-nowrap">
                     {formatVND(b.total_price ?? b.total_amount)}
@@ -197,56 +380,214 @@ export function BookingsManagementTab() {
                           <StatusPill status={b.payment_status} />
                         )}
                       </div>
-                      {(b.cancelled_reason || b.refund_amount > 0 || b.payment_status === 'non_refundable') && (
-                        <p className="text-[11px] text-ink-muted leading-snug">
-                          {b.cancelled_reason
-                            ? CANCEL_REASON_LABEL[b.cancelled_reason] || b.cancelled_reason
-                            : ''}
-                          {b.cancelled_reason && (b.refund_amount > 0 || b.payment_status === 'non_refundable')
-                            ? ' · '
-                            : ''}
-                          {b.refund_amount > 0 ? (
-                            <>
-                              Hoàn: <span className="font-mono font-semibold text-teal">{formatVND(b.refund_amount)}</span>
-                              {b.retained_amount > 0 && (
-                                <>
-                                  {' '}· Giữ lại:{' '}
-                                  <span className="font-mono font-semibold text-ink">
-                                    {formatVND(b.retained_amount)}
-                                  </span>
-                                </>
-                              )}
-                            </>
-                          ) : b.payment_status === 'non_refundable' ? (
-                            <span>Giữ lại 100% (hủy &lt;24h)</span>
-                          ) : null}
-                        </p>
-                      )}
+                      {renderBookingMeta(b)}
                     </div>
                   </td>
-                  <td className="py-3.5 px-4 text-right">
+                  <td className="py-3.5 px-4 text-right whitespace-nowrap">
                     {b.status === 'pending' ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="moss"
+                        size="sm"
                         disabled={busyKey === b.id}
-                        onClick={() => handleConfirmPayment(b)}
-                        className="px-3.5 min-h-9 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs cursor-pointer"
+                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        onClick={() => openConfirmModal(b)}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Xác nhận đã thu</span>
-                      </button>
+                        Xác nhận thanh toán
+                      </Button>
+                    ) : b.status === 'expired' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busyKey === b.id}
+                        onClick={() => openConfirmModal(b)}
+                      >
+                        Ghi đè hết hạn
+                      </Button>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
-                        <Clock className="w-3 h-3" /> Đã xử lý
+                      <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted px-2">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        Đã xử lý
                       </span>
                     )}
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </DataTable>
+          </div>
+
+          {/* Mobile Card List (< md) — Zero horizontal overflow at 375px */}
+          <div className="md:hidden space-y-3">
+            {filteredBookings.map((b) => (
+              <div
+                key={b.id}
+                className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)] space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-10 h-10 rounded-full border text-xs font-bold inline-flex items-center justify-center shrink-0 ${getAvatarTone(
+                        b.visitor_name || b.code
+                      )}`}
+                      aria-hidden="true"
+                    >
+                      {getInitials(b.visitor_name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-ink truncate">{b.visitor_name}</p>
+                      <p className="font-mono text-[11px] font-bold text-ink-muted">{b.code}</p>
+                    </div>
+                  </div>
+                  <p className="font-mono font-bold text-sm text-accent tabular-nums shrink-0">
+                    {formatVND(b.total_price ?? b.total_amount)}
+                  </p>
+                </div>
+
+                <div className="text-xs space-y-0.5 border-t border-border-warm/60 pt-2.5">
+                  <p className="font-medium text-ink">{b.tour_title}</p>
+                  <p className="text-ink-muted">
+                    {b.provider_name} · {b.visitor_phone} · {b.guests} khách
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <StatusPill status={b.status} />
+                  {!(b.status === 'refunded' && b.payment_status === 'refunded') && (
+                    <StatusPill status={b.payment_status} />
+                  )}
+                </div>
+                {renderBookingMeta(b)}
+
+                {b.status === 'pending' && (
+                  <Button
+                    variant="moss"
+                    size="sm"
+                    disabled={busyKey === b.id}
+                    leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                    onClick={() => openConfirmModal(b)}
+                    className="w-full"
+                  >
+                    Xác nhận thanh toán
+                  </Button>
+                )}
+                {b.status === 'expired' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busyKey === b.id}
+                    onClick={() => openConfirmModal(b)}
+                    className="w-full"
+                  >
+                    Ghi đè hết hạn &amp; xác nhận
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
       )}
+
+      {/* Confirm Payment Modal */}
+      <Modal
+        open={Boolean(confirmTarget)}
+        onClose={() => {
+          if (!busyKey) setConfirmTarget(null);
+        }}
+        title="Xác nhận thanh toán thủ công"
+        description={
+          confirmTarget
+            ? `Đơn ${confirmTarget.code} — ${confirmTarget.visitor_name}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={Boolean(busyKey)}
+              onClick={() => setConfirmTarget(null)}
+            >
+              Hủy bỏ
+            </Button>
+            <Button
+              type="submit"
+              form="confirm-payment-form"
+              variant="moss"
+              size="sm"
+              loading={Boolean(confirmTarget && busyKey === confirmTarget.id)}
+              leftIcon={<CheckCircle2 className="w-4 h-4" />}
+            >
+              Xác nhận thanh toán
+            </Button>
+          </>
+        }
+      >
+        {confirmTarget && (
+          <form
+            id="confirm-payment-form"
+            onSubmit={handleSubmitConfirmPayment}
+            className="space-y-4"
+          >
+            <div className="rounded-xl border border-border-warm bg-canvas p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">Trải nghiệm</span>
+                <span className="font-semibold text-ink text-right">{confirmTarget.tour_title}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">Làng nghề</span>
+                <span className="text-ink-body text-right">{confirmTarget.provider_name}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">Số tiền cần đối soát</span>
+                <span className="font-mono font-bold text-base text-accent tabular-nums">
+                  {formatVND(confirmTarget.total_price ?? confirmTarget.total_amount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">Trạng thái hiện tại</span>
+                <StatusPill status={confirmTarget.status} />
+              </div>
+            </div>
+
+            <FormField
+              label="Ghi chú đối soát"
+              htmlFor="confirm-payment-note"
+              hint="Nội dung này sẽ được lưu kèm trong nhật ký kiểm toán Audit Log."
+            >
+              <textarea
+                id="confirm-payment-note"
+                rows={3}
+                value={confirmNote}
+                onChange={(e) => setConfirmNote(e.target.value)}
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted focus:bg-surface"
+                placeholder="VD: Đã nhận chuyển khoản qua VCB mã GD..."
+              />
+            </FormField>
+
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-warning-border/80 bg-warning-soft/50 text-xs text-ink-body cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowExpiredOverride}
+                onChange={(e) => setAllowExpiredOverride(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-border accent-moss cursor-pointer shrink-0"
+              />
+              <span>
+                <strong className="text-warning-strong">Ghi đè đơn hết hạn (allow_expired_override)</strong>
+                <span className="block text-[11px] text-ink-muted mt-0.5">
+                  Chỉ bật khi đơn đã quá 15 phút giữ chỗ nhưng xác minh khách đã chuyển khoản hợp lệ.
+                </span>
+              </span>
+            </label>
+
+            <p className="flex items-start gap-2 text-[11px] text-ink-muted leading-relaxed">
+              <ShieldCheck className="w-4 h-4 text-moss shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Thao tác sẽ phát hành mã QR check-in ES256 và ghi chuỗi băm bất biến{' '}
+                <span className="font-mono text-ink">SHA-256</span> vào nhật ký hệ thống.
+              </span>
+            </p>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

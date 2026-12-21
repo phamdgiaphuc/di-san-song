@@ -95,23 +95,23 @@ export function ProviderBookingsTab({
 
   return (
     <div className="space-y-6">
-      {/* Lacquer-Headed QR Scanner & Verification Console */}
+      {/* Dark-Slate Headed QR Scanner & Verification Console */}
       <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-card)]">
-        <div className="bg-night text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-sidebar text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-night-accent shrink-0">
+            <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-gold-bright shrink-0">
               <QrCode className="w-5 h-5" />
             </span>
             <div>
               <h2 className="font-display font-bold text-lg text-white">
                 Bàn đón khách &amp; Quét vé QR ES256
               </h2>
-              <p className="text-xs text-night-text">
+              <p className="text-xs text-white/75">
                 Quét camera trực tiếp hoặc dán token QR / mã đơn `DSS-XXXXXX` để xác thực vé 1 lần.
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 font-mono text-[11px] text-[#F0C66F]">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 font-mono text-[11px] text-gold-bright">
             <ShieldCheck className="w-3.5 h-3.5" />
             ECDSA P-256
           </span>
@@ -146,7 +146,7 @@ export function ProviderBookingsTab({
               type="button"
               disabled={busyAction}
               onClick={() => handleQrSubmit(qrInput, 'stamp')}
-              className="h-11 px-4 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              className="h-11 px-4 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <Stamp className="w-4 h-4" />
               <span>Hoàn tất &amp; Đóng dấu</span>
@@ -324,7 +324,7 @@ export function ProviderBookingsTab({
                         type="button"
                         disabled={busyAction}
                         onClick={() => handleQrSubmit(bk.id, 'stamp')}
-                        className="px-3.5 min-h-10 py-2 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-3.5 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Stamp className="w-3.5 h-3.5" />
                         <span>Hoàn tất &amp; Đóng dấu</span>

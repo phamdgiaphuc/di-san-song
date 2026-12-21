@@ -43,6 +43,153 @@ export function BrandSealIcon({ className = 'w-5 h-5' }: { className?: string })
   );
 }
 
+/** Signature Vietnamese Lotus line-art logo mark from ref-2.png / ref-1.png */
+export function LotusLogoIcon({ className = 'w-9 h-9' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 48 36"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* Center petal */}
+      <path d="M24 5C19.5 11.5 18.8 19.5 24 27C29.2 19.5 28.5 11.5 24 5Z" />
+      {/* Inner side petals */}
+      <path d="M22.5 26.8C16.2 22.8 13.2 15.8 14.5 9.8C18.4 11.4 21.4 16 22.5 26.8Z" />
+      <path d="M25.5 26.8C31.8 22.8 34.8 15.8 33.5 9.8C29.6 11.4 26.6 16 25.5 26.8Z" />
+      {/* Outer side petals */}
+      <path d="M20.8 27.4C12.8 26.2 6.8 21.2 5.5 15.6C10.5 15.4 15.8 18.8 20.8 27.4Z" />
+      <path d="M27.2 27.4C35.2 26.2 41.2 21.2 42.5 15.6C37.5 15.4 32.2 18.8 27.2 27.4Z" />
+      {/* Base cradle curve */}
+      <path d="M10.5 29.8C15 32.2 19.5 32.8 24 32.8C28.5 32.8 33 32.2 37.5 29.8" />
+    </svg>
+  );
+}
+
+/** Decorative temple roof & swirling cloud line motif for burgundy heritage banners (ref-1.png) */
+export function TempleCloudMotif({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 640 120"
+      fill="none"
+      className={className}
+      preserveAspectRatio="xMidYMax slice"
+      aria-hidden="true"
+    >
+      {/* Left auspicious clouds */}
+      <g stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.4" strokeLinecap="round">
+        <path d="M-10 88c18-10 38-8 50 4 10-8 26-8 36 2 8-4 18-3 26 4" />
+        <path d="M18 68c10-7 22-6 30 2 6-5 15-4 20 2" />
+        <path d="M40 96c8-3 16-2 22 3" />
+      </g>
+      {/* Right auspicious clouds & traditional pagoda eaves */}
+      <g stroke="currentColor" strokeOpacity="0.24" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M398 92c14-10 32-10 46 2 10-9 26-9 36 1 12-7 26-4 34 6" />
+        <path d="M452 72c10-6 22-5 30 2" />
+        {/* Stylized temple silhouette */}
+        <path d="M510 56c18-2 36-10 52-24 16 14 34 22 52 24" />
+        <path d="M524 62h76" />
+        <path d="M500 78c20-2 42-9 62-20 20 11 42 18 62 20" />
+        <path d="M532 78v34M548 78v34M576 78v34M592 78v34" />
+        <path d="M518 112h88" />
+        {/* Curved roof finials */}
+        <path d="M508 56c-4-3-6-7-5-11M616 56c4-3 6-7 5-11" />
+        <path d="M562 32v-9M556 26h12" />
+      </g>
+    </svg>
+  );
+}
+
+/** Minimalist river & traditional boat line-art motif for footer right corner (ref-2.png) */
+export function RiverBoatMotif({ className = 'w-64 h-24' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 280 96"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Distant misty hills */}
+      <path
+        d="M0 64 Q45 34 95 52 T190 46 Q235 30 280 56 V96 H0 Z"
+        fill="currentColor"
+        fillOpacity="0.06"
+      />
+      <path
+        d="M110 66 Q160 40 215 58 Q248 48 280 62 V96 H110 Z"
+        fill="currentColor"
+        fillOpacity="0.09"
+      />
+      {/* Water horizon ripples */}
+      <g stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.2" strokeLinecap="round">
+        <path d="M18 76h58M92 76h36M148 76h104" />
+        <path d="M44 84h42M112 84h72M202 84h48" />
+      </g>
+      {/* Traditional wooden sampan boat */}
+      <g stroke="currentColor" strokeOpacity="0.52" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M156 71c16 4 46 4 64 0l7-6c-12 2-24 2-38 2s-28 0-40-2l7 6Z" fill="currentColor" fillOpacity="0.18" />
+        {/* Canopy roof */}
+        <path d="M174 65c2-11 10-16 18-16s14 5 16 16" fill="currentColor" fillOpacity="0.14" />
+        {/* Boatman with conical hat */}
+        <path d="M159 54l7-5 7 5h-14Z" fill="currentColor" fillOpacity="0.3" />
+        <path d="M166 55v10M162 60l-14 14" />
+      </g>
+      {/* Subtle birds */}
+      <g stroke="currentColor" strokeOpacity="0.32" strokeWidth="1.2" strokeLinecap="round">
+        <path d="M88 30c4-3 8-3 10 0 3-3 7-3 10 0" />
+        <path d="M114 23c3-2 6-2 7 0 2-2 5-2 7 0" />
+      </g>
+    </svg>
+  );
+}
+
+/** Graceful Conical Hat & Lotus botanical illustration for Auth/Hero side panels (ref-1.png) */
+export function ConicalHatLotusArtwork({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 320 260" fill="none" className={className} aria-hidden="true">
+      {/* Warm sun halo */}
+      <circle cx="160" cy="110" r="78" fill="#D8A242" fillOpacity="0.14" />
+      <circle cx="160" cy="110" r="56" stroke="#D8A242" strokeOpacity="0.3" strokeWidth="1.2" strokeDasharray="4 4" />
+      {/* Conical hat (Nón lá) */}
+      <path
+        d="M66 138L160 54L254 138C228 150 194 156 160 156C126 156 92 150 66 138Z"
+        fill="#F0E2C2"
+        stroke="#8F6314"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      {/* Woven ribs */}
+      <g stroke="#8F6314" strokeOpacity="0.35" strokeWidth="1">
+        <path d="M160 54L104 148" />
+        <path d="M160 54L132 154" />
+        <path d="M160 54L160 156" />
+        <path d="M160 54L188 154" />
+        <path d="M160 54L216 148" />
+        <path d="M84 122C116 134 204 134 236 122" />
+        <path d="M108 100C132 110 188 110 212 100" />
+        <path d="M132 78C146 84 174 84 188 78" />
+      </g>
+      {/* Silk ribbon */}
+      <path d="M126 153C144 178 176 178 194 153" stroke="#9E2A2B" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+      {/* Blooming lotus below */}
+      <g transform="translate(160 196)">
+        <path d="M0 -34C-10 -20 -12 -4 0 12C12 -4 10 -20 0 -34Z" fill="#E9B8B4" stroke="#9E2A2B" strokeWidth="1.4" />
+        <path d="M-4 12C-20 4 -28 -12 -24 -26C-14 -22 -6 -10 -4 12Z" fill="#F4D3CE" stroke="#9E2A2B" strokeWidth="1.3" />
+        <path d="M4 12C20 4 28 -12 24 -26C14 -22 6 -10 4 12Z" fill="#F4D3CE" stroke="#9E2A2B" strokeWidth="1.3" />
+        <path d="M-10 14C-30 12 -44 -2 -46 -14C-34 -14 -20 -6 -10 14Z" fill="#F9E8E6" stroke="#9E2A2B" strokeWidth="1.2" />
+        <path d="M10 14C30 12 44 -2 46 -14C34 -14 20 -6 10 14Z" fill="#F9E8E6" stroke="#9E2A2B" strokeWidth="1.2" />
+        {/* Lotus pads */}
+        <path d="M-76 22C-54 14 -30 16 -12 24" stroke="#4A5D46" strokeWidth="2" strokeLinecap="round" />
+        <path d="M12 24C30 16 54 14 76 22" stroke="#4A5D46" strokeWidth="2" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+}
+
 /** Distinct line-art motif for each craft category */
 export function CraftGlyph({
   craft,
@@ -196,21 +343,21 @@ export function HeritageStampSeal({
       className={`${dim} ${tilted ? '-rotate-6' : ''} relative rounded-full bg-surface border-[2.5px] border-accent p-1.5 shadow-[var(--shadow-card)] flex items-center justify-center select-none shrink-0 transition-transform duration-300 hover:rotate-0`}
       aria-label={`Con dấu Hộ chiếu Di sản ${title}`}
     >
-      <div className="w-full h-full rounded-full border border-dashed border-accent/80 flex flex-col items-center justify-center text-center px-1.5 relative">
-        <span className="text-[8px] font-bold tracking-[0.18em] text-accent uppercase leading-none">
+      <div className={`w-full h-full rounded-full border border-dashed border-accent/80 flex flex-col items-center justify-center text-center relative ${size === 'sm' ? 'px-1' : 'px-1.5'}`}>
+        <span className={`font-bold tracking-[0.16em] text-accent uppercase leading-none ${size === 'sm' ? 'text-[6.5px]' : 'text-[8px]'}`}>
           ★ ẤN DI SẢN ★
         </span>
         <span
-          className={`font-display font-extrabold text-accent leading-tight mt-1 truncate max-w-full ${
-            size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-base' : 'text-sm'
+          className={`font-display font-extrabold text-accent leading-tight line-clamp-2 text-balance break-words max-w-full ${
+            size === 'sm' ? 'text-[10px] mt-0.5' : size === 'lg' ? 'text-base mt-1' : 'text-sm mt-1'
           }`}
         >
           {title}
         </span>
-        <span className="w-8 h-px bg-accent/35 my-1" aria-hidden="true" />
+        <span className={`h-px bg-accent/35 ${size === 'sm' ? 'w-6 my-0.5' : 'w-8 my-1'}`} aria-hidden="true" />
         <span
           className={`font-semibold text-ink-muted uppercase tracking-wider leading-none truncate max-w-full ${
-            size === 'sm' ? 'text-[8px]' : 'text-[9px]'
+            size === 'sm' ? 'text-[7.5px]' : 'text-[9px]'
           }`}
         >
           {location}

@@ -4,19 +4,34 @@ import {
   Archive,
   CheckCircle2,
   Clock,
+  Eye,
   PauseCircle,
+  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Tag,
   Trash2,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
+import {
+  AlertNotice,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  Modal,
+  PageHeader,
+  Skeleton,
+  StatusPill,
+} from '../ui';
 
-type TourFilter = 'all' | 'review' | 'published' | 'inactive';
+type TourFilter = 'all' | 'pending' | 'revision' | 'published' | 'suspended' | 'rejected';
 
 const FIELD_LABELS: Record<string, string> = {
   title: 'Tên tour',
@@ -37,29 +52,130 @@ function formatFieldValue(key: string, val: any): string {
   if (key === 'price_per_person' && Number.isFinite(Number(val))) {
     return formatVND(Number(val));
   }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return '—';
+    return val
+      .map((item) =>
+        typeof item === 'object' && item !== null
+          ? item.name || item.title || JSON.stringify(item)
+          : String(item)
+      )
+      .join(' · ');
+  }
   if (typeof val === 'object') {
     return JSON.stringify(val);
   }
   return String(val);
 }
 
+const CRAFT_FALLBACK_STYLE: Record<string, string> = {
+  Gốm: 'bg-accent-soft text-accent border-accent-border/80',
+  Dệt: 'bg-gold-soft text-gold border-gold-border/80',
+  'Nón lá': 'bg-moss-soft text-moss border-moss-border/80',
+  'Tò he': 'bg-info-soft text-info border-info-border/80',
+  'Tranh dân gian': 'bg-warning-soft text-warning-strong border-warning-border/80',
+};
+
+function TourThumbnail({
+  src,
+  title,
+  craft,
+  size = 'md',
+}: {
+  src?: string | null;
+  title?: string;
+  craft?: string;
+  size?: 'md' | 'lg';
+}) {
+  const [broken, setBroken] = useState(false);
+  const cls =
+    size === 'lg'
+      ? 'w-full h-44 sm:h-52 rounded-2xl'
+      : 'w-20 h-20 sm:w-24 sm:h-20 rounded-2xl shrink-0';
+  const fallbackCls = CRAFT_FALLBACK_STYLE[craft || ''] || 'bg-cream text-ink-body border-border-warm';
+  const initials = (title || craft || 'DS')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0))
+    .join('')
+    .toUpperCase();
+
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
+
+  if (!src || broken) {
+    return (
+      <div
+        className={`${cls} border flex flex-col items-center justify-center select-none ${fallbackCls}`}
+        aria-hidden="true"
+      >
+        <span className={`font-display font-bold leading-none ${size === 'lg' ? 'text-3xl' : 'text-lg'}`}>
+          {initials}
+        </span>
+        <span className="mt-1 text-[10px] font-bold uppercase tracking-wider opacity-85 px-2 truncate max-w-full">
+          {craft || 'Di sản'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={title || 'Ảnh trải nghiệm'}
+      loading="lazy"
+      onError={() => setBroken(true)}
+      className={`${cls} object-cover border border-border-warm bg-parchment`}
+    />
+  );
+}
+
 export function ToursModerationTab() {
   const { confirmAction } = useAdminAuth();
   const [tours, setTours] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TourFilter>('all');
   const [search, setSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [aiReviews, setAiReviews] = useState<Record<string, any>>({});
   const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
   const [busyTourId, setBusyTourId] = useState<string | null>(null);
+  const [detailTourId, setDetailTourId] = useState<string | null>(null);
+
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [confirmTitle, setConfirmTitle] = useState('');
   const [deleteReason, setDeleteReason] = useState('');
   const [deleting, setDeleting] = useState(false);
+
   const [nowMs, setNowMs] = useState(() => Date.now());
   const autoDeletingIdsRef = useRef<Set<string>>(new Set());
   const busyRef = useRef(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const detailTour = useMemo(
+    () => tours.find((t) => t.id === detailTourId) ?? null,
+    [tours, detailTourId]
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await adminFetch('/api/v1/admin/tours');
+      setTours(res.data || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được danh sách tour.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleAiReview = async (tour: any) => {
     setAiLoadingId(tour.id);
@@ -78,19 +194,6 @@ export function ToursModerationTab() {
       setAiLoadingId(null);
     }
   };
-
-  const load = useCallback(async () => {
-    try {
-      const res = await adminFetch('/api/v1/admin/tours');
-      setTours(res.data || []);
-    } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách tour.' });
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const hasPendingAutoDelete = useMemo(
     () => tours.some((t) => t.status === 'rejected' && t.auto_delete_at),
@@ -123,6 +226,7 @@ export function ToursModerationTab() {
             ? `Đã tự động xóa tour bị từ chối "${tour.title}".`
             : `Đã xóa tour bị từ chối "${tour.title}".`,
         });
+        if (detailTourId === tour.id) setDetailTourId(null);
       } catch (err) {
         const isNotFound =
           err &&
@@ -139,7 +243,7 @@ export function ToursModerationTab() {
         await load();
       }
     },
-    [load]
+    [load, detailTourId]
   );
 
   useEffect(() => {
@@ -166,26 +270,30 @@ export function ToursModerationTab() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [deleteTarget, deleting]);
 
+  const counts = useMemo(
+    () => ({
+      all: tours.length,
+      pending: tours.filter((x) => x.status === 'pending_review' || x.status === 'draft').length,
+      revision: tours.filter((x) => Boolean(x.has_pending_revision)).length,
+      published: tours.filter((x) => x.status === 'published').length,
+      suspended: tours.filter((x) => x.status === 'suspended' || x.status === 'archived').length,
+      rejected: tours.filter((x) => x.status === 'rejected').length,
+    }),
+    [tours]
+  );
+
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return tours.filter((t) => {
-      if (
-        filter === 'review' &&
-        t.status !== 'pending_review' &&
-        t.status !== 'draft' &&
-        t.status !== 'rejected' &&
-        !t.has_pending_revision
-      ) {
+      if (filter === 'pending' && t.status !== 'pending_review' && t.status !== 'draft') {
         return false;
       }
+      if (filter === 'revision' && !t.has_pending_revision) return false;
       if (filter === 'published' && t.status !== 'published') return false;
-      if (
-        filter === 'inactive' &&
-        t.status !== 'suspended' &&
-        t.status !== 'archived'
-      ) {
+      if (filter === 'suspended' && t.status !== 'suspended' && t.status !== 'archived') {
         return false;
       }
-      const q = search.trim().toLowerCase();
+      if (filter === 'rejected' && t.status !== 'rejected') return false;
       if (!q) return true;
       return (
         (t.title || '').toLowerCase().includes(q) ||
@@ -236,8 +344,8 @@ export function ToursModerationTab() {
     action: 'publish' | 'reject' | 'suspend' | 'reinstate' | 'archive'
   ) => {
     if (busyRef.current) return;
-    const note = notes[tour.id] || '';
-    if (action === 'reject' && !note.trim()) {
+    const note = (notes[tour.id] || '').trim();
+    if (action === 'reject' && !note) {
       setMsg({ ok: false, text: 'Bắt buộc nhập lý do khi từ chối xuất bản tour.' });
       return;
     }
@@ -252,7 +360,7 @@ export function ToursModerationTab() {
     try {
       await adminFetch(`/api/v1/admin/tours/${tour.id}/moderate`, {
         method: 'PATCH',
-        body: JSON.stringify({ action, notes: note.trim() || undefined }),
+        body: JSON.stringify({ action, notes: note || undefined }),
       });
       setMsg({
         ok: true,
@@ -314,6 +422,7 @@ export function ToursModerationTab() {
             ? `Đã xóa tour "${deleteTarget.title}" và hủy/tạo hoàn tiền cho ${cancelled} đơn đặt liên quan.`
             : `Đã xóa tour "${deleteTarget.title}".`,
       });
+      if (detailTourId === deleteTarget.id) setDetailTourId(null);
       setDeleteTarget(null);
       setConfirmTitle('');
       setDeleteReason('');
@@ -325,75 +434,170 @@ export function ToursModerationTab() {
     }
   };
 
-  const filterTabs: Array<{ id: TourFilter; label: string }> = [
-    { id: 'all', label: `Tất cả (${tours.length})` },
-    {
-      id: 'review',
-      label: `Cần duyệt (${
-        tours.filter(
-          (x) =>
-            x.status === 'pending_review' ||
-            x.status === 'draft' ||
-            x.status === 'rejected' ||
-            x.has_pending_revision
-        ).length
-      })`,
-    },
-    {
-      id: 'published',
-      label: `Đang mở (${tours.filter((x) => x.status === 'published').length})`,
-    },
-    {
-      id: 'inactive',
-      label: `Đình chỉ / Lưu trữ (${
-        tours.filter((x) => x.status === 'suspended' || x.status === 'archived').length
-      })`,
-    },
+  const tabItems: Array<{ id: TourFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: counts.all },
+    { id: 'pending', label: 'Chờ duyệt', count: counts.pending },
+    { id: 'revision', label: 'Bản sửa đổi', count: counts.revision },
+    { id: 'published', label: 'Đang phát hành', count: counts.published },
+    { id: 'suspended', label: 'Tạm đình chỉ', count: counts.suspended },
+    { id: 'rejected', label: 'Từ chối', count: counts.rejected },
   ];
 
+  const renderAiBox = (tourId: string) => {
+    const ai = aiReviews[tourId];
+    if (!ai) return null;
+    const riskCls =
+      ai.risk_level === 'high'
+        ? 'bg-danger-soft text-danger border-danger-border'
+        : ai.risk_level === 'medium'
+          ? 'bg-warning-soft text-warning-strong border-warning-border'
+          : 'bg-success-soft text-success-strong border-success-border';
+    return (
+      <div className="rounded-xl border border-accent-border bg-accent-soft/45 p-4 text-xs space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-bold text-accent">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Gợi ý rà soát AI (Admin tự quyết định)</span>
+          </span>
+          <span className={`px-2 py-0.5 rounded-full border font-semibold uppercase text-[10px] ${riskCls}`}>
+            Rủi ro: {ai.risk_level}
+          </span>
+        </div>
+        <p className="text-ink-body leading-relaxed">{ai.summary}</p>
+        {(ai.warnings || []).length > 0 && (
+          <ul className="list-disc pl-4 text-warning-strong space-y-0.5">
+            {ai.warnings.map((w: string, i: number) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        )}
+        {(ai.suggestions || []).length > 0 && (
+          <ul className="list-disc pl-4 text-ink-muted space-y-0.5">
+            {ai.suggestions.map((s: string, i: number) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
+
+  const renderRevisionDiff = (tour: any, isBusy: boolean) => {
+    if (!tour.has_pending_revision) return null;
+    const entries = Object.entries(tour.pending_changes || {});
+    return (
+      <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-4 text-xs space-y-3">
+        <p className="font-bold text-warning-strong">
+          Đề xuất sửa đổi đang chờ duyệt (tour tạm ẩn khỏi khách hàng):
+        </p>
+        {entries.length === 0 ? (
+          <p className="text-ink-muted italic">Không có khác biệt trường dữ liệu nào được ghi nhận.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {entries.map(([k, v]) => (
+              <div
+                key={k}
+                className="p-3 rounded-xl bg-surface border border-border-warm space-y-1.5 break-words"
+              >
+                <p className="font-bold text-accent text-[11px]">{FIELD_LABELS[k] || k}</p>
+                <p className="text-[11px] text-ink-muted">
+                  <span className="font-semibold text-ink-body">Bản hiện tại:</span>{' '}
+                  {formatFieldValue(k, tour.original_values?.[k])}
+                </p>
+                <p className="text-[11px] text-ink font-medium">
+                  <span className="font-semibold text-success-strong">Đề xuất mới:</span>{' '}
+                  {formatFieldValue(k, v)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            variant="moss"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => void handleRevision(tour, 'approve')}
+            leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+          >
+            Chấp thuận cập nhật
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => void handleRevision(tour, 'reject')}
+            leftIcon={<XCircle className="w-3.5 h-3.5" />}
+          >
+            Từ chối cập nhật (giữ bản cũ)
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 tab-enter">
       <PageHeader
         eyebrow="Chất lượng nội dung"
-        title="Kiểm duyệt trải nghiệm & Bản sửa"
-        description="Phê duyệt tour mới, duyệt bản cập nhật (từ chối sẽ giữ bản gốc), hoặc xóa tour bị từ chối (tự động xóa sau 10 giây) / xóa chủ quan có xác nhận tên tour."
+        title="Duyệt tour trải nghiệm"
+        description="Phê duyệt tour mới, so sánh bản sửa đổi nội dung, kích hoạt AI rà soát, tạm đình chỉ/khôi phục hoặc xóa tour (yêu cầu nhập đúng tên tour khi xóa chủ quan)."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+          >
+            Làm mới
+          </Button>
+        }
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
-      <div className="rounded-2xl border border-border-warm bg-surface p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
-        <div className="flex flex-wrap gap-1.5">
-          {filterTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setFilter(t.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                filter === t.id
-                  ? 'bg-accent text-white'
-                  : 'bg-surface-muted text-ink-muted hover:text-ink'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      {/* Filter & Search Bar */}
+      <Card padding="sm" className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <FilterTabs
+          items={tabItems}
+          value={filter}
+          onChange={setFilter}
+          variant="moss"
+          ariaLabel="Lọc trạng thái tour trải nghiệm"
+        />
 
-        <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative w-full xl:w-72 shrink-0">
+          <Search
+            className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm tên tour, xưởng, nghề..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+            placeholder="Tìm tên tour, làng nghề, nhóm nghề..."
+            aria-label="Tìm kiếm tour trải nghiệm"
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
           />
         </div>
-      </div>
+      </Card>
 
-      {filtered.length === 0 ? (
+      {loading && tours.length === 0 ? (
+        <div className="space-y-3.5">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-36 w-full rounded-2xl" />
+          ))}
+        </div>
+      ) : error ? (
+        <ErrorState
+          title="Không tải được danh sách tour"
+          message={error}
+          onRetry={() => void load()}
+        />
+      ) : filtered.length === 0 ? (
         <EmptyState
-          title="Không có trải nghiệm nào khớp bộ lọc"
+          title="Không có tour trải nghiệm nào khớp bộ lọc"
           hint="Chọn nhóm trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
@@ -406,134 +610,173 @@ export function ToursModerationTab() {
                 : null;
 
             return (
-              <div
+              <Card
                 key={t.id}
-                className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] space-y-4"
+                padding="md"
+                className="space-y-4 hover:border-border-strong transition-colors"
               >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display font-bold text-lg text-ink">{t.title}</span>
-                      <StatusPill status={t.status} />
-                      {t.has_pending_revision && (
-                        <span className="px-2 py-0.5 rounded-full bg-warning-soft text-warning-strong text-[11px] font-semibold">
-                          Cập nhật chờ duyệt
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  {/* Left: Thumbnail + Summary */}
+                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                    <TourThumbnail src={t.image_url} title={t.title} craft={t.craft} />
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-display font-bold text-lg text-ink leading-snug">
+                          {t.title}
+                        </h3>
+                        <StatusPill status={t.status} />
+                        {t.has_pending_revision && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-semibold">
+                            Bản sửa đổi chờ duyệt
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+                        <strong className="text-ink-body">{t.provider_name || '—'}</strong>
+                        <span className="px-2 py-0.5 rounded-full bg-surface-muted text-ink-body font-medium text-[11px]">
+                          {t.craft}
                         </span>
-                      )}
+                        <span className="font-mono font-bold text-accent tabular-nums">
+                          {formatVND(t.price_per_person)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
+                          {t.duration_minutes} phút
+                        </span>
+                        {t.max_capacity && (
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Users className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                            Tối đa {t.max_capacity} khách
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-xs text-ink-muted">
-                      <strong className="text-ink-body">{t.provider_name}</strong> · Nghề {t.craft} ·{' '}
-                      <span className="font-mono font-semibold text-accent">
-                        {formatVND(t.price_per_person)}
-                      </span>{' '}
-                      · {t.duration_minutes} phút
-                    </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {t.status !== 'rejected' && (
-                      <input
-                        type="text"
-                        value={notes[t.id] || ''}
-                        onChange={(e) => setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
-                        placeholder="Ghi chú kiểm duyệt / lý do..."
-                        className="h-10 px-3 rounded-xl border border-border text-xs bg-canvas text-ink min-w-[190px]"
-                      />
-                    )}
-
-                    {!t.has_pending_revision &&
-                      (t.status === 'pending_review' || t.status === 'draft') && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleModerate(t, 'publish')}
-                            className="h-10 px-3.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Duyệt xuất bản</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleModerate(t, 'reject')}
-                            className="h-10 px-3 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>Từ chối</span>
-                          </button>
-                        </>
+                  {/* Right: Notes + Controls */}
+                  <div className="flex flex-col gap-2 shrink-0 xl:items-end">
+                    <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                      {t.status !== 'rejected' && (
+                        <input
+                          type="text"
+                          value={notes[t.id] || ''}
+                          onChange={(e) => setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                          placeholder="Ghi chú / lý do từ chối..."
+                          aria-label={`Ghi chú kiểm duyệt cho tour ${t.title}`}
+                          className="h-9 px-3 rounded-xl border border-border text-xs bg-canvas text-ink min-w-[190px] flex-1 sm:flex-none placeholder:text-ink-muted"
+                        />
                       )}
 
-                    {t.status === 'published' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleModerate(t, 'suspend')}
-                        className="h-10 px-3 rounded-xl bg-warning-solid disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDetailTourId(t.id)}
+                        leftIcon={<Eye className="w-3.5 h-3.5" />}
                       >
-                        <PauseCircle className="w-3.5 h-3.5" />
-                        <span>Tạm đình chỉ</span>
-                      </button>
-                    )}
+                        Xem
+                      </Button>
 
-                    {t.status === 'suspended' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleModerate(t, 'reinstate')}
-                        className="h-10 px-3.5 rounded-xl bg-success-strong disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Khôi phục</span>
-                      </button>
-                    )}
+                      {t.status !== 'rejected' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={aiLoadingId === t.id}
+                          loading={aiLoadingId === t.id}
+                          onClick={() => void handleAiReview(t)}
+                          className="border-accent-border bg-accent-soft/60 text-accent hover:bg-accent-soft"
+                          leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                        >
+                          {aiLoadingId === t.id ? 'Đang rà soát...' : 'AI rà soát'}
+                        </Button>
+                      )}
+                    </div>
 
-                    {t.status !== 'rejected' && (
-                      <button
-                        type="button"
-                        disabled={aiLoadingId === t.id}
-                        onClick={() => void handleAiReview(t)}
-                        className="h-10 px-3 rounded-xl border border-accent-border bg-accent-soft hover:bg-accent/15 disabled:opacity-60 text-accent text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>{aiLoadingId === t.id ? 'Đang rà soát...' : 'AI rà soát'}</span>
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                      {!t.has_pending_revision &&
+                        (t.status === 'pending_review' || t.status === 'draft') && (
+                          <>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleModerate(t, 'reject')}
+                              leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                            >
+                              Từ chối
+                            </Button>
+                            <Button
+                              variant="moss"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleModerate(t, 'publish')}
+                              leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                            >
+                              Duyệt
+                            </Button>
+                          </>
+                        )}
 
-                    {t.status !== 'archived' && t.status !== 'rejected' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleModerate(t, 'archive')}
-                        className="h-10 px-3 rounded-xl border border-border bg-canvas hover:border-accent disabled:opacity-50 text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                        <span>Lưu trữ</span>
-                      </button>
-                    )}
+                      {t.status === 'published' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleModerate(t, 'suspend')}
+                          className="border-warning-border bg-warning-soft text-warning-strong hover:bg-warning-soft"
+                          leftIcon={<PauseCircle className="w-3.5 h-3.5" />}
+                        >
+                          Tạm đình chỉ
+                        </Button>
+                      )}
 
-                    {t.status === 'rejected' ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleManualDeleteRejected(t)}
-                        className="h-10 px-3.5 rounded-xl bg-danger-strong hover:brightness-95 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa ngay</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => openSubjectiveDelete(t)}
-                        className="h-10 px-3 rounded-xl border border-danger-border bg-danger-soft hover:brightness-95 disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa tour</span>
-                      </button>
-                    )}
+                      {t.status === 'suspended' && (
+                        <Button
+                          variant="moss"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleModerate(t, 'reinstate')}
+                          leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                        >
+                          Khôi phục
+                        </Button>
+                      )}
+
+                      {t.status !== 'archived' && t.status !== 'rejected' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleModerate(t, 'archive')}
+                          leftIcon={<Archive className="w-3.5 h-3.5" />}
+                        >
+                          Lưu trữ
+                        </Button>
+                      )}
+
+                      {t.status === 'rejected' ? (
+                        <Button
+                          variant="crimson"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleManualDeleteRejected(t)}
+                          leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                        >
+                          Xóa ngay
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => openSubjectiveDelete(t)}
+                          leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                        >
+                          Xóa
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -543,7 +786,7 @@ export function ToursModerationTab() {
                       <Clock className="w-4 h-4 shrink-0" />
                       <span>
                         Tour bị từ chối · Tự động xóa sau{' '}
-                        <strong className="font-mono text-sm">
+                        <strong className="font-mono text-sm tabular-nums">
                           {remainingSecs !== null ? `${remainingSecs}s` : '10s'}
                         </strong>
                         {t.review_notes ? ` — Lý do: ${t.review_notes}` : ''}
@@ -552,93 +795,191 @@ export function ToursModerationTab() {
                   </div>
                 )}
 
-                {aiReviews[t.id] && (
-                  <div className="rounded-xl border border-accent-border bg-accent-soft/40 p-4 text-xs space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-accent">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Gợi ý rà soát từ AI (Admin tự quyết định)</span>
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
-                          aiReviews[t.id].risk_level === 'high'
-                            ? 'bg-danger-soft text-danger'
-                            : aiReviews[t.id].risk_level === 'medium'
-                              ? 'bg-warning-soft text-warning-strong'
-                              : 'bg-success-soft text-success-strong'
-                        }`}
-                      >
-                        Rủi ro: {aiReviews[t.id].risk_level}
-                      </span>
-                    </div>
-                    <p className="text-ink-body">{aiReviews[t.id].summary}</p>
-                    {(aiReviews[t.id].warnings || []).length > 0 && (
-                      <ul className="list-disc pl-4 text-warning-strong space-y-0.5">
-                        {aiReviews[t.id].warnings.map((w: string, i: number) => (
-                          <li key={i}>{w}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {(aiReviews[t.id].suggestions || []).length > 0 && (
-                      <ul className="list-disc pl-4 text-ink-muted space-y-0.5">
-                        {aiReviews[t.id].suggestions.map((s: string, i: number) => (
-                          <li key={i}>{s}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-
-                {t.has_pending_revision && (
-                  <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-4 text-xs space-y-3">
-                    <p className="font-bold text-warning-strong">
-                      Đề xuất cập nhật đang chờ duyệt (tour đang tạm ẩn khỏi khách hàng):
-                    </p>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {Object.entries(t.pending_changes || {}).map(([k, v]) => (
-                        <div
-                          key={k}
-                          className="p-2.5 rounded-lg bg-surface border border-border-warm space-y-1 break-words"
-                        >
-                          <p className="font-bold text-accent text-[11px]">
-                            {FIELD_LABELS[k] || k}
-                          </p>
-                          <p className="text-[11px] text-ink-muted">
-                            <span className="font-semibold">Bản hiện tại:</span>{' '}
-                            {formatFieldValue(k, t.original_values?.[k])}
-                          </p>
-                          <p className="text-[11px] text-ink font-medium">
-                            <span className="font-semibold text-success-strong">Đề xuất mới:</span>{' '}
-                            {formatFieldValue(k, v)}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleRevision(t, 'approve')}
-                        className="h-9 px-3.5 rounded-xl bg-success-strong disabled:opacity-50 text-white font-semibold cursor-pointer"
-                      >
-                        Chấp thuận cập nhật
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleRevision(t, 'reject')}
-                        className="h-9 px-3.5 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger font-semibold cursor-pointer"
-                      >
-                        Từ chối cập nhật (giữ bản cũ)
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+                {renderAiBox(t.id)}
+                {renderRevisionDiff(t, isBusy)}
+              </Card>
             );
           })}
         </div>
       )}
+
+      {/* Detail Modal */}
+      <Modal
+        open={Boolean(detailTour)}
+        onClose={() => setDetailTourId(null)}
+        title={detailTour?.title || 'Chi tiết tour'}
+        description={
+          detailTour ? `${detailTour.provider_name || '—'} · Nghề ${detailTour.craft}` : undefined
+        }
+        size="lg"
+        footer={
+          detailTour && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setDetailTourId(null)}>
+                Đóng
+              </Button>
+              {detailTour.status !== 'rejected' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={aiLoadingId === detailTour.id}
+                  loading={aiLoadingId === detailTour.id}
+                  onClick={() => void handleAiReview(detailTour)}
+                  className="border-accent-border bg-accent-soft/60 text-accent"
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                >
+                  AI rà soát
+                </Button>
+              )}
+              {!detailTour.has_pending_revision &&
+                (detailTour.status === 'pending_review' || detailTour.status === 'draft') && (
+                  <>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={busyTourId === detailTour.id}
+                      onClick={() => void handleModerate(detailTour, 'reject')}
+                      leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                    >
+                      Từ chối
+                    </Button>
+                    <Button
+                      variant="moss"
+                      size="sm"
+                      disabled={busyTourId === detailTour.id}
+                      onClick={() => void handleModerate(detailTour, 'publish')}
+                      leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                    >
+                      Duyệt xuất bản
+                    </Button>
+                  </>
+                )}
+            </>
+          )
+        }
+      >
+        {detailTour && (
+          <div className="space-y-4 text-xs">
+            <TourThumbnail
+              src={detailTour.image_url}
+              title={detailTour.title}
+              craft={detailTour.craft}
+              size="lg"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill status={detailTour.status} />
+              {detailTour.has_pending_revision && (
+                <span className="px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-semibold">
+                  Có bản sửa đổi chờ duyệt
+                </span>
+              )}
+              <span className="px-2.5 py-0.5 rounded-full bg-surface-muted font-mono font-bold text-accent tabular-nums">
+                {formatVND(detailTour.price_per_person)} / khách
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-surface-muted text-ink-body tabular-nums">
+                {detailTour.duration_minutes} phút
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-surface-muted text-ink-body tabular-nums">
+                Tối đa {detailTour.max_capacity ?? '—'} khách
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                Mô tả trải nghiệm
+              </p>
+              <p className="text-ink-body leading-relaxed whitespace-pre-line">
+                {detailTour.description || 'Chưa có mô tả chi tiết.'}
+              </p>
+            </div>
+
+            {(detailTour.highlights || []).length > 0 && (
+              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                  Điểm nổi bật
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-ink-body">
+                  {detailTour.highlights.map((h: string, i: number) => (
+                    <li key={i}>{h}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(detailTour.addons || []).length > 0 && (
+              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-gold" />
+                  Dịch vụ bổ sung (Add-ons)
+                </p>
+                <div className="space-y-1.5">
+                  {detailTour.addons.map((addon: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-border-warm"
+                    >
+                      <span className="font-medium text-ink">
+                        {addon.name || addon.title || `Dịch vụ #${idx + 1}`}
+                      </span>
+                      <span className="font-mono font-bold text-accent tabular-nums">
+                        {Number.isFinite(Number(addon.price))
+                          ? formatVND(Number(addon.price))
+                          : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {detailTour.group_discount_min_guests > 0 && detailTour.group_discount_percent > 0 && (
+              <div className="rounded-xl bg-moss-soft/70 border border-moss-border p-3 text-moss font-medium">
+                Ưu đãi nhóm: giảm{' '}
+                <strong className="font-mono tabular-nums">
+                  {detailTour.group_discount_percent}%
+                </strong>{' '}
+                từ{' '}
+                <strong className="font-mono tabular-nums">
+                  {detailTour.group_discount_min_guests}
+                </strong>{' '}
+                khách trở lên.
+              </div>
+            )}
+
+            {detailTour.review_notes && (
+              <div className="rounded-xl bg-cream/70 border border-border-warm p-3 text-ink-body">
+                <span className="font-semibold text-ink">Ghi chú kiểm duyệt trước:</span>{' '}
+                {detailTour.review_notes}
+              </div>
+            )}
+
+            {detailTour.status !== 'rejected' && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="modal-tour-notes"
+                  className="block text-[11px] font-semibold text-ink-body"
+                >
+                  Ghi chú / lý do kiểm duyệt
+                </label>
+                <input
+                  id="modal-tour-notes"
+                  type="text"
+                  value={notes[detailTour.id] || ''}
+                  onChange={(e) =>
+                    setNotes((prev) => ({ ...prev, [detailTour.id]: e.target.value }))
+                  }
+                  placeholder="Nhập ghi chú hoặc lý do từ chối..."
+                  className="w-full h-10 px-3 rounded-xl bg-canvas border border-border text-ink placeholder:text-ink-muted"
+                />
+              </div>
+            )}
+
+            {renderAiBox(detailTour.id)}
+            {renderRevisionDiff(detailTour, busyTourId === detailTour.id)}
+          </div>
+        )}
+      </Modal>
 
       {/* GitHub-style Exact Tour Name Delete Confirmation Modal */}
       {deleteTarget && (
@@ -716,21 +1057,24 @@ export function ToursModerationTab() {
               </div>
 
               <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   disabled={deleting}
                   onClick={() => setDeleteTarget(null)}
-                  className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
                 >
                   Hủy bỏ
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  variant="crimson"
+                  size="sm"
                   disabled={deleting || confirmTitle.trim() !== deleteTarget.title.trim()}
-                  className="px-4 min-h-10 py-2 rounded-xl bg-danger-strong disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
+                  loading={deleting}
+                  className="bg-danger-strong hover:brightness-95"
                 >
                   {deleting ? 'Đang xóa...' : 'Xác nhận xóa vĩnh viễn tour'}
-                </button>
+                </Button>
               </div>
             </div>
           </form>

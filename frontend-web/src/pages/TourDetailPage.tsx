@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Calendar, ChevronRight, Info, QrCode, ShieldCheck, Sparkles, Timer } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  ChevronRight,
+  Info,
+  QrCode,
+  ShieldCheck,
+  Sparkles,
+  Timer,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
@@ -8,6 +18,12 @@ import { calculateBookingTotal } from '../utils/workflow';
 import { ActiveBookingCard } from '../components/tour/ActiveBookingCard';
 import { BookingForm } from '../components/tour/BookingForm';
 import { TourInfoColumn } from '../components/tour/TourInfoColumn';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  StatusBadge,
+} from '../components/ui/DesignSystem';
 
 function SlotPreview({ slots }: { slots: TourSlot[] }) {
   if (slots.length === 0) {
@@ -20,7 +36,7 @@ function SlotPreview({ slots }: { slots: TourSlot[] }) {
   return (
     <div className="text-left space-y-2">
       <p className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
-        <Calendar className="w-3.5 h-3.5 text-accent" />
+        <Calendar className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
         <span>Lịch suất sắp tới (Giờ Việt Nam UTC+7)</span>
       </p>
       <ul className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
@@ -30,14 +46,14 @@ function SlotPreview({ slots }: { slots: TourSlot[] }) {
           return (
             <li
               key={s.id}
-              className="px-3.5 py-2.5 rounded-xl border border-border-warm bg-canvas flex items-center justify-between text-xs"
+              className="px-3.5 py-2.5 rounded-xl border border-border-warm bg-canvas flex items-center justify-between text-xs gap-2"
             >
-              <span className="font-semibold text-ink">
+              <span className="font-semibold text-ink truncate">
                 {formatSlotDate(s.date)} · {s.startTime}
               </span>
               <span
-                className={`font-mono font-medium ${
-                  closed ? 'text-ink-muted' : 'text-success-strong'
+                className={`font-mono font-medium shrink-0 tabular-nums ${
+                  closed ? 'text-ink-muted' : 'text-moss'
                 }`}
               >
                 {closed ? 'Đã kín / Khóa' : `Còn ${rem} chỗ`}
@@ -59,7 +75,7 @@ export function TourDetailPage({
   initialSlotId?: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, createBooking, loading } = useApp();
+  const { data, currentUser, createBooking, loading, error, refreshAll } = useApp();
 
   const tour = data.tours.find((t) => t.id === tourId);
   const provider = tour ? data.providers.find((p) => p.id === tour.providerId) : undefined;
@@ -106,6 +122,7 @@ export function TourDetailPage({
   const submittingRef = useRef(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
   const bookingIdemRef = useRef<{ sig: string; key: string } | null>(null);
+  const bookingCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!selectedSlotId && firstBookable) {
@@ -122,42 +139,55 @@ export function TourDetailPage({
     }
   }, [currentUser]);
 
+  const scrollToBooking = () => {
+    bookingCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   if (loading && (!tour || !provider)) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        <div className="h-4 w-52 rounded bg-surface-muted animate-pulse mb-6" />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10" aria-hidden="true">
+        <div className="skeleton h-4 w-52 rounded mb-6" />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          <div className="lg:col-span-7 space-y-6">
-            <div className="rounded-3xl aspect-[16/10] bg-surface-muted animate-pulse" />
-            <div className="h-9 w-3/4 rounded-xl bg-surface-muted animate-pulse" />
-            <div className="h-24 rounded-2xl bg-surface-muted/80 animate-pulse" />
+          <div className="lg:col-span-7 space-y-5">
+            <div className="skeleton rounded-3xl aspect-[16/10]" />
+            <div className="skeleton h-9 w-3/4 rounded-xl" />
+            <div className="skeleton h-10 w-full rounded-xl" />
+            <div className="skeleton h-32 rounded-2xl" />
           </div>
           <div className="lg:col-span-5">
-            <div className="h-80 rounded-3xl bg-surface-muted animate-pulse" />
+            <div className="skeleton h-96 rounded-3xl" />
           </div>
         </div>
       </div>
     );
   }
 
+  if (error && (!tour || !provider)) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-14">
+        <ErrorState
+          title="Không thể tải thông tin trải nghiệm"
+          message={error}
+          onRetry={() => {
+            void refreshAll();
+          }}
+        />
+      </div>
+    );
+  }
+
   if (!tour || !provider) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center">
-        <div className="rounded-2xl border border-border-warm bg-surface p-8 shadow-[var(--shadow-card)]">
-          <h1 className="font-display text-2xl font-bold text-ink">
-            Không tìm thấy trải nghiệm
-          </h1>
-          <p className="mt-2 text-sm text-ink-muted">
-            Trải nghiệm này có thể đã kết thúc đợt mở lịch hoặc đang được cập nhật nội dung.
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('/tours')}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold cursor-pointer"
-          >
-            Quay lại danh sách trải nghiệm
-          </button>
-        </div>
+      <div className="max-w-xl mx-auto px-4 py-16">
+        <EmptyState
+          title="Không tìm thấy trải nghiệm"
+          description="Trải nghiệm này có thể đã kết thúc đợt mở lịch hoặc đang được cập nhật nội dung."
+          action={
+            <Button variant="primary" size="md" onClick={() => onNavigate('/tours')}>
+              Quay lại danh sách trải nghiệm
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -273,16 +303,18 @@ export function TourDetailPage({
       ? (tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length).toFixed(1)
       : '';
 
+  const redirectTarget = `/tours/${tour.id}`;
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      {/* Editorial Breadcrumb */}
-      <nav aria-label="Đường dẫn" className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted mb-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-9">
+      {/* Breadcrumb back to /tours */}
+      <nav aria-label="Đường dẫn" className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted mb-5">
         <button
           type="button"
           onClick={() => onNavigate('/tours')}
           className="inline-flex items-center gap-1 font-medium text-ink-body hover:text-accent cursor-pointer"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Trải nghiệm</span>
         </button>
         <ChevronRight className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
@@ -298,34 +330,34 @@ export function TourDetailPage({
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* Left Column: Visual Story, Artisan Card, Highlights, Policies & Verified Reviews */}
+        {/* Left Column: Framed Hero, Tabs, Reviews, FAQ */}
         <TourInfoColumn
           tour={tour}
           provider={provider}
           onNavigate={onNavigate}
           avgRating={avgRating}
           tourReviews={tourReviews}
+          onScrollToBooking={scrollToBooking}
         />
 
-        {/* Right Column: Sticky Booking Studio */}
-        <div className="lg:col-span-5">
-          <div className="sticky top-24 rounded-3xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-card)]">
-            {/* Price & Group Discount Header */}
+        {/* Right Column: Sticky "Đặt trải nghiệm" Card */}
+        <div ref={bookingCardRef} id="booking-card" className="lg:col-span-5 scroll-mt-24">
+          <div className="lg:sticky lg:top-24 rounded-3xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-card)]">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border-warm">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Học phí trọn gói
+                <p className="text-[11px] font-bold uppercase tracking-wider text-moss">
+                  Đặt trải nghiệm
                 </p>
-                <p className="mt-1 font-display font-bold text-2xl sm:text-3xl text-ink tabular-nums">
+                <p className="mt-1 font-display font-bold text-2xl sm:text-3xl text-accent tabular-nums leading-tight">
                   {formatVND(tour.pricePerPerson)}
                   <span className="text-sm font-sans font-normal text-ink-muted"> / khách</span>
                 </p>
               </div>
               {tour.groupDiscountMinGuests && tour.groupDiscountPercent ? (
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gold-soft border border-gold-border text-gold text-xs font-semibold">
-                  <Sparkles className="w-3.5 h-3.5" />
+                <StatusBadge tone="gold">
+                  <Sparkles className="w-3 h-3 mr-1 inline" aria-hidden="true" />
                   Nhóm {tour.groupDiscountMinGuests}+ giảm {tour.groupDiscountPercent}%
-                </span>
+                </StatusBadge>
               ) : null}
             </div>
 
@@ -340,14 +372,38 @@ export function TourDetailPage({
                 <SlotPreview slots={slots} />
                 <div className="rounded-2xl bg-cream border border-border-warm p-4 text-xs text-ink-body space-y-2">
                   <p className="font-semibold text-ink flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-accent" />
-                    <span>Thông tin tham khảo</span>
+                    <Info className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                    <span>Đăng nhập để giữ chỗ ngay</span>
                   </p>
                   <p className="text-ink-muted leading-relaxed">
-                    Bạn đang xem thông tin chi tiết trải nghiệm, lịch suất dự kiến và đánh giá thực
-                    tế từ du khách. Để đặt suất, nhận vé QR ký số ES256 và tích dấu Hộ chiếu Di sản,
-                    hãy sử dụng cổng Du khách (User) tại trang chủ.
+                    Hãy đăng nhập bằng tài khoản Du khách để chọn suất, giữ chỗ miễn phí 15 phút,
+                    nhận vé QR ký số ES256 và sưu tầm ấn triện Hộ chiếu Di sản.
                   </p>
+                </div>
+                <div className="flex flex-col gap-2.5">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                    onClick={() =>
+                      onNavigate(`/auth?redirect=${encodeURIComponent(redirectTarget)}`)
+                    }
+                    className="w-full"
+                  >
+                    Đăng nhập để đặt trải nghiệm
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={() =>
+                      onNavigate(
+                        `/auth?tab=signup&role=customer&redirect=${encodeURIComponent(redirectTarget)}`
+                      )
+                    }
+                    className="w-full"
+                  >
+                    Chưa có tài khoản? Đăng ký Du khách
+                  </Button>
                 </div>
               </div>
             ) : currentUser.role !== 'customer' ? (
@@ -377,6 +433,8 @@ export function TourDetailPage({
                 setVisitorPhone={setVisitorPhone}
                 visitorCccd={visitorCccd}
                 setVisitorCccd={setVisitorCccd}
+                visitorEmail={visitorEmail}
+                setVisitorEmail={setVisitorEmail}
                 setCompanions={setCompanions}
                 companions={companions}
                 priceBreakdown={priceBreakdown}
@@ -386,18 +444,18 @@ export function TourDetailPage({
               />
             )}
 
-            {/* Micro Trust Footer inside Booking Card */}
+            {/* Micro Trust Footer */}
             <div className="mt-5 pt-4 border-t border-dashed border-border-warm grid grid-cols-3 gap-2 text-center text-[11px] text-ink-muted">
               <div className="flex flex-col items-center gap-1">
-                <Timer className="w-3.5 h-3.5 text-accent" />
+                <Timer className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
                 <span>Giữ chỗ 15p</span>
               </div>
               <div className="flex flex-col items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-accent" />
+                <ShieldCheck className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
                 <span>Hoàn 100% ≥48h</span>
               </div>
               <div className="flex flex-col items-center gap-1">
-                <QrCode className="w-3.5 h-3.5 text-accent" />
+                <QrCode className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
                 <span>Vé QR ES256</span>
               </div>
             </div>

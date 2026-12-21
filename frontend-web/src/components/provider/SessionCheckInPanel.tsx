@@ -73,7 +73,7 @@ export function SessionCheckInPanel({
                 </div>
                 <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-success transition-all duration-300"
+                    className="h-full rounded-full bg-moss transition-all duration-300"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -98,7 +98,7 @@ export function SessionCheckInPanel({
                         type="button"
                         disabled={busy}
                         onClick={() => onCheckIn(bk.id)}
-                        className="px-3 min-h-9 py-1 rounded-lg bg-night hover:bg-night-elevated disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-3 min-h-9 py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <QrCode className="w-3 h-3" />
                         <span>Check-in</span>

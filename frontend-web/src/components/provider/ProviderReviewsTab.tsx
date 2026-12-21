@@ -101,7 +101,7 @@ export function ProviderReviewsTab({
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-muted text-xs font-semibold text-ink tabular-nums">
-                  <Star className="w-3.5 h-3.5 fill-[#E5A034] text-[#E5A034]" />
+                  <Star className="w-3.5 h-3.5 fill-gold-bright text-gold-bright" />
                   {rev.rating}.0
                 </span>
               </div>
@@ -109,8 +109,8 @@ export function ProviderReviewsTab({
               <p className="text-sm text-ink-body leading-relaxed">{rev.comment}</p>
 
               {rev.providerReply ? (
-                <div className="pl-3.5 border-l-2 border-accent bg-cream/70 rounded-r-xl py-2.5 pr-3 text-xs text-ink-body">
-                  <span className="font-bold text-accent block mb-0.5">
+                <div className="pl-3.5 border-l-2 border-moss bg-moss-soft/50 rounded-r-xl py-2.5 pr-3 text-xs text-ink-body">
+                  <span className="font-bold text-moss block mb-0.5">
                     Phản hồi của xưởng:
                   </span>
                   {rev.providerReply}

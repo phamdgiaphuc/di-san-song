@@ -1,10 +1,67 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, Lock, ShieldCheck, XCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  CreditCard,
+  Lock,
+  ShieldCheck,
+  Smartphone,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/business';
 import { useTripleClick } from '../utils/useTripleClick';
 import { QrCodeSvg } from '../components/QrCodeSvg';
+import { StatusBadge } from '../components/ui/DesignSystem';
+
+type PaymentMethodId = 'card' | 'momo' | 'zalopay' | 'vnpay';
+
+const PAYMENT_METHODS: Array<{
+  id: PaymentMethodId;
+  label: string;
+  subtitle: string;
+  badge: string;
+  badgeClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: 'card',
+    label: 'Thẻ tín dụng / ghi nợ',
+    subtitle: 'Visa, Mastercard, JCB, Napas',
+    badge: 'Card',
+    badgeClass: 'bg-info-soft text-info border-info-border',
+    icon: CreditCard,
+  },
+  {
+    id: 'momo',
+    label: 'Ví MoMo',
+    subtitle: 'Quét mã hoặc mở ứng dụng MoMo',
+    badge: 'MoMo',
+    badgeClass: 'bg-[#FCE4EC] text-[#A50064] border-[#F4B6CC]',
+    icon: Smartphone,
+  },
+  {
+    id: 'zalopay',
+    label: 'ZaloPay',
+    subtitle: 'Thanh toán nhanh qua ví ZaloPay',
+    badge: 'Zalo',
+    badgeClass: 'bg-[#E3F2FD] text-[#0068FF] border-[#B3DAFC]',
+    icon: Wallet,
+  },
+  {
+    id: 'vnpay',
+    label: 'VNPay / Chuyển khoản',
+    subtitle: 'VietQR ngân hàng nội địa 24/7',
+    badge: 'VietQR',
+    badgeClass: 'bg-moss-soft text-moss border-moss-border',
+    icon: Building2,
+  },
+];
 
 export function MockPayPage({
   orderRef,
@@ -18,7 +75,11 @@ export function MockPayPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
+  const [resultOutcome, setResultOutcome] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>('vnpay');
+  const [showDevOptions, setShowDevOptions] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,6 +114,8 @@ export function MockPayPage({
   }, [orderRef]);
 
   const triggerOutcome = async (status: 'PAID' | 'FAILED', simulateLate = false) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -61,6 +124,7 @@ export function MockPayPage({
         { method: 'POST', skipAuth: true }
       );
       await refreshAll();
+      setResultOutcome(res.outcome || 'failed');
       if (res.outcome === 'confirmed') {
         setResultMsg(
           'Webhook HMAC-SHA256 hợp lệ đã xác nhận thanh toán và phát hành vé QR Check-in ES256.'
@@ -75,6 +139,7 @@ export function MockPayPage({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý callback webhook.');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -86,129 +151,262 @@ export function MockPayPage({
   });
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+    <div className="max-w-lg mx-auto px-4 sm:px-6 py-8 sm:py-12 page-enter">
       <button
         type="button"
         onClick={() => onNavigate('/journey')}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-accent mb-4 cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-accent mb-4 transition-colors cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
         <span>Quay lại Hành trình</span>
       </button>
 
       <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-lift)]">
-        {/* Lacquer Security Header */}
-        <div className="bg-night text-white px-6 py-5 flex items-center justify-between gap-3">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.14em] uppercase text-night-accent">
-              <ShieldCheck className="w-4 h-4" />
-              <span>VietQR Payment Sandbox · Dev Only</span>
-            </div>
-            <h1 className="mt-1 font-display font-bold text-xl sm:text-2xl text-white">
-              Cổng xác thực giao dịch
-            </h1>
+        {/* Refined Top Accent Bar & Centered Header */}
+        <div className="h-1.5 bg-gradient-to-r from-burgundy via-accent to-gold-bright" aria-hidden="true" />
+        <div className="px-6 pt-6 pb-5 border-b border-border-warm bg-cream/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.12em] uppercase text-moss">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Sandbox · Dev Only</span>
+            </span>
+            <span className="px-2.5 py-0.5 rounded-lg bg-sidebar text-gold-bright font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+              <Lock className="w-3 h-3" />
+              HMAC-SHA256
+            </span>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-mono text-[11px] text-[#F0C66F] inline-flex items-center gap-1">
-            <Lock className="w-3 h-3" />
-            HMAC-SHA256
-          </span>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-ink text-center">
+            Thanh toán
+          </h1>
+          <p className="mt-1 text-xs text-ink-muted text-center">
+            Xác thực giao dịch mô phỏng ký số từ server (MOCK_GATEWAY_SECRET)
+          </p>
         </div>
 
-        <div className="p-6 sm:p-7">
-          <p className="text-xs text-ink-muted leading-relaxed">
-            Mô phỏng callback webhook ký số từ server thanh toán (`MOCK_GATEWAY_SECRET`), tuyệt đối
-            không lộ khóa bí mật xuống trình duyệt khách hàng.
-          </p>
-
+        <div className="p-6 sm:p-7 space-y-5">
           {loading ? (
-            <div className="mt-6 space-y-3">
-              <div className="h-36 rounded-2xl bg-surface-muted animate-pulse" />
-              <div className="h-11 rounded-xl bg-surface-muted animate-pulse" />
+            <div className="space-y-3" aria-hidden="true">
+              <div className="skeleton h-20 w-full rounded-2xl" />
+              <div className="skeleton h-32 w-full rounded-2xl" />
+              <div className="skeleton h-12 w-full rounded-xl" />
             </div>
           ) : error ? (
-            <div
-              role="alert"
-              className="mt-6 text-xs sm:text-sm text-danger bg-danger-soft border border-danger-border p-4 rounded-2xl"
-            >
-              {error}
+            <div className="space-y-4">
+              <div
+                role="alert"
+                className="text-xs sm:text-sm text-danger bg-danger-soft border border-danger-border p-4 rounded-2xl leading-relaxed"
+              >
+                {error}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('/journey')}
+                className="w-full min-h-11 rounded-xl border border-border bg-surface hover:border-accent text-xs font-semibold text-ink cursor-pointer"
+              >
+                Quay lại Hành trình của tôi
+              </button>
             </div>
           ) : info ? (
-            <div className="mt-5 space-y-5">
-              {/* Receipt & Simulated QR */}
-              <div className="rounded-2xl bg-canvas border border-border-warm p-4 flex flex-col sm:flex-row items-center gap-4">
-                <div className="select-none" {...qrTripleClick}>
+            <>
+              {/* Prominent Total Amount (ref-2.png) */}
+              <div className="text-center rounded-2xl bg-canvas border border-border-warm px-5 py-4 space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Tổng tiền
+                </p>
+                <p className="font-display font-bold text-3xl sm:text-4xl text-accent tabular-nums">
+                  {formatVND(info.amount)}
+                </p>
+              </div>
+
+              {/* Order Summary & Simulated QR (preserving useTripleClick) */}
+              <div className="rounded-2xl bg-canvas/80 border border-border-warm p-4 flex flex-col sm:flex-row items-center gap-4">
+                <div className="select-none shrink-0" {...qrTripleClick}>
                   <QrCodeSvg
                     value={`VIETQR:${info.order_ref}:${info.amount}`}
-                    size={108}
+                    size={104}
                   />
                 </div>
                 <div className="flex-1 w-full space-y-2 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="text-ink-muted">Mã giao dịch</span>
-                    <span className="font-mono font-semibold text-ink">{info.order_ref}</span>
+                    <span className="font-mono font-semibold text-ink break-all text-right">
+                      {info.order_ref}
+                    </span>
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-ink-muted">Mã đơn đặt chỗ</span>
                     <span className="font-mono font-bold text-ink">{info.booking_code}</span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted">Trạng thái hiện tại</span>
-                    <span className="px-2 py-0.5 rounded-full bg-surface-muted font-mono font-semibold text-ink">
-                      {info.booking_status}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-dashed border-border flex justify-between items-baseline">
-                    <span className="font-semibold text-ink">Số tiền thanh toán</span>
-                    <span className="font-mono font-bold text-lg text-accent">
-                      {formatVND(info.amount)}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-ink-muted">Trạng thái</span>
+                    <StatusBadge tone="neutral">{info.booking_status}</StatusBadge>
                   </div>
                 </div>
               </div>
 
               {resultMsg ? (
-                <div className="rounded-2xl border border-success-border bg-success-soft p-5 text-sm text-success-strong space-y-3.5">
-                  <p className="font-medium leading-relaxed">{resultMsg}</p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/journey')}
-                    className="w-full h-11 rounded-xl bg-success-strong hover:bg-success-hover text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-                  >
-                    Xem vé QR trong Hành trình của tôi →
-                  </button>
-                </div>
+                resultOutcome === 'confirmed' ? (
+                  <div className="rounded-2xl border border-moss-border bg-moss-soft/80 p-5 text-sm space-y-4">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
+                      <p className="font-medium leading-relaxed text-ink">{resultMsg}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/journey')}
+                      className="w-full min-h-11 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Xem vé QR trong Hành trình của tôi →
+                    </button>
+                  </div>
+                ) : resultOutcome === 'late_payment' ? (
+                  <div className="rounded-2xl border border-warning-border bg-warning-soft p-5 text-sm space-y-4">
+                    <div className="flex items-start gap-2.5">
+                      <Clock className="w-5 h-5 text-warning-strong shrink-0 mt-0.5" />
+                      <p className="font-medium leading-relaxed text-warning-strong">{resultMsg}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/journey')}
+                      className="w-full min-h-11 rounded-xl bg-[#8F6314] hover:bg-[#734F10] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Xem trạng thái hoàn tiền trong Hành trình →
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-danger-border bg-danger-soft p-5 text-sm space-y-4">
+                    <div className="flex items-start gap-2.5">
+                      <XCircle className="w-5 h-5 text-danger shrink-0 mt-0.5" />
+                      <p className="font-medium leading-relaxed text-danger">{resultMsg}</p>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResultMsg(null);
+                          setResultOutcome(null);
+                        }}
+                        className="flex-1 min-h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                      >
+                        Thử thanh toán lại
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/journey')}
+                        className="flex-1 min-h-11 rounded-xl border border-border bg-surface hover:border-accent text-ink text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                      >
+                        Quay lại Hành trình
+                      </button>
+                    </div>
+                  </div>
+                )
               ) : (
-                <div className="space-y-2.5">
+                <>
+                  {/* 4 Client-side Payment Method Radio Cards (ref-2.png + G-08) */}
+                  <fieldset className="space-y-2.5">
+                    <legend className="text-xs font-bold text-ink mb-1">
+                      Chọn phương thức thanh toán
+                    </legend>
+                    <div className="space-y-2">
+                      {PAYMENT_METHODS.map((pm) => {
+                        const Icon = pm.icon;
+                        const active = selectedMethod === pm.id;
+                        return (
+                          <label
+                            key={pm.id}
+                            className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                              active
+                                ? 'border-accent bg-accent-soft/45 shadow-2xs'
+                                : 'border-border-warm bg-surface hover:border-border-strong'
+                            }`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0">
+                              <input
+                                type="radio"
+                                name="payment_method"
+                                value={pm.id}
+                                checked={active}
+                                onChange={() => setSelectedMethod(pm.id)}
+                                className="w-4 h-4 accent-[#9E2A2B] shrink-0"
+                              />
+                              <span
+                                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${pm.badgeClass}`}
+                              >
+                                <Icon className="w-4 h-4" />
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-sm font-semibold text-ink leading-tight">
+                                  {pm.label}
+                                </span>
+                                <span className="block text-[11px] text-ink-muted truncate">
+                                  {pm.subtitle}
+                                </span>
+                              </span>
+                            </span>
+                            <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-cream text-[10px] font-mono font-semibold text-ink-muted shrink-0">
+                              {pm.badge}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-ink-muted italic leading-snug pt-0.5">
+                      Lưu ý: Lựa chọn phương thức chỉ là mô phỏng giao diện (UI) — thanh toán được
+                      xác nhận qua webhook HMAC của cổng thử nghiệm.
+                    </p>
+                  </fieldset>
+
+                  {/* Primary Crimson CTA */}
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => triggerOutcome('PAID', false)}
-                    className="w-full h-12 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                    className="w-full min-h-12 py-3 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[var(--shadow-card)] transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Xác nhận Thanh toán thành công (Webhook PAID)</span>
+                    <span>{busy ? 'Đang xử lý giao dịch...' : 'Thanh toán ngay'}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => triggerOutcome('PAID', true)}
-                    className="w-full h-11 rounded-xl border border-warning-border bg-warning-soft hover:brightness-95 disabled:opacity-60 text-warning-strong text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Clock className="w-4 h-4" />
-                    <span>Giả lập thanh toán trễ &gt;15 phút (Tự tạo Refund)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => triggerOutcome('FAILED', false)}
-                    className="w-full h-11 rounded-xl border border-danger-border bg-danger-soft hover:brightness-95 disabled:opacity-60 text-danger text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <XCircle className="w-4 h-4" />
-                    <span>Giả lập giao dịch thất bại (Webhook FAILED)</span>
-                  </button>
-                </div>
+
+                  {/* Collapsible Secondary Dev Simulation Controls */}
+                  <div className="pt-2 border-t border-dashed border-border">
+                    <button
+                      type="button"
+                      onClick={() => setShowDevOptions((v) => !v)}
+                      aria-expanded={showDevOptions}
+                      className="w-full flex items-center justify-between text-xs font-semibold text-ink-muted hover:text-ink py-1.5 cursor-pointer"
+                    >
+                      <span>Tùy chọn mô phỏng nâng cao (Dev)</span>
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${showDevOptions ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+
+                    {showDevOptions && (
+                      <div className="mt-2.5 space-y-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => triggerOutcome('PAID', true)}
+                          className="w-full min-h-10 py-2 rounded-xl border border-warning-border bg-warning-soft hover:brightness-95 disabled:opacity-60 text-warning-strong text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Mô phỏng thanh toán trễ (&gt;15 phút · Tự tạo Refund)</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => triggerOutcome('FAILED', false)}
+                          className="w-full min-h-10 py-2 rounded-xl border border-danger-border bg-danger-soft hover:brightness-95 disabled:opacity-60 text-danger text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Mô phỏng thất bại (FAILED)</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
-            </div>
+            </>
           ) : null}
         </div>
       </div>

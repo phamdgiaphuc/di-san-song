@@ -29,7 +29,7 @@ export function CraftReturnQueuePanel({
   return (
     <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
       <div className="flex items-start gap-3">
-        <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+        <span className="w-10 h-10 rounded-xl bg-moss-soft text-moss flex items-center justify-center shrink-0">
           <PackageCheck className="w-5 h-5" />
         </span>
         <div>
@@ -138,7 +138,7 @@ export function CraftReturnQueuePanel({
                         setSavingId(null);
                       }
                     }}
-                    className="md:col-span-2 h-10 px-3 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="md:col-span-2 h-10 px-3 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     {savingId === bk.id ? (
                       'Đang lưu...'

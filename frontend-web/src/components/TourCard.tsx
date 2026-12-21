@@ -1,16 +1,17 @@
 import React from 'react';
-import { ArrowUpRight, Calendar, Clock, MapPin, Sparkles, Star } from 'lucide-react';
+import { ArrowUpRight, Calendar, Clock, MapPin, Sparkles } from 'lucide-react';
 import type { Provider, Review, Tour, TourSlot } from '../types/domain';
 import { formatDuration, formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import { CraftGlyph, CraftImage } from './HeritageVisuals';
+import { StarRating } from './ui/DesignSystem';
 
 function SeatsPill({ openSeats }: { openSeats: number }) {
   const tone =
     openSeats === 0
-      ? 'bg-neutral-soft text-ink-muted'
+      ? 'bg-neutral-soft text-ink-muted border border-border-warm'
       : openSeats <= 5
-        ? 'bg-warning-soft text-warning-strong border border-warning-border/60'
-        : 'bg-success-soft text-success-strong border border-success-border/60';
+        ? 'bg-warning-soft text-warning-strong border border-warning-border/70'
+        : 'bg-moss-soft text-moss border border-moss-border/70';
   const label =
     openSeats === 0
       ? 'Tạm hết suất'
@@ -18,7 +19,7 @@ function SeatsPill({ openSeats }: { openSeats: number }) {
         ? `Chỉ còn ${openSeats} chỗ`
         : `Còn ${openSeats} chỗ`;
   return (
-    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums ${tone}`}>
+    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap ${tone}`}>
       {label}
     </span>
   );
@@ -40,9 +41,7 @@ export function TourCard({
   const tourReviews = reviews.filter((r) => r.tourId === tour.id);
   const avgRating =
     tourReviews.length > 0
-      ? (
-          tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length
-        ).toFixed(1)
+      ? tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length
       : null;
 
   const tourOpenSlots = slots
@@ -65,9 +64,9 @@ export function TourCard({
         e.preventDefault();
         onNavigate(`/tours/${tour.id}`);
       }}
-      className="group flex flex-col rounded-2xl bg-surface border border-border-warm overflow-hidden shadow-[var(--shadow-soft)] transition-all duration-300 ease-out hover:-translate-y-1 hover:border-border-strong hover:shadow-[var(--shadow-lift)]"
+      className="group flex flex-col rounded-2xl bg-surface-elevated border border-border-warm overflow-hidden shadow-[var(--shadow-soft)] transition-all duration-300 ease-out hover:-translate-y-1 hover:border-border-strong hover:shadow-[var(--shadow-lift)]"
     >
-      {/* Image & Editorial Badges */}
+      {/* Image & Craft Tag */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-parchment">
         <CraftImage
           src={tour.imageUrl}
@@ -76,28 +75,17 @@ export function TourCard({
           className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
         />
         <div
-          className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/15 to-transparent pointer-events-none"
+          className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/50 via-black/15 to-transparent pointer-events-none"
           aria-hidden="true"
         />
 
-        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/95 backdrop-blur-sm text-xs font-semibold text-accent shadow-xs border border-border-warm/60">
+        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/95 backdrop-blur-sm text-xs font-semibold text-moss shadow-xs border border-moss-border/70">
           <CraftGlyph craft={tour.craft} className="w-3.5 h-3.5" />
           <span>{tour.craft}</span>
         </span>
 
-        <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-night/80 backdrop-blur-sm text-xs font-semibold text-white tabular-nums">
-          <Star className="w-3.5 h-3.5 fill-[#F2B45A] text-[#F2B45A]" aria-hidden="true" />
-          {avgRating ? (
-            <span>
-              {avgRating} <span className="opacity-75 font-normal">({tourReviews.length})</span>
-            </span>
-          ) : (
-            <span>Mới</span>
-          )}
-        </span>
-
         {tour.groupDiscountMinGuests && tour.groupDiscountPercent ? (
-          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-soft/95 text-gold text-[11px] font-semibold shadow-xs">
+          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-soft/95 text-gold border border-gold-border/80 text-[11px] font-semibold shadow-xs">
             <Sparkles className="w-3 h-3" aria-hidden="true" />
             Nhóm {tour.groupDiscountMinGuests}+ giảm {tour.groupDiscountPercent}%
           </span>
@@ -106,14 +94,25 @@ export function TourCard({
 
       {/* Content */}
       <div className="flex flex-col flex-1 p-5">
-        <div className="flex items-center justify-between gap-2 text-xs font-medium text-accent">
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-moss">
           <span className="truncate">{provider?.name || 'Làng nghề truyền thống'}</span>
-          <ArrowUpRight className="w-4 h-4 shrink-0 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200" aria-hidden="true" />
+          <ArrowUpRight
+            className="w-4 h-4 shrink-0 text-accent opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200"
+            aria-hidden="true"
+          />
         </div>
 
         <h3 className="mt-1.5 font-display font-bold text-lg text-ink leading-snug line-clamp-2 group-hover:text-accent transition-colors">
           {tour.title}
         </h3>
+
+        <div className="mt-2">
+          <StarRating
+            rating={avgRating}
+            count={tourReviews.length}
+            size="sm"
+          />
+        </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-ink-muted">
           <span className="inline-flex items-center gap-1 min-w-0">
@@ -127,7 +126,7 @@ export function TourCard({
         </div>
 
         {nextSlot && (
-          <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-body bg-surface-muted/70 px-2.5 py-1 rounded-lg w-fit">
+          <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-body bg-cream px-2.5 py-1 rounded-lg w-fit border border-border-warm/60">
             <Calendar className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
             <span>
               Gần nhất: {formatSlotDate(nextSlot.date)} · {nextSlot.startTime}
@@ -142,7 +141,7 @@ export function TourCard({
                 Chi phí trải nghiệm
               </p>
               <p className="tabular-nums leading-none mt-1">
-                <span className="font-display font-bold text-xl text-ink">
+                <span className="font-display font-bold text-xl text-accent">
                   {formatVND(tour.pricePerPerson)}
                 </span>
                 <span className="ml-1 text-xs text-ink-muted">/ khách</span>

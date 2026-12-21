@@ -4,8 +4,10 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Mail,
   Phone,
   QrCode,
+  ShieldCheck,
   Stamp,
   Store,
   User as UserIcon,
@@ -17,7 +19,52 @@ import {
   type UserRole,
 } from '../types/domain';
 import { validateCccd, validatePhoneInput } from '../utils/auth';
-import { BrandSealIcon } from '../components/HeritageVisuals';
+import {
+  ConicalHatLotusArtwork,
+  LotusLogoIcon,
+  RiverBoatMotif,
+} from '../components/HeritageVisuals';
+import {
+  Button,
+  FormField,
+  Modal,
+  StatusBadge,
+} from '../components/ui/DesignSystem';
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.3-2.04 3.01l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.47 0-.72-.06-1.41-.19-2.08H12Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 22c2.76 0 5.07-.91 6.76-2.47l-3.3-2.56c-.91.61-2.08.98-3.46.98-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10 10 0 0 0 12 22Z"
+      />
+      <path
+        fill="#4A90E2"
+        d="M6.28 13.74A6 6 0 0 1 5.97 12c0-.6.11-1.19.31-1.74V7.62H2.87A10 10 0 0 0 2 12c0 1.61.39 3.14 1.07 4.38l3.21-2.64Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12 6.05c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.06 2.99 14.76 2 12 2a10 10 0 0 0-9.13 5.62l3.41 2.64C7.09 7.85 9.34 6.05 12 6.05Z"
+      />
+    </svg>
+  );
+}
+
+function FacebookMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" fill="#1877F2" />
+      <path
+        fill="#FFFFFF"
+        d="M13.4 18.5v-5.7h1.9l.3-2.2h-2.2V9.2c0-.64.18-1.08 1.1-1.08h1.18V6.14c-.2-.03-.9-.09-1.71-.09-1.7 0-2.86 1.04-2.86 2.94v1.61H9.2v2.2h1.91v5.7h2.29Z"
+      />
+    </svg>
+  );
+}
 
 export function AuthPage({
   initialTab = 'login',
@@ -34,6 +81,11 @@ export function AuthPage({
   const [tab, setTab] = useState<'login' | 'signup'>(initialTab);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+
+  // Role focus for storytelling panel & signup role
+  const [loginRoleFocus, setLoginRoleFocus] = useState<UserRole>(initialRole);
+  const [signupRole, setSignupRole] = useState<UserRole>(initialRole);
 
   // Login state
   const [loginPhone, setLoginPhone] = useState('');
@@ -42,7 +94,6 @@ export function AuthPage({
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Signup state
-  const [signupRole, setSignupRole] = useState<UserRole>(initialRole);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [cccd, setCccd] = useState('');
@@ -54,7 +105,7 @@ export function AuthPage({
   const [address, setAddress] = useState('');
   const [signupError, setSignupError] = useState<string | null>(null);
 
-  const activeFocusRole: UserRole = tab === 'signup' ? signupRole : initialRole;
+  const activeFocusRole: UserRole = tab === 'signup' ? signupRole : loginRoleFocus;
 
   const resolveRedirect = (role: UserRole, defaultTarget: string) => {
     if (
@@ -165,404 +216,619 @@ export function AuthPage({
   };
 
   const inputCls =
-    'w-full h-11 px-3.5 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent';
+    'w-full h-11 px-3.5 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent transition-colors';
+
+  const highlights =
+    activeFocusRole === 'provider'
+      ? [
+          {
+            icon: Store,
+            text: 'Quản lý trải nghiệm & mở lịch suất lặp định kỳ theo tuần',
+          },
+          {
+            icon: QrCode,
+            text: 'Quét mã QR ES256 điểm danh khách 1 chạm tại xưởng',
+          },
+          {
+            icon: CheckCircle2,
+            text: 'Theo dõi giao thành phẩm & đối soát doanh thu minh bạch',
+          },
+        ]
+      : [
+          {
+            icon: QrCode,
+            text: 'Giữ chỗ nguyên tử 15 phút & vé điện tử ký số ES256',
+          },
+          {
+            icon: Stamp,
+            text: 'Đóng ấn triện định danh tự động sau mỗi buổi trải nghiệm',
+          },
+          {
+            icon: CheckCircle2,
+            text: 'Mở khóa ưu đãi DISAN10 (3 nghề) & DISAN15 (5 con dấu)',
+          },
+        ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-      <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-lift)] grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Lacquer Heritage Story Panel */}
-        <aside className="lg:col-span-5 relative overflow-hidden bg-night text-white p-7 sm:p-9 flex flex-col justify-between gap-8">
-          <div className="absolute inset-0 lattice-light opacity-65 pointer-events-none" aria-hidden="true" />
-          <div
-            className="absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-accent/30 blur-3xl pointer-events-none"
-            aria-hidden="true"
-          />
+    <div className="relative overflow-hidden py-8 sm:py-12 px-4 sm:px-6 page-enter">
+      {/* Scenic warm heritage backdrop */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-cream via-canvas to-cream/70"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[56rem] h-[22rem] rounded-full bg-gold-bright/10 blur-3xl"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute bottom-0 inset-x-0 flex justify-center text-moss/40 opacity-50 overflow-hidden"
+        aria-hidden="true"
+      >
+        <RiverBoatMotif className="w-full max-w-4xl h-28 sm:h-36" />
+      </div>
 
-          <div className="relative">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
-              <BrandSealIcon className="w-3.5 h-3.5" />
-              <span>
+      <div className="relative max-w-5xl mx-auto">
+        <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-lift)] grid grid-cols-1 lg:grid-cols-12">
+          {/* Left Scenic Heritage Artwork Panel */}
+          <aside className="lg:col-span-5 relative overflow-hidden bg-gradient-to-b from-[#3A281E] via-[#2B1F19] to-[#211712] text-white p-6 sm:p-8 lg:p-9 flex flex-col justify-between gap-6">
+            <div className="absolute inset-0 lattice-light opacity-50 pointer-events-none" aria-hidden="true" />
+            <div
+              className="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-gold-bright/20 blur-3xl pointer-events-none"
+              aria-hidden="true"
+            />
+            <div
+              className="absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-accent/30 blur-3xl pointer-events-none"
+              aria-hidden="true"
+            />
+
+            <div className="relative space-y-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-[0.14em] text-night-accent uppercase">
+                <LotusLogoIcon className="w-4 h-3.5 text-night-accent" />
+                <span>
+                  {activeFocusRole === 'provider'
+                    ? 'Cổng Nghệ nhân · Provider'
+                    : 'Thành viên · Du khách'}
+                </span>
+              </div>
+
+              <h1 className="font-display font-bold text-2xl sm:text-3xl leading-snug text-white text-balance">
                 {activeFocusRole === 'provider'
-                  ? 'Cổng Nghệ nhân · Provider'
-                  : 'Thành viên · Du khách'}
-              </span>
+                  ? 'Gìn giữ & lan tỏa tinh hoa xưởng nghề Việt.'
+                  : 'Mở sổ Hộ chiếu Di sản, lưu dấu từng làng nghề.'}
+              </h1>
+
+              <p className="text-xs sm:text-sm text-night-text leading-relaxed">
+                {activeFocusRole === 'provider'
+                  ? 'Vận hành lịch trải nghiệm, đón khách bằng QR ký số và đối soát doanh thu trên một nền tảng duy nhất.'
+                  : 'Đặt suất trải nghiệm trực tiếp cùng nghệ nhân, nhận vé QR bảo mật và tích lũy ấn triện độc bản.'}
+              </p>
             </div>
 
-            <h1 className="mt-5 font-display font-bold text-2xl sm:text-3xl leading-snug text-white text-balance">
-              {activeFocusRole === 'provider'
-                ? 'Vận hành xưởng nghề truyền thống trên một nền tảng duy nhất.'
-                : 'Mở sổ Hộ chiếu Di sản, lưu dấu từng làng nghề Việt.'}
-            </h1>
+            {/* Conical Hat & Lotus Illustration */}
+            <div className="relative mx-auto w-full max-w-[260px] lg:max-w-[280px] rounded-2xl bg-[#FFFDF9]/10 border border-white/15 backdrop-blur-xs p-3 shadow-inner">
+              <div className="rounded-xl bg-[#F7F1E5] p-2 overflow-hidden">
+                <ConicalHatLotusArtwork className="w-full h-auto max-h-[190px]" />
+              </div>
+              <p className="mt-2 text-center font-display italic text-xs text-night-accent tracking-wide">
+                &ldquo;Di sản Việt — Sống mãi cùng thời gian&rdquo;
+              </p>
+            </div>
 
-            <p className="mt-3 text-xs sm:text-sm text-night-text leading-relaxed">
-              {activeFocusRole === 'provider'
-                ? 'Sau khi đăng nhập, giao diện tự động chuyển sang chế độ "Di Sản Sống · dành cho Provider" với đầy đủ công cụ quản lý suất học, điểm danh QR và đối soát.'
-                : 'Đặt suất trải nghiệm trực tiếp cùng nghệ nhân, nhận vé QR ký số ES256 và mở khóa mã giảm giá tới 15%.'}
-            </p>
-          </div>
-
-          <ul className="relative space-y-3.5 text-xs text-night-text">
-            {(activeFocusRole === 'provider'
-              ? [
-                  [Store, 'Tạo trải nghiệm & mở lịch suất lặp định kỳ theo tuần'],
-                  [QrCode, 'Quét camera QR ES256 điểm danh khách 1 chạm tại xưởng'],
-                  [CheckCircle2, 'Theo dõi hàng đợi nung/giao thành phẩm & xuất sao kê CSV'],
-                ]
-              : [
-                  [QrCode, 'Giữ chỗ nguyên tử 15 phút & vé điện tử ký số ES256'],
-                  [Stamp, 'Đóng ấn triện định danh tự động khi hoàn thành buổi học'],
-                  [CheckCircle2, 'Mở khóa ưu đãi DISAN10 (3 nghề) & DISAN15 (5 con dấu)'],
-                ]
-            ).map(([Icon, label], idx) => {
-              const I = Icon as React.ComponentType<{ className?: string }>;
-              return (
-                <li key={idx} className="flex items-start gap-3">
-                  <span className="w-8 h-8 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center shrink-0">
-                    <I className="w-4 h-4 text-night-accent" />
+            <ul className="relative hidden sm:block space-y-2.5 text-xs text-night-text">
+              {highlights.map(({ icon: Icon, text }, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-white/10 border border-white/10 flex items-center justify-center shrink-0">
+                    <Icon className="w-3.5 h-3.5 text-night-accent" aria-hidden="true" />
                   </span>
-                  <span className="pt-1 leading-relaxed">{label as string}</span>
+                  <span className="pt-1 leading-relaxed">{text}</span>
                 </li>
-              );
-            })}
-          </ul>
-        </aside>
+              ))}
+            </ul>
+          </aside>
 
-        {/* Right Form Panel */}
-        <div className="lg:col-span-7 p-6 sm:p-9">
-          {/* Segmented Mode Tabs */}
-          <div
-            role="tablist"
-            aria-label="Chế độ tài khoản"
-            className="grid grid-cols-2 p-1 rounded-2xl bg-surface-muted border border-border-warm mb-6"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'login'}
-              onClick={() => {
-                setTab('login');
-                setLoginError(null);
-              }}
-              className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                tab === 'login'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Đăng nhập
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'signup'}
-              onClick={() => {
-                setTab('signup');
-                setSignupError(null);
-              }}
-              className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                tab === 'signup'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Tạo tài khoản mới
-            </button>
-          </div>
+          {/* Right Ivory Form Card */}
+          <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-center bg-surface">
+            {/* Brand Lotus Header */}
+            <div className="text-center mb-5">
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-accent-soft border border-accent-border/80 text-accent mb-3">
+                <LotusLogoIcon className="w-7 h-6" />
+              </div>
+              <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink leading-tight">
+                {tab === 'login' ? 'Chào mừng trở lại' : 'Đăng ký tài khoản'}
+              </h2>
+              <p className="mt-1 text-xs sm:text-sm text-ink-muted">
+                {tab === 'login'
+                  ? 'Đăng nhập để tiếp tục hành trình khám phá làng nghề truyền thống.'
+                  : 'Chọn vai trò phù hợp để bắt đầu cùng Di Sản Sống.'}
+              </p>
+            </div>
 
-          {tab === 'login' ? (
-            <div className="space-y-6">
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="login-phone"
-                    className="block text-xs font-bold uppercase tracking-wider text-ink-muted mb-1.5"
+            {/* Segmented Mode Tabs */}
+            <div
+              role="tablist"
+              aria-label="Chế độ tài khoản"
+              className="grid grid-cols-2 p-1 rounded-2xl bg-surface-muted border border-border-warm mb-5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'login'}
+                onClick={() => {
+                  setTab('login');
+                  setLoginError(null);
+                }}
+                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  tab === 'login'
+                    ? 'bg-surface text-accent shadow-xs border border-border-warm/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Đăng nhập
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'signup'}
+                onClick={() => {
+                  setTab('signup');
+                  setSignupError(null);
+                }}
+                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  tab === 'signup'
+                    ? 'bg-surface text-accent shadow-xs border border-border-warm/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Đăng ký
+              </button>
+            </div>
+
+            {tab === 'login' ? (
+              <div className="space-y-5">
+                {/* Role Context Toggle */}
+                <div
+                  role="group"
+                  aria-label="Vai trò truy cập"
+                  className="grid grid-cols-2 gap-2.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={loginRoleFocus === 'customer'}
+                    onClick={() => setLoginRoleFocus('customer')}
+                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      loginRoleFocus === 'customer'
+                        ? 'border-moss bg-moss-soft text-moss'
+                        : 'border-border-warm bg-canvas text-ink-muted hover:text-ink hover:border-border-strong'
+                    }`}
                   >
-                    Số điện thoại hoặc Email
-                  </label>
-                  <div className="relative">
-                    <Phone
-                      className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="login-phone"
-                      type="text"
-                      required
-                      value={loginPhone}
-                      onChange={(e) => setLoginPhone(e.target.value)}
-                      placeholder="0901 234 567 hoặc email..."
-                      className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
-                    />
-                  </div>
+                    <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Du khách</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={loginRoleFocus === 'provider'}
+                    onClick={() => setLoginRoleFocus('provider')}
+                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      loginRoleFocus === 'provider'
+                        ? 'border-moss bg-moss-soft text-moss'
+                        : 'border-border-warm bg-canvas text-ink-muted hover:text-ink hover:border-border-strong'
+                    }`}
+                  >
+                    <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Làng nghề</span>
+                  </button>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-bold uppercase tracking-wider text-ink-muted mb-1.5"
+                <form onSubmit={handleLoginSubmit} className="space-y-4">
+                  <FormField label="Số điện thoại hoặc Email" htmlFor="login-phone" required>
+                    <div className="relative">
+                      <Phone
+                        className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="login-phone"
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={loginPhone}
+                        onChange={(e) => setLoginPhone(e.target.value)}
+                        placeholder="0901 234 567 hoặc email..."
+                        className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                      />
+                    </div>
+                  </FormField>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="login-password" className="text-xs font-semibold text-ink-body">
+                        Mật khẩu<span className="ml-1 text-accent">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setForgotOpen(true)}
+                        className="text-xs font-medium text-accent hover:text-accent-hover hover:underline cursor-pointer"
+                      >
+                        Quên mật khẩu?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock
+                        className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="login-password"
+                        type={showLoginPw ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu của bạn"
+                        className="w-full h-11 pl-10 pr-11 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showLoginPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        onClick={() => setShowLoginPw((v) => !v)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        {showLoginPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {loginError && (
+                    <p
+                      role="alert"
+                      className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+                    >
+                      {loginError}
+                    </p>
+                  )}
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    loading={submitting}
+                    className="w-full"
                   >
-                    Mật khẩu
-                  </label>
-                  <div className="relative">
-                    <Lock
-                      className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="login-password"
-                      type={showLoginPw ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu của bạn"
-                      className="w-full h-11 pl-10 pr-11 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
-                    />
+                    {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
+                  </Button>
+                </form>
+
+                {/* Social OAuth Placeholder (UI Gap G-01) */}
+                <div className="pt-1 space-y-3">
+                  <div className="relative flex items-center justify-center">
+                    <div className="border-t border-border-warm w-full" aria-hidden="true" />
+                    <span className="absolute px-3 bg-surface text-[11px] font-medium text-ink-muted whitespace-nowrap">
+                      Hoặc đăng nhập với
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
                     <button
                       type="button"
-                      aria-label={showLoginPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                      onClick={() => setShowLoginPw((v) => !v)}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                      disabled
+                      title="Chưa hỗ trợ (sắp ra mắt)"
+                      aria-disabled="true"
+                      className="h-11 rounded-xl border border-border-warm bg-surface-muted/55 text-ink-muted text-xs font-semibold inline-flex items-center justify-center gap-2 opacity-75 cursor-not-allowed"
                     >
-                      {showLoginPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      <GoogleMark />
+                      <span>Google</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled
+                      title="Chưa hỗ trợ (sắp ra mắt)"
+                      aria-disabled="true"
+                      className="h-11 rounded-xl border border-border-warm bg-surface-muted/55 text-ink-muted text-xs font-semibold inline-flex items-center justify-center gap-2 opacity-75 cursor-not-allowed"
+                    >
+                      <FacebookMark />
+                      <span>Facebook</span>
+                    </button>
+                  </div>
+                  <p className="text-center text-[11px] text-ink-muted">
+                    Đăng nhập mạng xã hội: <span className="font-medium">Chưa hỗ trợ (sắp ra mắt)</span>
+                  </p>
+                </div>
+
+                <p className="text-center text-xs sm:text-sm text-ink-muted pt-1">
+                  Chưa có tài khoản?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignupRole(loginRoleFocus);
+                      setTab('signup');
+                      setSignupError(null);
+                    }}
+                    className="font-semibold text-accent hover:text-accent-hover hover:underline cursor-pointer"
+                  >
+                    Đăng ký ngay
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleSignupSubmit} className="space-y-4">
+                <div>
+                  <span className="block text-xs font-semibold text-ink-body mb-2">
+                    Chọn loại tài khoản đăng ký
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignupRole('customer');
+                        setSignupError(null);
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        signupRole === 'customer'
+                          ? 'border-accent bg-accent-soft/80'
+                          : 'border-border-warm bg-canvas hover:border-border-strong'
+                      }`}
+                    >
+                      <p className="text-sm font-bold text-ink flex items-center gap-1.5">
+                        <UserIcon className="w-4 h-4 text-accent" aria-hidden="true" />
+                        <span>Du khách</span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-muted leading-snug">
+                        Đặt vé học nghề &amp; sưu tầm Hộ chiếu Di sản.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignupRole('provider');
+                        setSignupError(null);
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        signupRole === 'provider'
+                          ? 'border-accent bg-accent-soft/80'
+                          : 'border-border-warm bg-canvas hover:border-border-strong'
+                      }`}
+                    >
+                      <p className="text-sm font-bold text-ink flex items-center gap-1.5">
+                        <Store className="w-4 h-4 text-accent" aria-hidden="true" />
+                        <span>Làng nghề</span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-muted leading-snug">
+                        Mở lịch xưởng, quét QR &amp; đối soát doanh thu.
+                      </p>
                     </button>
                   </div>
                 </div>
 
-                {loginError && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormField
+                    className="sm:col-span-2"
+                    label={signupRole === 'provider' ? 'Tên làng nghề / Xưởng thủ công' : 'Họ và tên'}
+                    htmlFor="signup-name"
+                    required
+                  >
+                    <input
+                      id="signup-name"
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={signupRole === 'provider' ? 'VD: Lò gốm cổ Chu Đậu' : 'Nguyễn Văn A'}
+                      className={inputCls}
+                    />
+                  </FormField>
+
+                  {signupRole === 'provider' && (
+                    <>
+                      <FormField label="Nhóm nghề truyền thống" htmlFor="signup-craft" required>
+                        <select
+                          id="signup-craft"
+                          value={craft}
+                          onChange={(e) => setCraft(e.target.value as CraftCategory)}
+                          className={inputCls}
+                        >
+                          {CRAFT_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+
+                      <FormField label="Nghệ nhân đại diện" htmlFor="signup-artisan" required>
+                        <input
+                          id="signup-artisan"
+                          type="text"
+                          required
+                          value={artisanName}
+                          onChange={(e) => setArtisanName(e.target.value)}
+                          placeholder="Nghệ nhân Trần Văn B"
+                          className={inputCls}
+                        />
+                      </FormField>
+
+                      <FormField
+                        className="sm:col-span-2"
+                        label="Địa chỉ xưởng đón khách"
+                        htmlFor="signup-address"
+                        required
+                      >
+                        <input
+                          id="signup-address"
+                          type="text"
+                          required
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder="Thôn Chu Đậu, Nam Sách, Hải Dương"
+                          className={inputCls}
+                        />
+                      </FormField>
+                    </>
+                  )}
+
+                  <FormField label="Số điện thoại đăng nhập" htmlFor="signup-phone" required>
+                    <input
+                      id="signup-phone"
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="0912 345 678"
+                      className={inputCls}
+                    />
+                  </FormField>
+
+                  <FormField label="Email liên hệ (tùy chọn)" htmlFor="signup-email">
+                    <div className="relative">
+                      <Mail
+                        className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="signup-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="ten@example.vn"
+                        className="w-full h-11 pl-9 pr-3.5 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                      />
+                    </div>
+                  </FormField>
+
+                  <FormField
+                    className="sm:col-span-2"
+                    label={
+                      signupRole === 'provider'
+                        ? 'Số CCCD nghệ nhân / đại diện (tùy chọn, 12 chữ số)'
+                        : 'Số CCCD 12 chữ số (tùy chọn)'
+                    }
+                    htmlFor="signup-cccd"
+                    hint={
+                      signupRole === 'customer'
+                        ? 'Tự động điền nhanh khi đặt vé trải nghiệm.'
+                        : undefined
+                    }
+                  >
+                    <input
+                      id="signup-cccd"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={20}
+                      value={cccd}
+                      onChange={(e) => setCccd(e.target.value)}
+                      placeholder="VD: 001201012345 (nhập đúng 12 chữ số)"
+                      className={`${inputCls} font-mono`}
+                    />
+                  </FormField>
+
+                  <FormField
+                    className="sm:col-span-2"
+                    label="Mật khẩu (tối thiểu 8 ký tự)"
+                    htmlFor="signup-password"
+                    required
+                  >
+                    <div className="relative">
+                      <Lock
+                        className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="signup-password"
+                        type={showSignupPw ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Tạo mật khẩu bảo mật"
+                        className="w-full h-11 pl-10 pr-11 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showSignupPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        onClick={() => setShowSignupPw((v) => !v)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        {showSignupPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </FormField>
+                </div>
+
+                {signupError && (
                   <p
                     role="alert"
                     className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
                   >
-                    {loginError}
+                    {signupError}
                   </p>
                 )}
 
-                <button
+                <Button
                   type="submit"
-                  disabled={submitting}
-                  className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-sm font-semibold shadow-xs transition-all duration-200 active:scale-[0.98] cursor-pointer"
+                  variant="primary"
+                  size="lg"
+                  loading={submitting}
+                  className="w-full"
                 >
-                  {submitting ? 'Đang xác thực...' : 'Đăng nhập vào Di Sản Sống'}
-                </button>
-              </form>
-            </div>
-          ) : (
-            <form onSubmit={handleSignupSubmit} className="space-y-4">
-              <div>
-                <span className="block text-xs font-bold uppercase tracking-wider text-ink-muted mb-2">
-                  Chọn loại tài khoản đăng ký
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {submitting
+                    ? 'Đang khởi tạo tài khoản...'
+                    : signupRole === 'provider'
+                      ? 'Tạo hồ sơ Làng nghề'
+                      : 'Tạo tài khoản & Mở Hộ chiếu'}
+                </Button>
+
+                <p className="text-center text-xs sm:text-sm text-ink-muted pt-1">
+                  Đã có tài khoản?{' '}
                   <button
                     type="button"
                     onClick={() => {
-                      setSignupRole('customer');
-                      setSignupError(null);
+                      setTab('login');
+                      setLoginError(null);
                     }}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                      signupRole === 'customer'
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-border-warm bg-canvas hover:border-border-strong'
-                    }`}
+                    className="font-semibold text-accent hover:text-accent-hover hover:underline cursor-pointer"
                   >
-                    <p className="text-sm font-bold text-ink flex items-center gap-1.5">
-                      <UserIcon className="w-4 h-4 text-accent" />
-                      Du khách (User)
-                    </p>
-                    <p className="mt-1 text-xs text-ink-muted leading-snug">
-                      Đặt suất học nghề, nhận vé QR và sưu tầm Hộ chiếu Di sản.
-                    </p>
+                    Đăng nhập
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSignupRole('provider');
-                      setSignupError(null);
-                    }}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                      signupRole === 'provider'
-                        ? 'border-accent bg-accent-soft'
-                        : 'border-border-warm bg-canvas hover:border-border-strong'
-                    }`}
-                  >
-                    <p className="text-sm font-bold text-ink flex items-center gap-1.5">
-                      <Store className="w-4 h-4 text-accent" />
-                      Làng nghề (Provider)
-                    </p>
-                    <p className="mt-1 text-xs text-ink-muted leading-snug">
-                      Mở lịch xưởng, quét QR đón khách và đối soát doanh thu.
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
-                  <label htmlFor="signup-name" className="block text-xs font-semibold text-ink mb-1">
-                    {signupRole === 'provider' ? 'Tên làng nghề / Xưởng thủ công *' : 'Họ và tên *'}
-                  </label>
-                  <input
-                    id="signup-name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={signupRole === 'provider' ? 'VD: Lò gốm cổ Chu Đậu' : 'Nguyễn Văn A'}
-                    className={inputCls}
-                  />
-                </div>
-
-                {signupRole === 'provider' && (
-                  <>
-                    <div>
-                      <label htmlFor="signup-craft" className="block text-xs font-semibold text-ink mb-1">
-                        Nhóm nghề truyền thống *
-                      </label>
-                      <select
-                        id="signup-craft"
-                        value={craft}
-                        onChange={(e) => setCraft(e.target.value as CraftCategory)}
-                        className={inputCls}
-                      >
-                        {CRAFT_CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="signup-artisan" className="block text-xs font-semibold text-ink mb-1">
-                        Nghệ nhân đại diện *
-                      </label>
-                      <input
-                        id="signup-artisan"
-                        type="text"
-                        required
-                        value={artisanName}
-                        onChange={(e) => setArtisanName(e.target.value)}
-                        placeholder="Nghệ nhân Trần Văn B"
-                        className={inputCls}
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label htmlFor="signup-address" className="block text-xs font-semibold text-ink mb-1">
-                        Địa chỉ xưởng đón khách *
-                      </label>
-                      <input
-                        id="signup-address"
-                        type="text"
-                        required
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="Thôn Chu Đậu, Nam Sách, Hải Dương"
-                        className={inputCls}
-                      />
-                    </div>
-                  </>
-                )}
-
-                <div>
-                  <label htmlFor="signup-phone" className="block text-xs font-semibold text-ink mb-1">
-                    Số điện thoại đăng nhập *
-                  </label>
-                  <input
-                    id="signup-phone"
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="0912 345 678"
-                    className={inputCls}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="signup-email" className="block text-xs font-semibold text-ink mb-1">
-                    Email liên hệ (tùy chọn)
-                  </label>
-                  <input
-                    id="signup-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ten@example.vn"
-                    className={inputCls}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="signup-cccd" className="block text-xs font-semibold text-ink mb-1">
-                    {signupRole === 'provider'
-                      ? 'Số CCCD nghệ nhân / đại diện (tùy chọn, 12 chữ số)'
-                      : 'Số CCCD 12 chữ số (tùy chọn, tự điền nhanh khi đặt vé)'}
-                  </label>
-                  <input
-                    id="signup-cccd"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={20}
-                    value={cccd}
-                    onChange={(e) => setCccd(e.target.value)}
-                    placeholder="VD: 001201012345 (nhập đúng 12 chữ số)"
-                    className={`${inputCls} font-mono`}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="signup-password" className="block text-xs font-semibold text-ink mb-1">
-                    Mật khẩu (tối thiểu 8 ký tự) *
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="signup-password"
-                      type={showSignupPw ? 'text' : 'password'}
-                      required
-                      minLength={8}
-                      autoComplete="new-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Tạo mật khẩu bảo mật"
-                      className="w-full h-11 pl-3.5 pr-11 rounded-xl bg-canvas border border-border text-sm text-ink focus:border-accent"
-                    />
-                    <button
-                      type="button"
-                      aria-label={showSignupPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                      onClick={() => setShowSignupPw((v) => !v)}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
-                    >
-                      {showSignupPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {signupError && (
-                <p
-                  role="alert"
-                  className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
-                >
-                  {signupError}
                 </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-sm font-semibold shadow-xs transition-all duration-200 active:scale-[0.98] cursor-pointer"
-              >
-                {submitting
-                  ? 'Đang khởi tạo tài khoản...'
-                  : signupRole === 'provider'
-                    ? 'Tạo hồ sơ Làng nghề & Vào Dashboard'
-                    : 'Tạo tài khoản & Mở Hộ chiếu Di sản'}
-              </button>
-            </form>
-          )}
+              </form>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Forgot Password Modal (UI Gap G-02 — no fake API call) */}
+      <Modal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        title="Hỗ trợ đặt lại mật khẩu"
+        description="Tính năng tự khôi phục mật khẩu qua email/SMS chưa được kích hoạt trên hệ thống."
+        size="sm"
+        footer={
+          <Button variant="primary" size="sm" onClick={() => setForgotOpen(false)}>
+            Đã hiểu
+          </Button>
+        }
+      >
+        <div className="space-y-4 text-sm text-ink-body leading-relaxed">
+          <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-cream border border-border-warm">
+            <ShieldCheck className="w-5 h-5 text-moss shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-semibold text-ink">Liên hệ Quản trị viên để xác minh</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                Vui lòng gửi yêu cầu kèm số điện thoại hoặc email đã đăng ký tới đội ngũ vận hành Di Sản Sống để được hỗ trợ đặt lại mật khẩu an toàn.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-ink-muted">Trạng thái chức năng tự động:</span>
+            <StatusBadge tone="warning" dot>
+              Đang phát triển (G-02)
+            </StatusBadge>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { formatVND } from '../../utils/business';
 import { useTripleClick } from '../../utils/useTripleClick';
 import { BOOKING_STATUS_META } from '../../utils/workflow';
 import { QrCodeSvg } from '../QrCodeSvg';
+import { Button, StatusBadge } from '../ui/DesignSystem';
 import { HoldCountdown } from './HoldCountdown';
 import type { Booking } from '../../types/domain';
 
@@ -49,6 +50,15 @@ export function ActiveBookingCard({
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const badgeTone =
+    activeBooking.status === 'confirmed' || activeBooking.status === 'completed'
+      ? 'success'
+      : activeBooking.status === 'pending'
+        ? 'warning'
+        : activeBooking.status === 'cancelled' || activeBooking.status === 'expired'
+          ? 'danger'
+          : 'info';
+
   return (
     <div className="mt-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -60,23 +70,19 @@ export function ActiveBookingCard({
         >
           <span>{activeBooking.code}</span>
           {copied ? (
-            <Check className="w-3.5 h-3.5 text-success" />
+            <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
           ) : (
-            <Copy className="w-3.5 h-3.5 text-ink-muted" />
+            <Copy className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
           )}
         </button>
-        <span
-          className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-            BOOKING_STATUS_META[activeBooking.status]?.cls || ''
-          }`}
-        >
+        <StatusBadge tone={badgeTone} dot>
           {BOOKING_STATUS_META[activeBooking.status]?.label || activeBooking.status}
-        </span>
+        </StatusBadge>
       </div>
 
       {activeBooking.status === 'pending' && (
         <div className="rounded-2xl border border-warning-border bg-warning-soft/75 p-4 space-y-3.5 text-sm">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-warning-strong font-semibold">
               Thời gian giữ chỗ còn lại:
             </span>
@@ -91,7 +97,7 @@ export function ActiveBookingCard({
               />
             </div>
             <div className="text-center">
-              <p className="font-mono font-bold text-sm text-accent">
+              <p className="font-mono font-bold text-sm text-accent tabular-nums">
                 {formatVND(activeBooking.totalAmount)}
               </p>
               <p className="font-mono text-[11px] text-ink-muted mt-0.5">
@@ -115,19 +121,20 @@ export function ActiveBookingCard({
           </p>
 
           {activeBooking.paymentUrl && activeBooking.orderRef ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<CreditCard className="w-4 h-4" aria-hidden="true" />}
+              rightIcon={<ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />}
               onClick={() =>
                 onNavigate(
                   `/dev/mock-pay?order_ref=${encodeURIComponent(activeBooking.orderRef!)}`
                 )
               }
-              className="w-full h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+              className="w-full"
             >
-              <CreditCard className="w-4 h-4" />
-              <span>Mở Cổng thanh toán xác thực</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
+              Mở Cổng thanh toán xác thực
+            </Button>
           ) : (
             <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-xl px-3 py-2.5">
               Sau khi chuyển khoản đúng nội dung{' '}
@@ -141,34 +148,35 @@ export function ActiveBookingCard({
       {activeBooking.status === 'confirmed' && activeBooking.checkinToken && (
         <div className="rounded-2xl border border-success-border bg-success-soft p-5 text-center space-y-3">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-success-strong uppercase tracking-wider">
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             <span>Vé điện tử đã phát hành</span>
           </div>
           <div className="flex justify-center">
             <QrCodeSvg value={activeBooking.checkinToken} size={168} />
           </div>
           <p className="font-mono text-xs text-ink-body inline-flex items-center justify-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-success" />
+            <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
             <span>{activeBooking.code} · Ký số ES256 dùng 1 lần</span>
           </p>
         </div>
       )}
 
       <div className="flex gap-2 pt-1">
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => onNavigate('/journey')}
-          className="flex-1 h-10 rounded-xl border border-border bg-canvas hover:border-accent text-xs font-semibold text-ink transition-colors cursor-pointer"
+          className="flex-1"
         >
           Quản lý trong Hành trình
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setActiveBookingId(null)}
-          className="px-3.5 h-10 rounded-xl border border-border-warm text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
         >
           Đặt thêm
-        </button>
+        </Button>
       </div>
     </div>
   );

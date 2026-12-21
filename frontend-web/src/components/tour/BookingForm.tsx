@@ -14,6 +14,7 @@ import {
 import type { BookingCompanion, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../../utils/business';
 import type { BookingPriceBreakdown } from '../../utils/workflow';
+import { Button, FormField } from '../ui/DesignSystem';
 
 interface BookingFormProps {
   handleSubmit: (e: React.FormEvent) => Promise<void>;
@@ -35,6 +36,8 @@ interface BookingFormProps {
   setVisitorPhone: React.Dispatch<React.SetStateAction<string>>;
   visitorCccd: string;
   setVisitorCccd: React.Dispatch<React.SetStateAction<string>>;
+  visitorEmail: string;
+  setVisitorEmail: React.Dispatch<React.SetStateAction<string>>;
   setCompanions: React.Dispatch<React.SetStateAction<BookingCompanion[]>>;
   companions: BookingCompanion[];
   priceBreakdown: BookingPriceBreakdown;
@@ -63,6 +66,8 @@ export function BookingForm({
   setVisitorPhone,
   visitorCccd,
   setVisitorCccd,
+  visitorEmail,
+  setVisitorEmail,
   setCompanions,
   companions,
   priceBreakdown,
@@ -77,11 +82,11 @@ export function BookingForm({
 
   return (
     <form onSubmit={handleSubmit} className="mt-5 space-y-5">
-      {/* 1. Time Slot Selector */}
+      {/* 1. Date & Slot Selector */}
       <div>
         <label className="block text-xs font-bold uppercase tracking-wider text-ink-muted mb-2">
           <span className="inline-flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-accent" />
+            <Calendar className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             1. Chọn lịch suất (Giờ Việt Nam UTC+7)
           </span>
         </label>
@@ -110,7 +115,7 @@ export function BookingForm({
                       : 'border-border-warm bg-canvas hover:border-border-strong'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                         active
@@ -121,22 +126,22 @@ export function BookingForm({
                     >
                       {active && <Check className="w-2.5 h-2.5" />}
                     </span>
-                    <span className="font-semibold text-ink">
+                    <span className="font-semibold text-ink truncate">
                       {formatSlotDate(slot.date)} · {slot.startTime}
                     </span>
                   </div>
                   <span
-                    className={`font-mono font-medium ${
+                    className={`font-mono font-medium shrink-0 ml-2 tabular-nums ${
                       disabled
                         ? 'text-ink-muted'
                         : rem <= 3
                           ? 'text-warning-strong'
-                          : 'text-success-strong'
+                          : 'text-moss'
                     }`}
                   >
                     {slot.isLocked ? (
                       <span className="inline-flex items-center gap-1">
-                        <Lock className="w-3 h-3" /> Tạm khóa
+                        <Lock className="w-3 h-3" aria-hidden="true" /> Tạm khóa
                       </span>
                     ) : rem > 0 ? (
                       `Còn ${rem}/${slot.capacity} chỗ`
@@ -153,14 +158,14 @@ export function BookingForm({
 
       {/* 2. Guest Stepper + Group Discount Nudge */}
       <div className="rounded-2xl border border-border-warm bg-canvas p-3.5 space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-sm font-semibold text-ink inline-flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-accent" />
+              <Users className="w-4 h-4 text-accent" aria-hidden="true" />
               Số lượng khách
             </span>
             {selectedSlot && (
-              <p className="text-[11px] text-ink-muted mt-0.5">
+              <p className="text-[11px] text-ink-muted mt-0.5 tabular-nums">
                 Tối đa {slotRemaining} chỗ còn nhận cho suất này
               </p>
             )}
@@ -192,12 +197,12 @@ export function BookingForm({
 
         {minGroup && groupPct ? (
           guestsNeededForGroup > 0 && slotRemaining >= minGroup ? (
-            <p className="text-[11px] text-gold font-medium bg-gold-soft/70 px-2.5 py-1.5 rounded-lg">
+            <p className="text-[11px] text-gold font-medium bg-gold-soft/75 border border-gold-border/60 px-2.5 py-1.5 rounded-lg">
               Thêm <strong>{guestsNeededForGroup} khách</strong> nữa để tự động giảm{' '}
               <strong>{groupPct}%</strong> ưu đãi nhóm!
             </p>
           ) : guests >= minGroup ? (
-            <p className="text-[11px] text-success-strong font-semibold bg-success-soft px-2.5 py-1.5 rounded-lg">
+            <p className="text-[11px] text-success-strong font-semibold bg-success-soft border border-success-border/60 px-2.5 py-1.5 rounded-lg">
               ✓ Đã kích hoạt ưu đãi nhóm {minGroup}+ khách (giảm {groupPct}%)
             </p>
           ) : null
@@ -208,7 +213,7 @@ export function BookingForm({
       {tour.addons && tour.addons.length > 0 && (
         <div className="space-y-2">
           <span className="text-xs font-bold text-ink-muted uppercase tracking-wider inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-accent" />
+            <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             Dịch vụ chế tác đi kèm
           </span>
           {tour.addons.map((a) => {
@@ -236,7 +241,7 @@ export function BookingForm({
                     )}
                   </div>
                 </div>
-                <span className="font-mono font-semibold text-accent shrink-0">
+                <span className="font-mono font-semibold text-accent shrink-0 tabular-nums">
                   +{formatVND(a.price)}
                 </span>
               </label>
@@ -249,7 +254,7 @@ export function BookingForm({
       <div>
         <label className="block text-xs font-bold uppercase tracking-wider text-ink-muted mb-1.5">
           <span className="inline-flex items-center gap-1.5">
-            <Tag className="w-3.5 h-3.5 text-accent" />
+            <Tag className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             Ưu đãi Hộ chiếu Di sản
           </span>
         </label>
@@ -281,16 +286,13 @@ export function BookingForm({
         </div>
       </div>
 
-      {/* 5. Representative Details */}
+      {/* 5. Representative Details (Name, Phone, CCCD, Email) */}
       <div className="space-y-2.5">
         <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
           Thông tin người đại diện nhận vé QR
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label htmlFor="bk-name" className="block text-[11px] font-medium text-ink-muted mb-1">
-              Họ và tên *
-            </label>
+          <FormField label="Họ và tên" htmlFor="bk-name" required>
             <input
               id="bk-name"
               type="text"
@@ -300,11 +302,8 @@ export function BookingForm({
               placeholder="Nguyễn Minh Anh"
               className="w-full h-10 px-3 rounded-xl bg-canvas border border-border text-xs text-ink"
             />
-          </div>
-          <div>
-            <label htmlFor="bk-phone" className="block text-[11px] font-medium text-ink-muted mb-1">
-              Số điện thoại *
-            </label>
+          </FormField>
+          <FormField label="Số điện thoại" htmlFor="bk-phone" required>
             <input
               id="bk-phone"
               type="tel"
@@ -314,22 +313,33 @@ export function BookingForm({
               placeholder="0901234567"
               className="w-full h-10 px-3 rounded-xl bg-canvas border border-border text-xs text-ink"
             />
+          </FormField>
+          <div className="sm:col-span-2">
+            <FormField label="Số CCCD định danh (12 chữ số)" htmlFor="bk-cccd" required>
+              <input
+                id="bk-cccd"
+                type="text"
+                inputMode="numeric"
+                required
+                maxLength={20}
+                value={visitorCccd}
+                onChange={(e) => setVisitorCccd(e.target.value)}
+                placeholder="VD: 001201012345 (12 chữ số)"
+                className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
+              />
+            </FormField>
           </div>
           <div className="sm:col-span-2">
-            <label htmlFor="bk-cccd" className="block text-[11px] font-medium text-ink-muted mb-1">
-              Số CCCD định danh (12 chữ số) *
-            </label>
-            <input
-              id="bk-cccd"
-              type="text"
-              inputMode="numeric"
-              required
-              maxLength={20}
-              value={visitorCccd}
-              onChange={(e) => setVisitorCccd(e.target.value)}
-              placeholder="VD: 001201012345 (12 chữ số)"
-              className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
-            />
+            <FormField label="Email nhận xác nhận (tùy chọn)" htmlFor="bk-email">
+              <input
+                id="bk-email"
+                type="email"
+                value={visitorEmail}
+                onChange={(e) => setVisitorEmail(e.target.value)}
+                placeholder="email@example.com"
+                className="w-full h-10 px-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+              />
+            </FormField>
           </div>
         </div>
       </div>
@@ -341,9 +351,9 @@ export function BookingForm({
           onClick={() =>
             setCompanions((prev) => [...prev, { name: '', phone: '' }])
           }
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-moss hover:text-moss-hover hover:underline cursor-pointer"
         >
-          <UserPlus className="w-3.5 h-3.5" />
+          <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Thêm bạn đồng hành ({companions.length})</span>
         </button>
         {companions.length > 0 && (
@@ -359,7 +369,7 @@ export function BookingForm({
                     )
                   }
                   placeholder={`Họ tên khách #${idx + 2}`}
-                  className="flex-1 h-9 px-2.5 rounded-lg bg-canvas border border-border text-xs text-ink"
+                  className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-canvas border border-border text-xs text-ink"
                 />
                 <input
                   type="tel"
@@ -370,7 +380,7 @@ export function BookingForm({
                     )
                   }
                   placeholder="Số ĐT"
-                  className="w-28 h-9 px-2.5 rounded-lg bg-canvas border border-border text-xs text-ink"
+                  className="w-28 h-9 px-2.5 rounded-lg bg-canvas border border-border text-xs text-ink shrink-0"
                 />
                 <button
                   type="button"
@@ -429,13 +439,16 @@ export function BookingForm({
         </p>
       )}
 
-      <button
+      <Button
         type="submit"
-        disabled={submitting || !selectedSlot || slotRemaining < guests}
-        className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition-all duration-200 active:scale-[0.98] cursor-pointer"
+        variant="primary"
+        size="lg"
+        loading={submitting}
+        disabled={!selectedSlot || slotRemaining < guests}
+        className="w-full"
       >
         {submitting ? 'Đang khóa suất giữ chỗ...' : 'Đặt suất & Giữ chỗ 15 phút'}
-      </button>
+      </Button>
     </form>
   );
 }

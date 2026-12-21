@@ -117,14 +117,14 @@ export function QrCameraScannerButton({
       </div>
 
       {scanning && (
-        <div className="relative rounded-2xl overflow-hidden border-2 border-accent bg-night max-w-sm shadow-[var(--shadow-card)]">
+        <div className="relative rounded-2xl overflow-hidden border-2 border-accent bg-sidebar max-w-sm shadow-[var(--shadow-card)]">
           <video
             ref={videoRef}
             muted
             playsInline
             className="w-full aspect-video object-cover"
           />
-          <div className="absolute inset-4 border border-dashed border-[#F0C66F]/80 rounded-xl pointer-events-none" />
+          <div className="absolute inset-4 border border-dashed border-gold-bright/80 rounded-xl pointer-events-none" />
         </div>
       )}
 

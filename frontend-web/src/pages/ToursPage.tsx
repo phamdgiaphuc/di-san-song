@@ -1,11 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, RotateCcw, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import {
+  CalendarCheck2,
+  Compass,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { aiSearch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
 import { getSlotRemaining } from '../utils/business';
 import { CraftGlyph } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  SkeletonState,
+  StatusBadge,
+} from '../components/ui/DesignSystem';
 
 const CATEGORIES: Array<'Tất cả' | CraftCategory> = [
   'Tất cả',
@@ -28,7 +44,7 @@ export function ToursPage({
   initialCraft?: 'Tất cả' | CraftCategory;
   onNavigate: (to: string) => void;
 }) {
-  const { data, loading, aiStatus } = useApp();
+  const { data, loading, error, aiStatus, refreshAll } = useApp();
   const [query, setQuery] = useState(initialQuery);
   const [selectedCraft, setSelectedCraft] = useState<'Tất cả' | CraftCategory>(
     initialCraft
@@ -106,6 +122,23 @@ export function ToursPage({
     return counts;
   }, [activeTours]);
 
+  const filterTabItems = useMemo(
+    () =>
+      CATEGORIES.map((cat) => ({
+        id: cat,
+        label: cat,
+        count: craftCounts.get(cat) || 0,
+        icon:
+          cat !== 'Tất cả' ? (
+            <CraftGlyph
+              craft={cat}
+              className={`w-3.5 h-3.5 ${selectedCraft === cat ? 'text-white' : 'text-accent/80'}`}
+            />
+          ) : undefined,
+      })),
+    [craftCounts, selectedCraft]
+  );
+
   const filteredTours = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list = activeTours.filter((tour) => {
@@ -175,18 +208,18 @@ export function ToursPage({
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      {/* Page Header */}
+      {/* Editorial Serif Header */}
       <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] relative overflow-hidden">
-        <div className="absolute inset-0 lattice opacity-40 pointer-events-none" aria-hidden="true" />
+        <div className="absolute inset-0 lattice opacity-35 pointer-events-none" aria-hidden="true" />
         <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="max-w-2xl">
-            <span className="eyebrow-pill">Danh mục trải nghiệm thực hành</span>
-            <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink text-balance">
-              Khám phá xưởng nghề truyền thống
+            <span className="eyebrow-pill">Danh mục làng nghề</span>
+            <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink tracking-tight text-balance">
+              Trải nghiệm văn hóa
             </h1>
             <p className="mt-2 text-sm sm:text-base text-ink-muted leading-relaxed">
-              Lọc theo 12 nhóm nghề thủ công, chọn khung giờ phù hợp để giữ chỗ miễn phí 15 phút và
-              tích lũy ấn triện vào Hộ chiếu Di sản.
+              Khám phá các buổi học nghề thủ công cùng nghệ nhân bản địa, giữ chỗ miễn phí 15 phút
+              và sưu tầm ấn triện vào Hộ chiếu Di sản.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -196,8 +229,8 @@ export function ToursPage({
           </div>
         </div>
 
-        {/* Search, Availability Toggle & Sort Controls */}
-        <div className="relative mt-6 pt-6 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* Search, AI semantic search & Sort Controls */}
+        <div className="relative mt-6 pt-5 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -205,9 +238,9 @@ export function ToursPage({
                 void runAiSearch();
               }
             }}
-            className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl"
+            className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 max-w-2xl"
           >
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative flex-1 min-w-0">
               <Search
                 className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
@@ -225,10 +258,10 @@ export function ToursPage({
                 aria-label="Tìm kiếm trải nghiệm"
                 placeholder={
                   aiStatus.enabled
-                    ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần cho bé)...'
-                    : 'Tìm tên buổi học, làng nghề, nghệ nhân, địa điểm...'
+                    ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần)...'
+                    : 'Tìm tên trải nghiệm, làng nghề, nghệ nhân, địa điểm...'
                 }
-                className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
               />
               {query && (
                 <button
@@ -247,26 +280,29 @@ export function ToursPage({
               )}
             </div>
             {aiStatus.enabled && (
-              <button
+              <Button
                 type="submit"
-                disabled={aiSearching || !query.trim()}
-                className="h-11 px-3.5 rounded-xl bg-accent-soft border border-accent-border hover:bg-accent/15 disabled:opacity-50 text-accent text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                variant="secondary"
+                size="sm"
+                loading={aiSearching}
+                disabled={!query.trim()}
+                leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                className="h-11 px-4 rounded-xl shrink-0"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}</span>
-              </button>
+                {aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}
+              </Button>
             )}
           </form>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setOnlyAvailable((v) => !v)}
               aria-pressed={onlyAvailable}
               className={`h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                 onlyAvailable
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-border bg-canvas text-ink-body hover:border-accent'
+                  ? 'border-moss bg-moss text-white'
+                  : 'border-border bg-canvas text-ink-body hover:border-moss hover:text-moss'
               }`}
             >
               <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
@@ -293,124 +329,83 @@ export function ToursPage({
             </div>
 
             {hasFilters && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
                 onClick={resetFilters}
-                className="h-11 px-3 rounded-xl border border-border-warm bg-surface-muted/70 hover:bg-surface-muted text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-11"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Đặt lại</span>
-              </button>
+                Xóa lọc
+              </Button>
             )}
           </div>
         </div>
+
         {(aiMode || aiError) && (
           <div className="relative mt-3 flex flex-wrap items-center gap-2 text-xs">
             {aiMode === 'semantic' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent font-semibold">
-                <Sparkles className="w-3 h-3" />
-                <span>Kết quả sắp xếp theo ngữ nghĩa AI</span>
-              </span>
+              <StatusBadge tone="crimson">
+                <Sparkles className="w-3 h-3 mr-1 inline" aria-hidden="true" />
+                Kết quả sắp xếp theo ngữ nghĩa AI
+              </StatusBadge>
             )}
             {aiMode === 'keyword' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-muted border border-border text-ink-body font-medium">
-                <span>Tìm theo từ khóa</span>
-              </span>
+              <StatusBadge tone="neutral">Tìm theo từ khóa</StatusBadge>
             )}
-            {aiError && (
-              <span className="text-warning-strong bg-warning-soft border border-warning-border px-3 py-1 rounded-full font-medium">
-                {aiError}
-              </span>
-            )}
+            {aiError && <StatusBadge tone="warning">{aiError}</StatusBadge>}
           </div>
         )}
       </div>
 
-      {/* All 12 Craft Village Category Filter Tabs */}
-      <div
-        role="tablist"
-        aria-label="Lọc theo tất cả các loại làng nghề"
-        className="mt-5 flex flex-wrap items-center gap-1.5 p-2 bg-surface border border-border-warm rounded-2xl shadow-[var(--shadow-soft)]"
-      >
-        {CATEGORIES.map((cat) => {
-          const active = selectedCraft === cat;
-          const cnt = craftCounts.get(cat) || 0;
-          return (
-            <button
-              key={cat}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSelectedCraft(cat)}
-              className={`inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-accent text-white font-semibold shadow-xs'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface-muted/80'
-              }`}
-            >
-              {cat !== 'Tất cả' && (
-                <CraftGlyph
-                  craft={cat}
-                  className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-accent/80'}`}
-                />
-              )}
-              <span>{cat}</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
-                  active
-                    ? 'bg-white/20 text-white'
-                    : cnt > 0
-                      ? 'bg-surface-muted text-ink-body'
-                      : 'text-ink-muted/60'
-                }`}
-              >
-                {cnt}
-              </span>
-            </button>
-          );
-        })}
+      {/* Crimson Pill Filter Tabs (horizontal scroll on mobile, no-scrollbar) */}
+      <div className="mt-5">
+        <FilterTabs
+          items={filterTabItems}
+          value={selectedCraft}
+          onChange={(next) => {
+            setSelectedCraft(next);
+            if (aiOrderedIds !== null) {
+              setAiOrderedIds(null);
+              setAiMode(null);
+            }
+          }}
+          variant="crimson"
+          ariaLabel="Lọc theo danh mục nghề thủ công"
+          className="py-1"
+        />
       </div>
 
-      {/* Results Grid */}
-      {loading && activeTours.length === 0 ? (
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)]"
-            >
-              <div className="aspect-[4/3] w-full bg-surface-muted animate-pulse" />
-              <div className="p-5 space-y-3">
-                <div className="h-3.5 w-1/3 rounded bg-surface-muted animate-pulse" />
-                <div className="h-5 w-4/5 rounded bg-surface-muted animate-pulse" />
-                <div className="h-3.5 w-2/3 rounded bg-surface-muted/80 animate-pulse" />
-                <div className="pt-4 border-t border-dashed border-border-warm flex justify-between items-center">
-                  <div className="h-6 w-24 rounded bg-surface-muted animate-pulse" />
-                  <div className="h-6 w-20 rounded-full bg-surface-muted animate-pulse" />
-                </div>
-              </div>
-            </div>
-          ))}
+      {/* Error State */}
+      {error && !loading && activeTours.length === 0 ? (
+        <div className="mt-8">
+          <ErrorState
+            title="Không thể tải danh sách trải nghiệm"
+            message={error}
+            onRetry={() => {
+              void refreshAll();
+            }}
+          />
+        </div>
+      ) : loading && activeTours.length === 0 ? (
+        <div className="mt-8">
+          <SkeletonState variant="cards" count={6} />
         </div>
       ) : filteredTours.length === 0 ? (
-        <div className="mt-10 rounded-2xl border border-dashed border-border bg-surface p-12 text-center shadow-[var(--shadow-soft)]">
-          <p className="font-display text-xl font-bold text-ink">
-            Không tìm thấy trải nghiệm khớp bộ lọc
-          </p>
-          <p className="mt-2 text-sm text-ink-muted max-w-md mx-auto">
-            Hãy thử bỏ lọc &ldquo;Còn suất mở đặt&rdquo;, đổi từ khóa tìm kiếm hoặc khám phá một
-            nhóm nghề truyền thống khác.
-          </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors cursor-pointer"
-          >
-            Xem tất cả trải nghiệm đang mở
-          </button>
+        <div className="mt-8">
+          <EmptyState
+            icon={<Compass className="w-6 h-6" aria-hidden="true" />}
+            title="Không tìm thấy trải nghiệm khớp bộ lọc"
+            description="Hãy thử bỏ lọc 'Còn suất mở đặt', đổi từ khóa tìm kiếm hoặc chọn một nhóm nghề thủ công khác."
+            action={
+              <Button variant="primary" size="sm" onClick={resetFilters}>
+                Xem tất cả trải nghiệm đang mở
+              </Button>
+            }
+          />
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
+        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
           {filteredTours.map((tour) => (
             <TourCard
               key={tour.id}

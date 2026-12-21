@@ -794,7 +794,7 @@ export function ProviderToursTab({
           <button
             type="button"
             onClick={() => setShowRecurring((v) => !v)}
-            className="px-3.5 py-2 rounded-xl border border-accent-border bg-accent-soft text-xs font-semibold text-accent hover:bg-accent hover:text-white transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-xl border border-moss-border bg-moss-soft text-xs font-semibold text-moss hover:bg-moss hover:text-white transition-colors cursor-pointer"
           >
             {showRecurring ? 'Đóng lịch định kỳ' : '+ Tạo lịch lặp theo tuần'}
           </button>
@@ -932,7 +932,7 @@ export function ProviderToursTab({
                     </span>
                     <div className="w-20 h-1.5 rounded-full bg-surface-muted overflow-hidden hidden sm:block">
                       <div
-                        className="h-full rounded-full bg-accent"
+                        className="h-full rounded-full bg-moss"
                         style={{ width: `${fillPct}%` }}
                       />
                     </div>

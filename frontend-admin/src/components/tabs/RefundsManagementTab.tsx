@@ -1,32 +1,104 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Play, RotateCcw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { AlertNotice, EmptyState, PageHeader, StatusPill } from '../ui';
+import {
+  AlertNotice,
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterTabs,
+  FormField,
+  Modal,
+  PageHeader,
+  Skeleton,
+  StatusPill,
+} from '../ui';
+
+type RefundTabId = '' | 'pending' | 'approved' | 'processed' | 'rejected' | 'failed';
 
 export function RefundsManagementTab() {
   const { confirmAction } = useAdminAuth();
   const [refunds, setRefunds] = useState<any[]>([]);
   const [threshold, setThreshold] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<RefundTabId>('');
   const [dryRuns, setDryRuns] = useState<Record<string, any>>({});
-  const [reconcilingId, setReconcilingId] = useState<string | null>(null);
-  const [gatewayRefInput, setGatewayRefInput] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Reconcile modal state
+  const [reconcileTarget, setReconcileTarget] = useState<any | null>(null);
+  const [reconcileOutcome, setReconcileOutcome] = useState<'done' | 'failed'>('done');
+  const [gatewayRefInput, setGatewayRefInput] = useState('');
+  const [reconcileReason, setReconcileReason] = useState('Đối soát thủ công với cổng thanh toán');
+
+  // Retry modal state
+  const [retryTarget, setRetryTarget] = useState<any | null>(null);
+  const [retryReason, setRetryReason] = useState('Thử lại sau lỗi cổng thanh toán');
+
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       const res = await adminFetch('/api/v1/admin/refunds');
       setRefunds(res.data || []);
       setThreshold(res.large_threshold_vnd ?? null);
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Không tải được danh sách hoàn tiền.' });
+      const text = err instanceof Error ? err.message : 'Không tải được danh sách hoàn tiền.';
+      setLoadError(text);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const counts = useMemo(() => {
+    const c = { all: refunds.length, pending: 0, approved: 0, processed: 0, rejected: 0, failed: 0 };
+    for (const r of refunds) {
+      if (r.status === 'pending') c.pending++;
+      else if (r.status === 'approved') c.approved++;
+      else if (r.status === 'done' || r.status === 'processed' || r.status === 'processing') {
+        c.processed++;
+      } else if (r.status === 'rejected') c.rejected++;
+      else if (r.status === 'failed') c.failed++;
+    }
+    return c;
+  }, [refunds]);
+
+  const tabs = useMemo(
+    () => [
+      { id: '' as RefundTabId, label: 'Tất cả', count: counts.all },
+      { id: 'pending' as RefundTabId, label: 'Chờ xác nhận', count: counts.pending },
+      { id: 'approved' as RefundTabId, label: 'Đã duyệt', count: counts.approved },
+      { id: 'processed' as RefundTabId, label: 'Đã xử lý', count: counts.processed },
+      { id: 'rejected' as RefundTabId, label: 'Từ chối', count: counts.rejected },
+      ...(counts.failed > 0
+        ? [{ id: 'failed' as RefundTabId, label: 'Thất bại', count: counts.failed }]
+        : []),
+    ],
+    [counts]
+  );
+
+  const filteredRefunds = useMemo(() => {
+    if (!tab) return refunds;
+    if (tab === 'processed') {
+      return refunds.filter(
+        (r) => r.status === 'done' || r.status === 'processed' || r.status === 'processing'
+      );
+    }
+    return refunds.filter((r) => r.status === tab);
+  }, [refunds, tab]);
 
   const handleDryRun = async (refundId: string) => {
     if (busyKey) return;
@@ -55,7 +127,7 @@ export function RefundsManagementTab() {
     if (action === 'approve' && needsDryRun && !dry?.preview_token) {
       setMsg({
         ok: false,
-        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "1. Chạy thử (Dry-run)" để sinh token trước khi phê duyệt.',
+        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "Dry-run HMAC" để sinh token trước khi phê duyệt.',
       });
       return;
     }
@@ -63,8 +135,9 @@ export function RefundsManagementTab() {
       !(await confirmAction(
         `${action === 'approve' ? 'Ký phê duyệt' : 'Từ chối'} hoàn tiền ${formatVND(refund.amount)}`
       ))
-    )
+    ) {
       return;
+    }
     setBusyKey(refund.id);
     setMsg(null);
     try {
@@ -106,34 +179,48 @@ export function RefundsManagementTab() {
       });
       await load();
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Thực thi giải ngân thất bại.' });
+      setMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Thực thi giải ngân thất bại.',
+      });
     } finally {
       setBusyKey(null);
     }
   };
 
-  const submitReconcile = async (refundId: string, outcome: 'done' | 'failed') => {
-    if (busyKey) return;
-    const gatewayId = outcome === 'done' ? gatewayRefInput.trim() : undefined;
-    if (outcome === 'done' && !gatewayId) {
-      setMsg({ ok: false, text: 'Vui lòng nhập mã giao dịch hoàn tiền từ cổng thanh toán.' });
+  const openReconcileModal = (refund: any, outcome: 'done' | 'failed') => {
+    setReconcileTarget(refund);
+    setReconcileOutcome(outcome);
+    setGatewayRefInput('');
+    setReconcileReason('Đối soát thủ công với cổng thanh toán');
+  };
+
+  const handleSubmitReconcile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconcileTarget || busyKey) return;
+    const gatewayId = reconcileOutcome === 'done' ? gatewayRefInput.trim() : undefined;
+    if (reconcileOutcome === 'done' && !gatewayId) {
+      setMsg({
+        ok: false,
+        text: 'Vui lòng nhập mã giao dịch hoàn tiền từ cổng thanh toán.',
+      });
       return;
     }
-    if (!(await confirmAction(`Đối soát hoàn tiền (${outcome})`))) return;
-    setBusyKey(refundId);
+    if (!(await confirmAction(`Đối soát hoàn tiền (${reconcileOutcome})`))) return;
+    setBusyKey(reconcileTarget.id);
     setMsg(null);
     try {
-      await adminFetch(`/api/v1/admin/refunds/${refundId}/reconcile`, {
+      await adminFetch(`/api/v1/admin/refunds/${reconcileTarget.id}/reconcile`, {
         method: 'POST',
         body: JSON.stringify({
-          outcome,
+          outcome: reconcileOutcome,
           gateway_refund_id: gatewayId,
-          reason: 'Đối soát thủ công với cổng thanh toán',
+          reason: reconcileReason.trim() || 'Đối soát thủ công với cổng thanh toán',
         }),
       });
-      setReconcilingId(null);
+      setReconcileTarget(null);
       setGatewayRefInput('');
-      setMsg({ ok: true, text: `Đã đối soát lệnh hoàn tiền: ${outcome}.` });
+      setMsg({ ok: true, text: `Đã đối soát lệnh hoàn tiền: ${reconcileOutcome}.` });
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Đối soát thất bại.' });
@@ -142,16 +229,25 @@ export function RefundsManagementTab() {
     }
   };
 
-  const handleRetry = async (refundId: string) => {
-    if (busyKey) return;
+  const openRetryModal = (refund: any) => {
+    setRetryTarget(refund);
+    setRetryReason('Thử lại sau lỗi cổng thanh toán');
+  };
+
+  const handleSubmitRetry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!retryTarget || busyKey) return;
     if (!(await confirmAction('Đưa lệnh hoàn tiền thất bại về pending để duyệt lại'))) return;
-    setBusyKey(refundId);
+    setBusyKey(retryTarget.id);
     setMsg(null);
     try {
-      await adminFetch(`/api/v1/admin/refunds/${refundId}/retry`, {
+      await adminFetch(`/api/v1/admin/refunds/${retryTarget.id}/retry`, {
         method: 'POST',
-        body: JSON.stringify({ reason: 'Thử lại sau lỗi cổng thanh toán' }),
+        body: JSON.stringify({
+          reason: retryReason.trim() || 'Thử lại sau lỗi cổng thanh toán',
+        }),
       });
+      setRetryTarget(null);
       setMsg({ ok: true, text: 'Đã đưa yêu cầu hoàn tiền về trạng thái pending.' });
       await load();
     } catch (err) {
@@ -165,178 +261,198 @@ export function RefundsManagementTab() {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Kiểm soát ngân quỹ · Dry-run HMAC"
-        title="Phê duyệt & Thực thi Hoàn tiền"
+        title="Hoàn tiền"
         description={
           threshold !== null
             ? `Ngưỡng hoàn tiền lớn hiện tại: ${formatVND(threshold)} — vượt ngưỡng bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.`
             : 'Chế độ Fail-Closed: Mọi khoản hoàn tiền đều bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.'
         }
         actions={
-          <button
-            type="button"
+          <Button
+            variant="moss"
+            size="sm"
+            loading={busyKey === 'process-approved'}
             disabled={busyKey === 'process-approved'}
+            leftIcon={
+              busyKey !== 'process-approved' ? <Play className="w-3.5 h-3.5" /> : undefined
+            }
             onClick={handleProcessApproved}
-            className="px-4 min-h-10 py-2 rounded-xl bg-night hover:bg-night-elevated disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
-            <Play className="w-3.5 h-3.5 text-[#F0C66F]" />
-            <span>Chạy giải ngân lệnh Approved</span>
-          </button>
+            Xử lý lệnh đã duyệt{counts.approved > 0 ? ` (${counts.approved})` : ''}
+          </Button>
         }
       />
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
-      {refunds.length === 0 ? (
+      {/* Status Filter Tabs (ref-2.png) */}
+      <div className="rounded-2xl border border-border-warm bg-surface px-4 py-3.5 shadow-[var(--shadow-soft)]">
+        <FilterTabs
+          items={tabs}
+          value={tab}
+          onChange={setTab}
+          variant="crimson"
+          ariaLabel="Lọc yêu cầu hoàn tiền theo trạng thái"
+        />
+      </div>
+
+      {loading ? (
+        <div className="space-y-3" role="status" aria-label="Đang tải danh sách hoàn tiền">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-28" />
+          ))}
+        </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Không thể tải danh sách hoàn tiền"
+          message={loadError}
+          onRetry={load}
+        />
+      ) : filteredRefunds.length === 0 ? (
         <EmptyState
-          title="Chưa có yêu cầu hoàn tiền nào"
-          hint="Đơn khách hủy dưới 24 giờ (0% hoàn tiền) không tạo yêu cầu hoàn tiền. Các đơn hủy trước ≥24 giờ, hủy do xóa/lưu trữ tour hoặc thanh toán trễ (>15 phút) sẽ xuất hiện tại đây."
+          title={
+            refunds.length === 0
+              ? 'Chưa có yêu cầu hoàn tiền nào'
+              : 'Không có yêu cầu hoàn tiền ở trạng thái này'
+          }
+          hint={
+            refunds.length === 0
+              ? 'Đơn khách hủy dưới 24 giờ (0% hoàn tiền) không tạo yêu cầu hoàn tiền. Các đơn hủy trước ≥24 giờ, hủy do xóa/lưu trữ tour hoặc thanh toán trễ (>15 phút) sẽ xuất hiện tại đây.'
+              : 'Thử chuyển sang tab trạng thái khác để xem các lệnh hoàn tiền còn lại.'
+          }
         />
       ) : (
-        <div className="space-y-4">
-          {refunds.map((r) => {
+        <div className="space-y-3.5">
+          {filteredRefunds.map((r) => {
             const dry = dryRuns[r.id];
             const needsDryRun = Boolean(r.requires_dry_run ?? r.requires_dual_approval);
+            const isLargeByThreshold =
+              threshold !== null && Number(r.amount || 0) >= Number(threshold);
             return (
               <div
                 key={r.id}
-                className="rounded-2xl border border-border-warm bg-surface p-5 space-y-3.5 shadow-[var(--shadow-soft)]"
+                className="rounded-2xl border border-border-warm bg-surface p-5 space-y-3.5 shadow-[var(--shadow-soft)] transition-colors hover:border-border-strong/80"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md bg-surface-muted font-mono text-xs font-bold text-ink">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                  {/* Left: Amount, Booking Code, Customer, Reason, Warning */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+                    <div className="sm:min-w-[148px] shrink-0">
+                      <p className="font-mono font-bold text-xl sm:text-2xl text-ink tabular-nums leading-tight">
+                        {formatVND(r.amount)}
+                      </p>
+                      <span className="mt-1 inline-flex px-2 py-0.5 rounded-md bg-surface-muted font-mono text-[11px] font-bold text-ink-body">
                         {r.booking_code || r.booking_id}
                       </span>
-                      <StatusPill status={r.status} />
-                      <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent text-[11px] font-semibold">
-                        Lý do: {r.reason}
-                      </span>
-                      {needsDryRun && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-bold">
-                          <ShieldAlert className="w-3 h-3" />
-                          Cần Dry-run HMAC
-                        </span>
-                      )}
                     </div>
 
-                    <p className="text-sm text-ink">
-                      Khách hàng: <strong>{r.visitor_name}</strong> · Số tiền hoàn:{' '}
-                      <strong className="font-mono text-base text-accent tabular-nums">
-                        {formatVND(r.amount)}
-                      </strong>
-                    </p>
-                    {r.notes && <p className="text-xs text-ink-muted">{r.notes}</p>}
+                    <div className="space-y-1.5 min-w-0 sm:border-l sm:border-border-warm sm:pl-4">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusPill status={r.status} />
+                        <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border/70 text-[11px] font-semibold">
+                          Lý do: {r.reason}
+                        </span>
+                        {(needsDryRun || isLargeByThreshold) && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-bold">
+                            <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            {needsDryRun ? 'Cần Dry-run HMAC' : 'Hoàn tiền lớn'}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-ink-body">
+                        Khách hàng: <strong className="text-ink">{r.visitor_name}</strong>
+                      </p>
+                      {r.notes && <p className="text-xs text-ink-muted">{r.notes}</p>}
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* Right: Action Buttons (ref-2.png: Reject crimson/outline + Approve moss) */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {r.status === 'pending' && (
                       <>
-                        <button
-                          type="button"
+                        <Button
+                          variant="outline"
+                          size="sm"
                           disabled={busyKey === r.id}
+                          loading={busyKey === r.id}
                           onClick={() => handleDryRun(r.id)}
-                          className={`px-3 min-h-10 py-1.5 rounded-xl border text-xs font-semibold disabled:opacity-50 cursor-pointer ${
+                          className={
                             dry
-                              ? 'border-success-border bg-success-soft text-success-strong'
-                              : 'border-border bg-canvas text-ink hover:border-accent'
-                          }`}
+                              ? '!border-success-border !bg-success-soft !text-success-strong'
+                              : ''
+                          }
+                          leftIcon={
+                            dry ? (
+                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : undefined
+                          }
                         >
-                          {dry ? '✓ Đã Dry-run' : '1. Chạy thử (Dry-run)'}
-                        </button>
-                        <button
-                          type="button"
+                          {dry ? 'Đã Dry-run' : 'Dry-run HMAC'}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
                           disabled={busyKey === r.id}
-                          onClick={() => handleDecide(r, 'approve')}
-                          className="px-3.5 min-h-10 py-1.5 rounded-xl bg-success-strong hover:bg-success-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>
-                            {needsDryRun ? '2. Phê duyệt' : 'Phê duyệt'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyKey === r.id}
+                          leftIcon={<XCircle className="w-3.5 h-3.5" />}
                           onClick={() => handleDecide(r, 'reject')}
-                          className="px-3 min-h-10 py-1.5 rounded-xl border border-danger-border bg-danger-soft disabled:opacity-50 text-danger text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>Từ chối</span>
-                        </button>
+                          Từ chối
+                        </Button>
+                        <Button
+                          variant="moss"
+                          size="sm"
+                          disabled={busyKey === r.id}
+                          leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                          onClick={() => handleDecide(r, 'approve')}
+                        >
+                          Duyệt
+                        </Button>
                       </>
                     )}
 
                     {r.status === 'processing' && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReconcilingId(reconcilingId === r.id ? null : r.id);
-                            setGatewayRefInput('');
-                          }}
-                          className="px-3.5 min-h-10 py-1.5 rounded-xl bg-success-strong text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Đối soát: Thành công
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => submitReconcile(r.id, 'failed')}
-                          className="px-3 min-h-10 py-1.5 rounded-xl border border-danger-border bg-danger-soft text-danger text-xs font-semibold cursor-pointer"
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={busyKey === r.id}
+                          onClick={() => openReconcileModal(r, 'failed')}
                         >
                           Đối soát: Thất bại
-                        </button>
+                        </Button>
+                        <Button
+                          variant="moss"
+                          size="sm"
+                          disabled={busyKey === r.id}
+                          onClick={() => openReconcileModal(r, 'done')}
+                        >
+                          Đối soát: Thành công
+                        </Button>
                       </>
                     )}
 
                     {r.status === 'failed' && (
-                      <button
-                        type="button"
-                        onClick={() => handleRetry(r.id)}
-                        className="px-3.5 min-h-10 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      <Button
+                        variant="crimson"
+                        size="sm"
+                        disabled={busyKey === r.id}
+                        leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                        onClick={() => openRetryModal(r)}
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Đưa lại về Pending</span>
-                      </button>
+                        Đưa lại về Pending
+                      </Button>
                     )}
                   </div>
                 </div>
 
+                {/* Dry-run HMAC Verification Banner */}
                 {dry && (
-                  <div className="rounded-xl bg-cream border border-border-warm p-3 text-xs font-mono text-ink flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-success shrink-0" />
+                  <div className="rounded-xl bg-success-soft/70 border border-success-border px-3.5 py-2.5 text-xs font-mono text-success-strong flex flex-wrap items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>
-                      Dry-run HMAC: Đã thu {formatVND(dry.captured_amount)} · Còn khả hoàn{' '}
-                      {formatVND(dry.refundable_remaining)} · Preview Token hợp lệ.
+                      Dry-run HMAC hợp lệ · Đã thu {formatVND(dry.captured_amount)} · Còn khả hoàn{' '}
+                      {formatVND(dry.refundable_remaining)} · Đã cấp Preview Token.
                     </span>
-                  </div>
-                )}
-
-                {/* Accessible Inline Gateway Reconcile Input (Replaces browser window.prompt) */}
-                {reconcilingId === r.id && (
-                  <div className="rounded-xl bg-canvas border border-border-warm p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <input
-                      type="text"
-                      value={gatewayRefInput}
-                      onChange={(e) => setGatewayRefInput(e.target.value)}
-                      placeholder="Nhập mã giao dịch hoàn tiền từ cổng thanh toán (VD: GW-REF-001)..."
-                      className="flex-1 h-10 px-3 rounded-xl bg-surface border border-border font-mono text-xs text-ink"
-                    />
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => submitReconcile(r.id, 'done')}
-                        className="px-3.5 h-10 rounded-xl bg-success-strong text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Xác nhận hoàn tất
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReconcilingId(null)}
-                        className="px-3 h-10 rounded-xl border border-border text-xs text-ink-muted cursor-pointer"
-                      >
-                        Đóng
-                      </button>
-                    </div>
                   </div>
                 )}
               </div>
@@ -344,6 +460,157 @@ export function RefundsManagementTab() {
           })}
         </div>
       )}
+
+      {/* Reconcile Modal */}
+      <Modal
+        open={Boolean(reconcileTarget)}
+        onClose={() => {
+          if (!busyKey) setReconcileTarget(null);
+        }}
+        title="Đối soát lệnh hoàn tiền"
+        description={
+          reconcileTarget
+            ? `Đơn ${reconcileTarget.booking_code || reconcileTarget.booking_id} · Số tiền ${formatVND(
+                reconcileTarget.amount
+              )}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={Boolean(busyKey)}
+              onClick={() => setReconcileTarget(null)}
+            >
+              Đóng
+            </Button>
+            <Button
+              type="submit"
+              form="reconcile-refund-form"
+              variant={reconcileOutcome === 'done' ? 'moss' : 'danger'}
+              size="sm"
+              loading={Boolean(reconcileTarget && busyKey === reconcileTarget.id)}
+            >
+              {reconcileOutcome === 'done' ? 'Xác nhận hoàn tất' : 'Xác nhận thất bại'}
+            </Button>
+          </>
+        }
+      >
+        {reconcileTarget && (
+          <form id="reconcile-refund-form" onSubmit={handleSubmitReconcile} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setReconcileOutcome('done')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                  reconcileOutcome === 'done'
+                    ? 'bg-moss-soft border-moss text-moss'
+                    : 'bg-canvas border-border text-ink-muted hover:text-ink'
+                }`}
+              >
+                Thành công (done)
+              </button>
+              <button
+                type="button"
+                onClick={() => setReconcileOutcome('failed')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                  reconcileOutcome === 'failed'
+                    ? 'bg-danger-soft border-danger-border text-danger'
+                    : 'bg-canvas border-border text-ink-muted hover:text-ink'
+                }`}
+              >
+                Thất bại (failed)
+              </button>
+            </div>
+
+            {reconcileOutcome === 'done' && (
+              <FormField
+                label="Mã giao dịch cổng thanh toán (gateway_refund_id)"
+                htmlFor="reconcile-gateway-id"
+                required
+                hint="Bắt buộc nhập mã đối soát từ cổng thanh toán khi đánh dấu hoàn tất."
+              >
+                <input
+                  id="reconcile-gateway-id"
+                  type="text"
+                  required
+                  value={gatewayRefInput}
+                  onChange={(e) => setGatewayRefInput(e.target.value)}
+                  placeholder="VD: GW-REF-001"
+                  className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs sm:text-sm text-ink focus:bg-surface"
+                />
+              </FormField>
+            )}
+
+            <FormField label="Lý do / Ghi chú đối soát" htmlFor="reconcile-reason">
+              <textarea
+                id="reconcile-reason"
+                rows={2}
+                value={reconcileReason}
+                onChange={(e) => setReconcileReason(e.target.value)}
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-xs sm:text-sm text-ink focus:bg-surface"
+              />
+            </FormField>
+          </form>
+        )}
+      </Modal>
+
+      {/* Retry Modal */}
+      <Modal
+        open={Boolean(retryTarget)}
+        onClose={() => {
+          if (!busyKey) setRetryTarget(null);
+        }}
+        title="Thử lại lệnh hoàn tiền thất bại"
+        description={
+          retryTarget
+            ? `Đưa yêu cầu hoàn tiền ${formatVND(retryTarget.amount)} (${
+                retryTarget.booking_code || retryTarget.booking_id
+              }) về trạng thái pending để duyệt lại.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={Boolean(busyKey)}
+              onClick={() => setRetryTarget(null)}
+            >
+              Hủy bỏ
+            </Button>
+            <Button
+              type="submit"
+              form="retry-refund-form"
+              variant="crimson"
+              size="sm"
+              loading={Boolean(retryTarget && busyKey === retryTarget.id)}
+              leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+            >
+              Đưa lại về Pending
+            </Button>
+          </>
+        }
+      >
+        {retryTarget && (
+          <form id="retry-refund-form" onSubmit={handleSubmitRetry} className="space-y-4">
+            <FormField
+              label="Lý do thử lại"
+              htmlFor="retry-reason"
+              hint="Nội dung này sẽ được ghi nhận vào nhật ký Audit Log."
+            >
+              <textarea
+                id="retry-reason"
+                rows={3}
+                value={retryReason}
+                onChange={(e) => setRetryReason(e.target.value)}
+                className="w-full p-3 rounded-xl bg-canvas border border-border text-xs sm:text-sm text-ink focus:bg-surface"
+              />
+            </FormField>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
