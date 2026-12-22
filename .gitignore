@@ -21,3 +21,4 @@ backend/uploads/
 
 # generated production secrets
 .secrets/
+_backup_before_patches/

@@ -9,7 +9,7 @@
     "preview": "vite preview --port=3000",
     "test": "node --import tsx --test src/utils/business.test.ts src/api/client.test.ts",
     "lint": "tsc --noEmit",
-    "clean": "rm -rf dist"
+    "clean": "node -e \"import('fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

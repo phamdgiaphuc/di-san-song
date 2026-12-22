@@ -1,20 +1,25 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Di Sản Sống — Frontend Web (Customer & Provider)
 
-# Run and deploy your AI Studio app
+Ứng dụng web công khai cho du khách khám phá làng nghề, đặt suất trải nghiệm, nhận mã QR check-in ES256, tích lũy Hộ chiếu Di sản và bảng điều khiển vận hành cho Làng nghề (Provider).
 
-This contains everything you need to run your app locally.
+## Yêu cầu
 
-View your app in AI Studio: https://ai.studio/apps/62c9bc35-183e-47bf-9b0e-0120a25484ae
+- Node.js >= 20
+- Backend Public API chạy tại `http://127.0.0.1:8000` (`uvicorn src.main_api:app --port 8000`)
 
-## Run Locally
+## Lệnh phát triển
 
-**Prerequisites:**  Node.js
+```bash
+npm install
+npm run dev      # Chạy tại http://localhost:3000 (proxy /api & /uploads -> :8000)
+npm run lint     # Kiểm tra kiểu TypeScript (tsc --noEmit)
+npm test         # Chạy bộ unit test nghiệp vụ & API client
+npm run build    # Build production ra dist/
+```
 
+## Triển khai Vercel
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+- Đặt **Root Directory** là `frontend-web`.
+- Các yêu cầu `/api/*` và `/uploads/*` được rewrite qua [vercel.json](./vercel.json) tới dự án Backend API (cập nhật domain đích trong `vercel.json` nếu đổi tên miền backend).
+- Không cần cấu hình khóa bí mật trên client.
+

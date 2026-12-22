@@ -1,8 +1,9 @@
-"""Vercel Python entrypoint (Root Directory: backend).
+"""Vercel Python Zero-Config FastAPI entrypoint (Root Directory: backend).
 
-`backend/vercel.json` rewrites all traffic to this module; `app` is the
-public API. Set SERVERLESS=true in the API project env so lifespan skips the
-in-process scheduler/local-disk uploads.
+Vercel routes all requests directly to `api/index.py` (no catch-all `rewrites`
+needed in `backend/vercel.json`); `app` is the public API. Set `SERVERLESS=true`
+in the API project env so lifespan skips the in-process scheduler and local-disk
+uploads.
 """
 
 import sys

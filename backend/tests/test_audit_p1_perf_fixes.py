@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -13,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import BaseModel
 from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
 from src.ai import client as ai_client_mod
@@ -26,7 +26,6 @@ from src.common.config import Settings, get_settings
 from src.common.errors import AppError
 from src.common.rate_limit import SlidingWindowRateLimiter
 from src.common.time_utils import utc_now
-from src.notification.models import Notification
 from src.outbox.models import OutboxEvent, ProcessedEvent
 from src.outbox.service import MAX_OUTBOX_RETRIES, enqueue_event, relay_pending_events
 from src.passport import service as passport_service
@@ -551,3 +550,26 @@ def test_admin_app_mounts_uploads_static_files(test_env):
     res = adm.get("/uploads/nonexistent-check.jpg")
     assert res.status_code == 404
     assert any(getattr(r, "path", None) == "/uploads" for r in adm.app.routes)
+
+
+def test_submit_review_maps_integrity_error_to_409(test_env, monkeypatch):
+    SessionLocal = test_env["SessionLocal"]
+    with SessionLocal() as db:
+        bk = db.get(Booking, "bk-103")
+        assert bk is not None and bk.status == "checked_in"
+
+        def fake_commit():
+            raise IntegrityError("INSERT INTO reviews", {}, Exception("UNIQUE constraint failed"))
+
+        monkeypatch.setattr(db, "commit", fake_commit)
+        with pytest.raises(AppError) as exc_info:
+            passport_service.submit_review(
+                db,
+                booking_id=bk.id,
+                user_id=bk.user_id,
+                user_name=bk.visitor_name,
+                rating=5,
+                comment="Trải nghiệm tuyệt vời!",
+            )
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.code == "CONFLICT"

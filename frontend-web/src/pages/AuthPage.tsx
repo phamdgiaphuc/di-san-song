@@ -824,7 +824,7 @@ export function AuthPage({
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-ink-muted">Trạng thái chức năng tự động:</span>
             <StatusBadge tone="warning" dot>
-              Đang phát triển (G-02)
+              Đang phát triển
             </StatusBadge>
           </div>
         </div>
