@@ -256,9 +256,11 @@ def test_stage2_read_replica_and_admin_pool_routing(test_env, tmp_path, monkeypa
     adm = test_env["admin"]
     primary_eng = test_env["engine"]
 
-    # Create isolated SessionMakers backed by the same test DB file to observe routing
-    replica_eng = create_db_engine(str(primary_eng.url), role_label="read_replica")
-    admin_eng = create_db_engine(str(primary_eng.url), role_label="admin_role")
+    # Create isolated SessionMakers backed by the same test DB to observe routing
+    # (hide_password=False is required on Postgres so URL.__str__() does not mask the password as '***')
+    primary_url = primary_eng.url.render_as_string(hide_password=False)
+    replica_eng = create_db_engine(primary_url, role_label="read_replica")
+    admin_eng = create_db_engine(primary_url, role_label="admin_role")
     ReplicaSession = sessionmaker(bind=replica_eng, autoflush=False, autocommit=False, expire_on_commit=False)
     AdminSession = sessionmaker(bind=admin_eng, autoflush=False, autocommit=False, expire_on_commit=False)
 
@@ -473,3 +475,39 @@ def test_stage2_upstash_rest_backend_and_fail_open(monkeypatch):
     v5 = store.get_or_load(PUBLIC_CATALOG_NS, "fallback_key", 60, loader)
     assert v5 == v4
     assert calls["loader"] == 3
+
+
+def test_lazy_postgres_read_and_admin_pools_inherit_active_engine_url_with_password(monkeypatch):
+    from types import SimpleNamespace
+    from sqlalchemy.engine import make_url
+
+    pg_url = make_url("postgresql+psycopg://postgres:secret_ci@localhost:5432/dss_test")
+    fake_pg_engine = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql"),
+        url=pg_url,
+    )
+    created_calls: list[tuple[str, str]] = []
+
+    def _fake_create_db_engine(database_url: str | None = None, *, role_label: str = "oltp", **_kwargs):
+        created_calls.append((role_label, str(database_url)))
+        return SimpleNamespace(url=make_url(database_url or ""), role_label=role_label)
+
+    monkeypatch.setattr(db_mod, "engine", fake_pg_engine)
+    monkeypatch.setattr(db_mod, "read_engine", None)
+    monkeypatch.setattr(db_mod, "admin_engine", None)
+    monkeypatch.setattr(db_mod, "ReadSessionLocal", None)
+    monkeypatch.setattr(db_mod, "AdminSessionLocal", None)
+    monkeypatch.setattr(db_mod, "create_db_engine", _fake_create_db_engine)
+    monkeypatch.setattr(db_mod, "_build_session_factory", lambda eng: ("factory", eng.role_label))
+
+    real_settings = get_settings()
+    monkeypatch.setattr(real_settings, "DATABASE_URL", "sqlite:///./.pytest_unused.db")
+    monkeypatch.setattr(real_settings, "DATABASE_READ_URL", "")
+    monkeypatch.setattr(real_settings, "DATABASE_ADMIN_URL", "")
+
+    assert db_mod._ensure_read_session_factory() == ("factory", "read_pool")
+    assert db_mod._ensure_admin_session_factory() == ("factory", "admin_pool")
+    assert created_calls == [
+        ("read_pool", "postgresql+psycopg://postgres:secret_ci@localhost:5432/dss_test"),
+        ("admin_pool", "postgresql+psycopg://postgres:secret_ci@localhost:5432/dss_test"),
+    ]

@@ -177,7 +177,7 @@ def _ensure_read_session_factory():
             )
         elif engine.dialect.name == "postgresql":
             read_engine = create_db_engine(
-                _normalize_db_url(settings.DATABASE_URL),
+                _normalize_db_url(engine.url.render_as_string(hide_password=False)),
                 pool_size=settings.DB_READ_POOL_SIZE,
                 max_overflow=settings.DB_READ_MAX_OVERFLOW,
                 statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
@@ -209,7 +209,7 @@ def _ensure_admin_session_factory():
             )
         elif engine.dialect.name == "postgresql":
             admin_engine = create_db_engine(
-                _normalize_db_url(settings.DATABASE_URL),
+                _normalize_db_url(engine.url.render_as_string(hide_password=False)),
                 pool_size=settings.DB_ADMIN_POOL_SIZE,
                 max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
                 statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,

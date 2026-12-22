@@ -54,6 +54,11 @@ def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(db_mod, "SessionLocal", TestingSession)
     monkeypatch.setattr(db_mod, "ReadSessionLocal", None)
     monkeypatch.setattr(db_mod, "AdminSessionLocal", None)
+    # Prevent get_read_db()/get_admin_db() from lazily spawning extra Postgres pools per test
+    # (which would use settings.DATABASE_URL or leak open connections across DROP SCHEMA CASCADE).
+    # Tests that explicitly patch db_mod.ReadSessionLocal / AdminSessionLocal still take effect.
+    monkeypatch.setattr(db_mod, "_ensure_read_session_factory", lambda: db_mod.ReadSessionLocal)
+    monkeypatch.setattr(db_mod, "_ensure_admin_session_factory", lambda: db_mod.AdminSessionLocal)
     # The app lifespans and the scheduler loop import SessionLocal by name: patch those too,
     # otherwise running the suite writes into the developer's real disansong.db.
     monkeypatch.setattr(main_api, "SessionLocal", TestingSession)
@@ -79,6 +84,10 @@ def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "SessionLocal": TestingSession,
             "engine": eng,
         }
+    if db_mod.read_engine is not None and db_mod.read_engine is not eng:
+        db_mod.read_engine.dispose()
+    if db_mod.admin_engine is not None and db_mod.admin_engine is not eng:
+        db_mod.admin_engine.dispose()
     eng.dispose()
 
 

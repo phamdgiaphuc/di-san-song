@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from sqlalchemy import update
@@ -15,6 +16,8 @@ from src.security.refund_preview import (
 
 from .adapter import get_payment_adapter
 from .models import Payment, Refund, RefundPolicy
+
+logger = logging.getLogger(__name__)
 
 
 def get_refund_percent_for_hours(db: Session, hours_until_slot: float) -> int:
@@ -200,8 +203,24 @@ def decide_refund(
     if action == "reject":
         from src.booking.models import Booking
 
-        refund.status = "rejected"
-        refund.notes = (notes or "").strip() or refund.notes
+        new_notes = (notes or "").strip() or refund.notes
+        claim = db.execute(
+            update(Refund)
+            .where(Refund.id == refund_id, Refund.status == "pending")
+            .values(status="rejected", notes=new_notes)
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            db.rollback()
+            current = db.query(Refund).filter(Refund.id == refund_id).first()
+            cur_status = current.status if current else "unknown"
+            raise AppError(
+                409,
+                "BAD_STATE",
+                f"Yêu cầu hoàn tiền đang ở trạng thái {cur_status}, không thể duyệt.",
+            )
+        db.refresh(refund)
+
         booking = db.query(Booking).filter(Booking.id == refund.booking_id).first()
         if booking:
             remaining_refund = sum(
@@ -257,17 +276,34 @@ def decide_refund(
 
     now = utc_now()
     old_snapshot = {
-        "status": refund.status,
+        "status": "pending",
         "approved_by": refund.approved_by,
         "second_approved_by": refund.second_approved_by,
     }
-
-    refund.approved_by = admin_id
-    refund.approved_at = now
-    refund.status = "approved"
-
+    update_values: dict[str, Any] = {
+        "status": "approved",
+        "approved_by": admin_id,
+        "approved_at": now,
+    }
     if notes:
-        refund.notes = notes.strip()
+        update_values["notes"] = notes.strip()
+
+    claim = db.execute(
+        update(Refund)
+        .where(Refund.id == refund_id, Refund.status == "pending")
+        .values(**update_values)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        current = db.query(Refund).filter(Refund.id == refund_id).first()
+        cur_status = current.status if current else "unknown"
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Yêu cầu hoàn tiền đang ở trạng thái {cur_status}, không thể duyệt.",
+        )
+    db.refresh(refund)
 
     write_audit_log(
         db,
@@ -336,44 +372,123 @@ def finalize_completed_refunds(db: Session, completed_refunds: list[Refund]) -> 
 
 
 def process_approved_refunds(db: Session) -> list[Refund]:
-    """Scheduler job: atomically claim approved -> processing -> done|failed via PaymentAdapter."""
+    """Scheduler job: atomically claim approved -> processing (committed before gateway I/O)
+    -> done|failed via PaymentAdapter.
+    """
+    approved_ids = [
+        row[0]
+        for row in db.query(Refund.id).filter(Refund.status == "approved").all()
+    ]
+    if not approved_ids:
+        return []
+
     adapter = get_payment_adapter()
-    approved = db.query(Refund).filter(Refund.status == "approved").all()
     completed: list[Refund] = []
-    for r in approved:
-        # Atomic claim prevents double gateway refund if two workers overlap.
+    for refund_id in approved_ids:
+        # 1. Atomically claim approved -> processing and COMMIT before calling external gateway I/O.
+        #    If the process crashes, gateway errors, or a subsequent transaction rolls back, the
+        #    row remains in 'processing' (never reverts to 'approved'), preventing double refunds.
         claim = db.execute(
             update(Refund)
-            .where(Refund.id == r.id, Refund.status == "approved")
+            .where(Refund.id == refund_id, Refund.status == "approved")
             .values(status="processing")
             .execution_options(synchronize_session=False)
         )
         if claim.rowcount != 1:
             continue
+
+        r = db.query(Refund).filter(Refund.id == refund_id).first()
+        if not r:
+            db.commit()
+            continue
         db.refresh(r)
 
-        payment = db.query(Payment).filter(Payment.id == r.payment_id).first() if r.payment_id else None
+        payment = (
+            db.query(Payment).filter(Payment.id == r.payment_id).first()
+            if r.payment_id
+            else None
+        )
         payment_ref = (payment.transaction_code or payment.order_ref) if payment else r.booking_id
         req_id = f"{r.id}:{r.attempt}"
-        res = adapter.refund(
-            refund_request_id=req_id,
-            payment_reference=payment_ref,
-            amount=r.amount,
-            reason=r.reason,
-        )
+        amount = r.amount
+        reason = r.reason
+        payment_id = r.payment_id
+        booking_id = r.booking_id
+
+        db.commit()
+
+        # 2. Execute external gateway I/O outside any open DB transaction.
+        try:
+            res = adapter.refund(
+                refund_request_id=req_id,
+                payment_reference=payment_ref,
+                amount=amount,
+                reason=reason,
+            )
+        except Exception:
+            # Ambiguous outcome: refund is already durably 'processing' per D16 until admin reconciles.
+            logger.exception(
+                "Gateway refund failed for refund_id=%s (req_id=%s); keeping status='processing'",
+                refund_id,
+                req_id,
+            )
+            continue
+
+        # 3. Atomically transition processing -> done|failed and commit immediately.
+        now = utc_now()
         if res.outcome == "done":
-            r.status = "done"
-            r.gateway_refund_id = res.gateway_refund_id
-            r.processed_at = utc_now()
-            db.flush()
-            _sync_payment_refund_status(db, payment, r.booking_id)
-            completed.append(r)
+            try:
+                upd = db.execute(
+                    update(Refund)
+                    .where(Refund.id == refund_id, Refund.status == "processing")
+                    .values(
+                        status="done",
+                        gateway_refund_id=res.gateway_refund_id,
+                        processed_at=now,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                if upd.rowcount == 1:
+                    ref_row = db.query(Refund).filter(Refund.id == refund_id).first()
+                    if ref_row is not None:
+                        db.refresh(ref_row)
+                        pay_row = (
+                            db.query(Payment).filter(Payment.id == payment_id).first()
+                            if payment_id
+                            else None
+                        )
+                        _sync_payment_refund_status(db, pay_row, booking_id)
+                        db.commit()
+                        completed.append(ref_row)
+                    else:
+                        db.commit()
+                else:
+                    db.rollback()
+            except Exception:
+                db.rollback()
+                raise
         elif res.outcome == "failed":
-            r.status = "failed"
-            r.processed_at = utc_now()
+            try:
+                upd = db.execute(
+                    update(Refund)
+                    .where(Refund.id == refund_id, Refund.status == "processing")
+                    .values(
+                        status="failed",
+                        processed_at=now,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                if upd.rowcount == 1:
+                    ref_row = db.query(Refund).filter(Refund.id == refund_id).first()
+                    if ref_row is not None:
+                        db.refresh(ref_row)
+                    db.commit()
+                else:
+                    db.rollback()
+            except Exception:
+                db.rollback()
+                raise
         # 'unknown' stays in 'processing' per D16 until admin reconciles
-    if approved:
-        db.flush()
     return completed
 
 
@@ -393,21 +508,35 @@ def reconcile_refund(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.")
     if refund.status != "processing":
         raise AppError(409, "BAD_STATE", "Chỉ có thể đối soát hoàn tiền đang ở trạng thái processing.")
-    if len(reason.strip()) < 2:
+    cleaned_reason = reason.strip()
+    if len(cleaned_reason) < 2:
         raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do (tối thiểu 2 ký tự).")
     if outcome == "done" and not (gateway_refund_id or "").strip():
         raise AppError(422, "VALIDATION_ERROR", "Cần mã giao dịch hoàn tiền (gateway_refund_id) khi xác nhận done.")
     if outcome not in ("done", "failed"):
         raise AppError(422, "VALIDATION_ERROR", "Outcome chỉ nhận 'done' hoặc 'failed'.")
 
-    old_status = refund.status
-    refund.status = outcome
-    refund.processed_at = utc_now()
-    refund.notes = reason.strip()
+    now = utc_now()
+    update_values: dict[str, Any] = {
+        "status": outcome,
+        "processed_at": now,
+        "notes": cleaned_reason,
+    }
+    if outcome == "done":
+        update_values["gateway_refund_id"] = gateway_refund_id.strip() if gateway_refund_id else None
+
+    claim = db.execute(
+        update(Refund)
+        .where(Refund.id == refund_id, Refund.status == "processing")
+        .values(**update_values)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        raise AppError(409, "BAD_STATE", "Chỉ có thể đối soát hoàn tiền đang ở trạng thái processing.")
+    db.refresh(refund)
+
     became_done = False
     if outcome == "done":
-        refund.gateway_refund_id = gateway_refund_id.strip() if gateway_refund_id else None
-        db.flush()
         payment = db.query(Payment).filter(Payment.id == refund.payment_id).first() if refund.payment_id else None
         _sync_payment_refund_status(db, payment, refund.booking_id)
         became_done = True
@@ -418,11 +547,11 @@ def reconcile_refund(
         action="REFUND_RECONCILE",
         entity_type="refund",
         entity_id=refund.id,
-        old_value={"status": old_status},
+        old_value={"status": "processing"},
         new_value={
             "status": refund.status,
             "gateway_refund_id": refund.gateway_refund_id,
-            "reason": reason.strip(),
+            "reason": cleaned_reason,
         },
         ip_address=ip_address,
         user_agent=user_agent,
@@ -445,19 +574,35 @@ def retry_refund(
         raise AppError(404, "NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.")
     if refund.status != "failed":
         raise AppError(409, "BAD_STATE", "Chỉ có thể thử lại hoàn tiền từ trạng thái failed.")
-    if len(reason.strip()) < 2:
+    cleaned_reason = reason.strip()
+    if len(cleaned_reason) < 2:
         raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do (tối thiểu 2 ký tự).")
 
     old_attempt = refund.attempt
-    refund.status = "pending"
-    refund.attempt += 1
-    refund.approved_by = None
-    refund.approved_at = None
-    refund.second_approved_by = None
-    refund.second_approved_at = None
-    refund.gateway_refund_id = None
-    refund.processed_at = None
-    refund.notes = reason.strip()
+    claim = db.execute(
+        update(Refund)
+        .where(
+            Refund.id == refund_id,
+            Refund.status == "failed",
+            Refund.attempt == old_attempt,
+        )
+        .values(
+            status="pending",
+            attempt=Refund.attempt + 1,
+            approved_by=None,
+            approved_at=None,
+            second_approved_by=None,
+            second_approved_at=None,
+            gateway_refund_id=None,
+            processed_at=None,
+            notes=cleaned_reason,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise AppError(409, "BAD_STATE", "Chỉ có thể thử lại hoàn tiền từ trạng thái failed.")
+    db.refresh(refund)
 
     write_audit_log(
         db,
@@ -466,7 +611,7 @@ def retry_refund(
         entity_type="refund",
         entity_id=refund.id,
         old_value={"status": "failed", "attempt": old_attempt},
-        new_value={"status": "pending", "attempt": refund.attempt, "reason": reason.strip()},
+        new_value={"status": "pending", "attempt": refund.attempt, "reason": cleaned_reason},
         ip_address=ip_address,
         user_agent=user_agent,
     )
