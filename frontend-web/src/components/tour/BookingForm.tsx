@@ -18,6 +18,7 @@ import { formatSlotDate, formatVND, getSlotRemaining } from '../../utils/busines
 import {
   formatHoursRemainingVi,
   getSlotRefundTier,
+  isSlotBookableNow,
   type BookingPriceBreakdown,
   type SlotRefundTier,
 } from '../../utils/workflow';
@@ -113,10 +114,7 @@ export function BookingForm({
           ) : (
             slots.map((slot) => {
               const rem = getSlotRemaining(slot);
-              const disabled =
-                slot.isLocked ||
-                (slot.status && slot.status !== 'open') ||
-                rem <= 0;
+              const disabled = !isSlotBookableNow(slot, now);
               const active = selectedSlotId === slot.id;
               const tier = !disabled ? getSlotRefundTier(slot, now) : null;
               return (

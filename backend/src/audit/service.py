@@ -108,29 +108,46 @@ def write_audit_log(
         return entry
 
 
+AUDIT_VERIFY_BATCH_SIZE = 500
+
+
 def verify_audit_chain(db: Session) -> dict[str, Any]:
-    """Verify integrity of the entire SHA-256 hash chain."""
-    rows = db.query(AuditLog).order_by(AuditLog.id.asc()).all()
+    """Verify integrity of the entire SHA-256 hash chain in bounded keyset batches."""
     expected_prev = GENESIS_HASH
-    for row in rows:
-        if row.prev_hash != expected_prev:
-            return {"ok": False, "total_checked": len(rows), "broken_id": row.id}
-        expected_hash = _compute_row_hash(
-            prev_hash=row.prev_hash,
-            actor_id=row.actor_id,
-            action=row.action,
-            entity_type=row.entity_type,
-            entity_id=row.entity_id,
-            old_value=row.old_value,
-            new_value=row.new_value,
-            ip_address=row.ip_address,
-            user_agent=row.user_agent,
-            is_pii_read=row.is_pii_read,
-            correlation_id=row.correlation_id,
-            metadata_json=row.metadata_json,
-            created_at=row.created_at,
+    total_checked = 0
+    last_id = 0
+    while True:
+        batch = (
+            db.query(AuditLog)
+            .filter(AuditLog.id > last_id)
+            .order_by(AuditLog.id.asc())
+            .limit(AUDIT_VERIFY_BATCH_SIZE)
+            .all()
         )
-        if row.hash != expected_hash:
-            return {"ok": False, "total_checked": len(rows), "broken_id": row.id}
-        expected_prev = row.hash
-    return {"ok": True, "total_checked": len(rows), "broken_id": None}
+        if not batch:
+            break
+        for row in batch:
+            total_checked += 1
+            if row.prev_hash != expected_prev:
+                return {"ok": False, "total_checked": total_checked, "broken_id": row.id}
+            expected_hash = _compute_row_hash(
+                prev_hash=row.prev_hash,
+                actor_id=row.actor_id,
+                action=row.action,
+                entity_type=row.entity_type,
+                entity_id=row.entity_id,
+                old_value=row.old_value,
+                new_value=row.new_value,
+                ip_address=row.ip_address,
+                user_agent=row.user_agent,
+                is_pii_read=row.is_pii_read,
+                correlation_id=row.correlation_id,
+                metadata_json=row.metadata_json,
+                created_at=row.created_at,
+            )
+            if row.hash != expected_hash:
+                return {"ok": False, "total_checked": total_checked, "broken_id": row.id}
+            expected_prev = row.hash
+            last_id = row.id
+            db.expunge(row)
+    return {"ok": True, "total_checked": total_checked, "broken_id": None}

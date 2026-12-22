@@ -18,6 +18,7 @@ import {
   ErrorState,
   FilterTabs,
   FormField,
+  LoadMoreFooter,
   Modal,
   PageHeader,
   ScrollableArea,
@@ -60,8 +61,12 @@ function getAvatarTone(seed?: string): string {
 
 type BookingTabId = '' | 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'other';
 
+const BOOKINGS_PAGE_SIZE = 100;
+
 export function BookingsManagementTab() {
   const [bookings, setBookings] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<BookingTabId>('');
@@ -77,15 +82,32 @@ export function BookingsManagementTab() {
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const load = useCallback(async () => {
-    setLoadError(null);
+  const loadPage = useCallback(async (offset: number, append: boolean) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoadError(null);
+    }
     try {
-      const res = await adminFetch('/api/v1/admin/bookings');
-      setBookings(res.data || []);
+      const qs = new URLSearchParams({
+        limit: String(BOOKINGS_PAGE_SIZE),
+        offset: String(offset),
+      });
+      const res = await adminFetch(`/api/v1/admin/bookings?${qs.toString()}`);
+      const rows: any[] = res.data || [];
+      if (append) {
+        setBookings((prev) => {
+          const seen = new Set(prev.map((b) => b.id));
+          return [...prev, ...rows.filter((b) => !seen.has(b.id))];
+        });
+      } else {
+        setBookings(rows);
+      }
+      setTotal(typeof res.total === 'number' ? res.total : rows.length);
       if (typeof res.cleanup_policy_hours === 'number') {
         setCleanupPolicyHours(res.cleanup_policy_hours);
       }
-      if (typeof res.auto_cleaned_count === 'number' && res.auto_cleaned_count > 0) {
+      if (!append && typeof res.auto_cleaned_count === 'number' && res.auto_cleaned_count > 0) {
         setMsg({
           ok: true,
           text: `Hệ thống đã tự động dọn ${res.auto_cleaned_count} đơn hết hạn / hủy chưa thanh toán quá hạn lưu giữ.`,
@@ -93,22 +115,38 @@ export function BookingsManagementTab() {
       }
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Không tải được danh sách đơn đặt.';
-      setLoadError(text);
+      if (!append) setLoadError(text);
+      else setMsg({ ok: false, text });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(bookings.length, true), [loadPage, bookings.length]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const hasPending = useMemo(() => bookings.some((b) => b.status === 'pending'), [bookings]);
+  const nextPendingExpiryMs = useMemo(() => {
+    let earliest: number | null = null;
+    for (const b of bookings) {
+      if (b.status !== 'pending' || !b.hold_expires_at) continue;
+      const ts = new Date(b.hold_expires_at).getTime();
+      if (!Number.isFinite(ts) || ts <= nowMs) continue;
+      if (earliest === null || ts < earliest) earliest = ts;
+    }
+    return earliest;
+  }, [bookings, nowMs]);
+
   useEffect(() => {
-    if (!hasPending) return;
-    const id = setInterval(() => setNowMs(Date.now()), 5000);
-    return () => clearInterval(id);
-  }, [hasPending]);
+    if (nextPendingExpiryMs === null) return;
+    const delay = Math.max(100, nextPendingExpiryMs - Date.now() + 250);
+    const id = window.setTimeout(() => setNowMs(Date.now()), Math.min(delay, 2_147_483_647));
+    return () => window.clearTimeout(id);
+  }, [nextPendingExpiryMs]);
 
   const isBookingHoldExpired = useCallback(
     (b: any) =>
@@ -568,6 +606,13 @@ export function BookingsManagementTab() {
               </div>
             ))}
           </ScrollableArea>
+          <LoadMoreFooter
+            loaded={bookings.length}
+            total={total}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
+            itemLabel="đơn đặt"
+          />
         </>
       )}
 

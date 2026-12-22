@@ -25,6 +25,7 @@ import {
   ErrorState,
   FilterTabs,
   FormField,
+  LoadMoreFooter,
   Modal,
   PageHeader,
   ScrollableArea,
@@ -67,9 +68,13 @@ function getCraftMonogram(name?: string, craft?: string): string {
   return src.slice(0, 2).toUpperCase();
 }
 
+const PROVIDERS_PAGE_SIZE = 100;
+
 export function ProvidersModerationTab() {
   const { confirmAction } = useAdminAuth();
   const [providers, setProviders] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProviderStatusFilter>('all');
@@ -86,20 +91,45 @@ export function ProvidersModerationTab() {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailProvider, setDetailProvider] = useState<any | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadPage = useCallback(async (offset: number, append: boolean) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      const res = await adminFetch('/api/v1/admin/providers');
-      setProviders(res.data || []);
+      const qs = new URLSearchParams({
+        limit: String(PROVIDERS_PAGE_SIZE),
+        offset: String(offset),
+      });
+      const res = await adminFetch(`/api/v1/admin/providers?${qs.toString()}`);
+      const rows: any[] = res.data || [];
+      if (append) {
+        setProviders((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...rows.filter((p) => !seen.has(p.id))];
+        });
+      } else {
+        setProviders(rows);
+      }
+      setTotal(typeof res.total === 'number' ? res.total : rows.length);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Không tải được danh sách hồ sơ làng nghề.'
-      );
+      const text =
+        err instanceof Error ? err.message : 'Không tải được danh sách hồ sơ làng nghề.';
+      if (!append) setError(text);
+      else setMsg({ ok: false, text });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(
+    () => loadPage(providers.length, true),
+    [loadPage, providers.length]
+  );
 
   useEffect(() => {
     void load();
@@ -439,6 +469,15 @@ export function ProvidersModerationTab() {
             );
           })}
         </ScrollableArea>
+      )}
+      {!loading && !error && (
+        <LoadMoreFooter
+          loaded={providers.length}
+          total={total}
+          loadingMore={loadingMore}
+          onLoadMore={() => void loadMore()}
+          itemLabel="làng nghề"
+        />
       )}
 
       {/* Detail Modal — triggers real GET /api/v1/admin/providers/{id} (READ_PII audit) */}

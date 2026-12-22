@@ -16,6 +16,7 @@ import {
   ErrorState,
   FilterTabs,
   FormField,
+  LoadMoreFooter,
   Modal,
   PageHeader,
   ScrollableArea,
@@ -25,9 +26,13 @@ import {
 
 type RefundTabId = '' | 'pending' | 'approved' | 'processed' | 'rejected' | 'failed';
 
+const REFUNDS_PAGE_SIZE = 100;
+
 export function RefundsManagementTab() {
   const { confirmAction } = useAdminAuth();
   const [refunds, setRefunds] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [threshold, setThreshold] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,19 +51,41 @@ export function RefundsManagementTab() {
   const [retryTarget, setRetryTarget] = useState<any | null>(null);
   const [retryReason, setRetryReason] = useState('Thử lại sau lỗi cổng thanh toán');
 
-  const load = useCallback(async () => {
-    setLoadError(null);
+  const loadPage = useCallback(async (offset: number, append: boolean) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoadError(null);
+    }
     try {
-      const res = await adminFetch('/api/v1/admin/refunds');
-      setRefunds(res.data || []);
+      const qs = new URLSearchParams({
+        limit: String(REFUNDS_PAGE_SIZE),
+        offset: String(offset),
+      });
+      const res = await adminFetch(`/api/v1/admin/refunds?${qs.toString()}`);
+      const rows: any[] = res.data || [];
+      if (append) {
+        setRefunds((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...rows.filter((r) => !seen.has(r.id))];
+        });
+      } else {
+        setRefunds(rows);
+      }
+      setTotal(typeof res.total === 'number' ? res.total : rows.length);
       setThreshold(res.large_threshold_vnd ?? null);
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Không tải được danh sách hoàn tiền.';
-      setLoadError(text);
+      if (!append) setLoadError(text);
+      else setMsg({ ok: false, text });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(refunds.length, true), [loadPage, refunds.length]);
 
   useEffect(() => {
     load();
@@ -466,6 +493,15 @@ export function RefundsManagementTab() {
             );
           })}
         </ScrollableArea>
+      )}
+      {!loading && !loadError && (
+        <LoadMoreFooter
+          loaded={refunds.length}
+          total={total}
+          loadingMore={loadingMore}
+          onLoadMore={() => void loadMore()}
+          itemLabel="lệnh hoàn tiền"
+        />
       )}
 
       {/* Reconcile Modal */}

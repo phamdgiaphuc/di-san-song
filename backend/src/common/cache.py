@@ -134,6 +134,14 @@ class _UpstashRestBackend:
         body = resp.json()
         return body.get("result")
 
+    def _pipeline(self, commands: list[list[Any]]) -> list[Any]:
+        resp = self._client.post(f"{self._url}/pipeline", headers=self._headers, json=commands)
+        resp.raise_for_status()
+        body = resp.json()
+        if not isinstance(body, list):
+            raise ValueError("Unexpected Upstash pipeline response")
+        return [item.get("result") if isinstance(item, dict) else item for item in body]
+
     def get(self, key: str) -> str | None:
         res = self._cmd("GET", key)
         return str(res) if res is not None else None
@@ -152,10 +160,18 @@ class _UpstashRestBackend:
             return 0
 
     def incr(self, key: str, ttl: int | None = None) -> int:
-        val = int(self._cmd("INCR", key) or 1)
-        if ttl is not None and val == 1:
-            self._cmd("EXPIRE", key, max(1, int(ttl)))
-        return val
+        if ttl is not None:
+            safe_ttl = max(1, int(ttl))
+            try:
+                results = self._pipeline([["INCR", key], ["EXPIRE", key, safe_ttl, "NX"]])
+                return int(results[0] or 1)
+            except Exception:
+                # Fallback for mocks/proxies without /pipeline support
+                val = int(self._cmd("INCR", key) or 1)
+                if val == 1:
+                    self._cmd("EXPIRE", key, safe_ttl)
+                return val
+        return int(self._cmd("INCR", key) or 1)
 
     def clear(self) -> None:
         # Never FLUSHDB a shared remote Redis instance from app code.
@@ -289,9 +305,7 @@ class CacheStore:
             logger.warning("cache invalidate_namespace(%s) remote error: %s", namespace, exc)
             return local_ver
 
-    def get_json(self, namespace: str, subkey: str) -> Any | None:
-        if not get_settings().CACHE_ENABLED:
-            return None
+    def _get_json_with_version(self, namespace: str, subkey: str) -> tuple[Any | None, int]:
         ver = self._get_ns_version(namespace)
         full_key = f"dss:v1:{namespace}:v{ver}:{subkey}"
         backend = self._ensure_backend()
@@ -301,16 +315,30 @@ class CacheStore:
             logger.debug("cache get_json error (%s): %s", full_key, exc)
             raw = self._memory.get(full_key)
         if raw is None:
-            return None
+            return None, ver
         try:
-            return json.loads(raw)
+            return json.loads(raw), ver
         except Exception:
-            return None
+            return None, ver
 
-    def set_json(self, namespace: str, subkey: str, value: Any, ttl: int) -> None:
+    def get_json(self, namespace: str, subkey: str) -> Any | None:
+        if not get_settings().CACHE_ENABLED:
+            return None
+        val, _ = self._get_json_with_version(namespace, subkey)
+        return val
+
+    def set_json(
+        self,
+        namespace: str,
+        subkey: str,
+        value: Any,
+        ttl: int,
+        *,
+        _ns_version: int | None = None,
+    ) -> None:
         if not get_settings().CACHE_ENABLED or ttl <= 0:
             return
-        ver = self._get_ns_version(namespace)
+        ver = self._get_ns_version(namespace) if _ns_version is None else _ns_version
         full_key = f"dss:v1:{namespace}:v{ver}:{subkey}"
         try:
             encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str)
@@ -336,13 +364,10 @@ class CacheStore:
         if bypass or not get_settings().CACHE_ENABLED:
             mark_cache_status("BYPASS")
             with trace_span(f"load_{namespace}"):
-                data = loader()
-            if not bypass and get_settings().CACHE_ENABLED:
-                self.set_json(namespace, subkey, data, ttl)
-            return data
+                return loader()
 
         with trace_span("cache_lookup", desc=f"{namespace}:{self.backend_name}"):
-            hit = self.get_json(namespace, subkey)
+            hit, ver = self._get_json_with_version(namespace, subkey)
         if hit is not None:
             mark_cache_status("HIT")
             return hit
@@ -350,7 +375,7 @@ class CacheStore:
         mark_cache_status("MISS")
         with trace_span(f"load_{namespace}"):
             data = loader()
-        self.set_json(namespace, subkey, data, ttl)
+        self.set_json(namespace, subkey, data, ttl, _ns_version=ver)
         return data
 
     # Low-level counter primitives for distributed rate limiting

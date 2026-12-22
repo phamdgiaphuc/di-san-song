@@ -2,6 +2,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from src.auth.models import User
@@ -348,19 +349,21 @@ def compute_weekly_rankings(
 
     computed_rows.sort(key=lambda x: (x[3], x[6], x[4]), reverse=True)
 
+    existing_by_provider = {
+        row.subject_id: row
+        for row in db.query(WeeklyRanking)
+        .filter(
+            WeeklyRanking.subject_type == "provider",
+            WeeklyRanking.week_start == target_week,
+        )
+        .all()
+    }
+
     result: list[dict[str, Any]] = []
     for pos, (p, social, exp_s, total, avg_r, rev_cnt, comp_cnt, flags) in enumerate(
         computed_rows, start=1
     ):
-        existing = (
-            db.query(WeeklyRanking)
-            .filter(
-                WeeklyRanking.subject_type == "provider",
-                WeeklyRanking.subject_id == p.id,
-                WeeklyRanking.week_start == target_week,
-            )
-            .first()
-        )
+        existing = existing_by_provider.get(p.id)
         if existing:
             existing.social_score = social
             existing.experience_score = exp_s
@@ -388,8 +391,12 @@ def compute_weekly_rankings(
                     computed_at=now,
                 )
             )
-        p.community_score = int(round(social))
-        p.experience_score = int(round(exp_s))
+        new_comm = int(round(social))
+        new_exp = int(round(exp_s))
+        if p.community_score != new_comm:
+            p.community_score = new_comm
+        if p.experience_score != new_exp:
+            p.experience_score = new_exp
         result.append(
             {
                 "rank": pos,
@@ -544,7 +551,11 @@ def submit_review(
         created_at=utc_now(),
     )
     db.add(review)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError(409, "CONFLICT", "Bạn đã gửi đánh giá cho buổi trải nghiệm này.") from exc
     db.refresh(review)
     return serialize_review(review)
 

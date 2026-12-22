@@ -453,19 +453,27 @@ def stream_chat_sse(
     principal: AuthPrincipal,
     req: ChatRequest,
 ) -> Iterator[str]:
+    user_id = principal.user.id
+    bind = db.get_bind()
     try:
         messages, cards_map, final_text = _run_tool_loop(db, principal, req)
         emitted_text = False
         if final_text is not None:
+            # Release DB connection before yielding SSE frames to the client.
+            db.close()
             if final_text:
                 yield _sse("token", {"text": final_text})
                 emitted_text = True
         else:
             s = get_settings()
+            ensure_quota(db, user_id)
+            # Release the checked-out DB connection back to the pool before starting
+            # the long-running upstream LLM SSE stream (prevents pool exhaustion).
+            db.close()
             stream_resp = call_chat(
-                db,
+                None,
                 feature="chat",
-                user_id=principal.user.id,
+                user_id=user_id,
                 messages=messages,
                 max_tokens=CHAT_MAX_TOKENS,
                 tools=None,
@@ -473,21 +481,32 @@ def stream_chat_sse(
             )
             usage_obj = None
             used_model = s.AI_CHAT_MODEL
-            for chunk in stream_resp:
-                if getattr(chunk, "model", None):
-                    used_model = chunk.model
-                if getattr(chunk, "usage", None):
-                    usage_obj = chunk.usage
-                choices = getattr(chunk, "choices", None) or []
-                if not choices:
-                    continue
-                delta = getattr(choices[0], "delta", None)
-                text_piece = getattr(delta, "content", None) if delta else None
-                if text_piece:
-                    yield _sse("token", {"text": text_piece})
-                    emitted_text = True
-            if usage_obj is not None:
-                record_usage(db, principal.user.id, "chat", used_model, usage_obj)
+            try:
+                for chunk in stream_resp:
+                    if getattr(chunk, "model", None):
+                        used_model = chunk.model
+                    if getattr(chunk, "usage", None):
+                        usage_obj = chunk.usage
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(choices[0], "delta", None)
+                    text_piece = getattr(delta, "content", None) if delta else None
+                    if text_piece:
+                        yield _sse("token", {"text": text_piece})
+                        emitted_text = True
+            finally:
+                if usage_obj is not None:
+                    try:
+                        with Session(
+                            bind=bind,
+                            autoflush=False,
+                            autocommit=False,
+                            expire_on_commit=False,
+                        ) as usage_db:
+                            record_usage(usage_db, user_id, "chat", used_model, usage_obj)
+                    except Exception:
+                        logger.exception("Failed to record streaming AI chat usage")
 
         if not emitted_text:
             yield _sse("token", {"text": _empty_reply_fallback(cards_map)})
@@ -507,3 +526,5 @@ def stream_chat_sse(
                 "message": "Trợ lý AI gặp sự cố khi xử lý, vui lòng thử lại sau.",
             },
         )
+    finally:
+        db.close()

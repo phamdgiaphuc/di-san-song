@@ -1,5 +1,6 @@
 from collections.abc import Generator
 import logging
+import threading
 from typing import Any
 from urllib.parse import urlparse
 
@@ -132,13 +133,10 @@ def _build_session_factory(target_engine):
     )
 
 
-def _init_engines():
+def _init_primary_engine():
     settings = get_settings()
     primary_url = _normalize_db_url(settings.DATABASE_URL)
-    read_url = _normalize_db_url(settings.DATABASE_READ_URL.strip()) if settings.DATABASE_READ_URL.strip() else ""
-    admin_url = _normalize_db_url(settings.DATABASE_ADMIN_URL.strip()) if settings.DATABASE_ADMIN_URL.strip() else ""
-
-    oltp_eng = create_db_engine(
+    return create_db_engine(
         primary_url,
         pool_size=settings.DB_OLTP_POOL_SIZE,
         max_overflow=settings.DB_OLTP_MAX_OVERFLOW,
@@ -146,52 +144,80 @@ def _init_engines():
         role_label="oltp",
     )
 
-    # Read Replica (Stage 2) or isolated Postgres read pool (Stage 1).
-    # On local SQLite without an explicit DATABASE_READ_URL, stay None to share SessionLocal cleanly.
-    r_eng = None
-    if read_url:
-        r_eng = create_db_engine(
-            read_url,
-            pool_size=settings.DB_READ_POOL_SIZE,
-            max_overflow=settings.DB_READ_MAX_OVERFLOW,
-            statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
-            role_label="read_replica",
-        )
-    elif primary_url.startswith("postgresql"):
-        r_eng = create_db_engine(
-            primary_url,
-            pool_size=settings.DB_READ_POOL_SIZE,
-            max_overflow=settings.DB_READ_MAX_OVERFLOW,
-            statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
-            role_label="read_pool",
-        )
 
-    # Dedicated Admin DB role/pool (Stage 1).
-    a_eng = None
-    if admin_url:
-        a_eng = create_db_engine(
-            admin_url,
-            pool_size=settings.DB_ADMIN_POOL_SIZE,
-            max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
-            statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
-            role_label="admin_role",
-        )
-    elif primary_url.startswith("postgresql"):
-        a_eng = create_db_engine(
-            primary_url,
-            pool_size=settings.DB_ADMIN_POOL_SIZE,
-            max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
-            statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
-            role_label="admin_pool",
-        )
-
-    return oltp_eng, r_eng, a_eng
-
-
-engine, read_engine, admin_engine = _init_engines()
+_pool_init_lock = threading.Lock()
+# Primary OLTP engine is needed immediately; Read/Admin pools are created lazily on first use
+# so serverless Public API invocations never allocate an unused Admin DB pool on cold start.
+engine = _init_primary_engine()
+read_engine = None
+admin_engine = None
 SessionLocal = _build_session_factory(engine)
-ReadSessionLocal = _build_session_factory(read_engine) if read_engine is not None else None
-AdminSessionLocal = _build_session_factory(admin_engine) if admin_engine is not None else None
+ReadSessionLocal = None
+AdminSessionLocal = None
+
+
+def _ensure_read_session_factory():
+    global read_engine, ReadSessionLocal
+    if ReadSessionLocal is not None:
+        return ReadSessionLocal
+    settings = get_settings()
+    read_raw = settings.DATABASE_READ_URL.strip()
+    if not read_raw and engine.dialect.name != "postgresql":
+        return None
+    with _pool_init_lock:
+        if ReadSessionLocal is not None:
+            return ReadSessionLocal
+        if read_raw:
+            read_engine = create_db_engine(
+                _normalize_db_url(read_raw),
+                pool_size=settings.DB_READ_POOL_SIZE,
+                max_overflow=settings.DB_READ_MAX_OVERFLOW,
+                statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
+                role_label="read_replica",
+            )
+        elif engine.dialect.name == "postgresql":
+            read_engine = create_db_engine(
+                _normalize_db_url(settings.DATABASE_URL),
+                pool_size=settings.DB_READ_POOL_SIZE,
+                max_overflow=settings.DB_READ_MAX_OVERFLOW,
+                statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
+                role_label="read_pool",
+            )
+        if read_engine is not None:
+            ReadSessionLocal = _build_session_factory(read_engine)
+        return ReadSessionLocal
+
+
+def _ensure_admin_session_factory():
+    global admin_engine, AdminSessionLocal
+    if AdminSessionLocal is not None:
+        return AdminSessionLocal
+    settings = get_settings()
+    admin_raw = settings.DATABASE_ADMIN_URL.strip()
+    if not admin_raw and engine.dialect.name != "postgresql":
+        return None
+    with _pool_init_lock:
+        if AdminSessionLocal is not None:
+            return AdminSessionLocal
+        if admin_raw:
+            admin_engine = create_db_engine(
+                _normalize_db_url(admin_raw),
+                pool_size=settings.DB_ADMIN_POOL_SIZE,
+                max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
+                statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+                role_label="admin_role",
+            )
+        elif engine.dialect.name == "postgresql":
+            admin_engine = create_db_engine(
+                _normalize_db_url(settings.DATABASE_URL),
+                pool_size=settings.DB_ADMIN_POOL_SIZE,
+                max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
+                statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+                role_label="admin_pool",
+            )
+        if admin_engine is not None:
+            AdminSessionLocal = _build_session_factory(admin_engine)
+        return AdminSessionLocal
 
 
 # ---- Automatic Commit-Aware Cache Invalidation (ORM + Core bulk SQL) ----
@@ -242,9 +268,10 @@ def get_db() -> Generator[Session, None, None]:
 
 def get_read_db() -> Generator[Session, None, None]:
     """Read-only session routed to DATABASE_READ_URL Read Replica (Stage 2) or isolated Read pool (Stage 1)."""
-    if ReadSessionLocal is not None:
+    read_factory = _ensure_read_session_factory()
+    if read_factory is not None:
         mark_db_route("replica" if get_settings().DATABASE_READ_URL.strip() else "read_pool")
-        db = ReadSessionLocal()
+        db = read_factory()
     else:
         mark_db_route("primary")
         db = SessionLocal()
@@ -256,9 +283,10 @@ def get_read_db() -> Generator[Session, None, None]:
 
 def get_admin_db() -> Generator[Session, None, None]:
     """Admin Read/Write session routed to DATABASE_ADMIN_URL or isolated Admin pool (Stage 1)."""
-    if AdminSessionLocal is not None:
+    admin_factory = _ensure_admin_session_factory()
+    if admin_factory is not None:
         mark_db_route("admin_role" if get_settings().DATABASE_ADMIN_URL.strip() else "admin_pool")
-        db = AdminSessionLocal()
+        db = admin_factory()
     else:
         mark_db_route("primary")
         db = SessionLocal()
@@ -273,14 +301,17 @@ def get_db_topology_info() -> dict[str, Any]:
     settings = get_settings()
     primary_host = urlparse(settings.DATABASE_URL.strip()).hostname
     read_raw = settings.DATABASE_READ_URL.strip()
+    admin_raw = settings.DATABASE_ADMIN_URL.strip()
     read_host = urlparse(read_raw).hostname if read_raw else None
     return {
         "dialect": engine.dialect.name,
         "read_replica_enabled": bool(read_raw),
         "read_replica_distinct_host": bool(read_host and primary_host and read_host != primary_host),
-        "read_pool_isolated": read_engine is not None,
-        "admin_pool_isolated": admin_engine is not None,
-        "admin_dedicated_role": bool(settings.DATABASE_ADMIN_URL.strip()),
+        "read_pool_isolated": bool(read_engine is not None or read_raw or engine.dialect.name == "postgresql"),
+        "admin_pool_isolated": bool(admin_engine is not None or admin_raw or engine.dialect.name == "postgresql"),
+        "read_pool_initialized": read_engine is not None,
+        "admin_pool_initialized": admin_engine is not None,
+        "admin_dedicated_role": bool(admin_raw),
         "oltp_timeout_ms": settings.DB_OLTP_STATEMENT_TIMEOUT_MS,
         "read_timeout_ms": settings.DB_READ_STATEMENT_TIMEOUT_MS,
         "admin_timeout_ms": settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,

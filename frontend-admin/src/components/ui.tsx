@@ -680,3 +680,39 @@ export function ErrorState({
     </div>
   );
 }
+
+export function LoadMoreFooter({
+  loaded,
+  total,
+  loadingMore,
+  onLoadMore,
+  itemLabel = 'bản ghi',
+}: {
+  loaded: number;
+  total: number;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  itemLabel?: string;
+}) {
+  if (total <= 0) return null;
+  const remaining = Math.max(0, total - loaded);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-ink-muted">
+      <span className="font-mono tabular-nums">
+        Đã tải <strong className="text-ink">{loaded}</strong> / <strong className="text-ink">{total}</strong>{' '}
+        {itemLabel}
+      </span>
+      {remaining > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          loading={loadingMore}
+          disabled={loadingMore}
+          onClick={onLoadMore}
+        >
+          Tải thêm ({remaining} còn lại)
+        </Button>
+      )}
+    </div>
+  );
+}

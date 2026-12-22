@@ -293,7 +293,7 @@ export function CraftImage({
       src={src}
       alt={alt}
       loading={priority ? 'eager' : 'lazy'}
-      decoding={priority ? 'sync' : 'async'}
+      decoding="async"
       fetchPriority={priority ? 'high' : undefined}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

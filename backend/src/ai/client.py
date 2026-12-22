@@ -4,7 +4,7 @@ from typing import Any, TypeVar
 
 import openai
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from src.common.config import get_settings
@@ -68,8 +68,14 @@ def _map_openai_error(exc: Exception) -> None:
     raise exc
 
 
+def _release_read_txn(db: Session | None) -> None:
+    """End any read-only implicit transaction before blocking on external LLM HTTP calls."""
+    if db is not None and not db.new and not db.dirty and not db.deleted:
+        db.rollback()
+
+
 def call_chat(
-    db: Session,
+    db: Session | None,
     *,
     feature: str,
     user_id: str | None,
@@ -81,7 +87,9 @@ def call_chat(
     stream: bool = False,
 ) -> Any:
     ensure_enabled()
-    ensure_quota(db, user_id)
+    if db is not None:
+        ensure_quota(db, user_id)
+        _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
         "model": s.AI_CHAT_MODEL,
@@ -107,7 +115,7 @@ def call_chat(
         _map_openai_error(exc)
         raise  # pragma: no cover
 
-    if not stream:
+    if not stream and db is not None:
         record_usage(
             db,
             user_id,
@@ -129,6 +137,7 @@ def call_structured(
 ) -> TModel:
     ensure_enabled()
     ensure_quota(db, user_id)
+    _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
         "model": s.AI_CHAT_MODEL,
@@ -171,8 +180,12 @@ def call_structured(
     try:
         return schema_model.model_validate_json(content)
     except Exception:
-        data = json.loads(content)
-        return schema_model.model_validate(data)
+        try:
+            data = json.loads(content)
+            return schema_model.model_validate(data)
+        except (json.JSONDecodeError, ValueError, ValidationError) as exc:
+            logger.warning("Structured AI response parse failed (%s): %s", feature, exc)
+            raise AIUnavailable() from exc
 
 
 def call_embeddings(
@@ -186,6 +199,7 @@ def call_embeddings(
         return []
     ensure_enabled()
     ensure_quota(db, user_id)
+    _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
         "model": s.AI_EMBED_MODEL,

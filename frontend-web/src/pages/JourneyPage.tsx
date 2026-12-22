@@ -301,16 +301,27 @@ export function JourneyPage({
   const qrContainersRef = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const zoomQrContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const hasPendingBooking = useMemo(
-    () => data.bookings.some((b) => b.status === 'pending'),
-    [data.bookings]
-  );
+  // Schedule a single precision timer at the earliest unexpired pending hold's deadline
+  // instead of re-rendering the entire 1,200-line page every second.
+  const nextPendingExpiryMs = useMemo(() => {
+    let earliest: number | null = null;
+    for (const b of data.bookings) {
+      if (b.status !== 'pending' || !b.holdExpiresAt) continue;
+      const ts = new Date(b.holdExpiresAt).getTime();
+      if (!Number.isFinite(ts) || ts <= nowMs) continue;
+      if (earliest === null || ts < earliest) {
+        earliest = ts;
+      }
+    }
+    return earliest;
+  }, [data.bookings, nowMs]);
 
   useEffect(() => {
-    if (!hasPendingBooking) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [hasPendingBooking]);
+    if (nextPendingExpiryMs === null) return;
+    const delay = Math.max(50, nextPendingExpiryMs - Date.now() + 250);
+    const id = window.setTimeout(() => setNowMs(Date.now()), Math.min(delay, 2_147_483_647));
+    return () => window.clearTimeout(id);
+  }, [nextPendingExpiryMs]);
 
   const isBookingHoldExpired = (bk: Booking) =>
     bk.status === 'expired' ||
@@ -467,10 +478,23 @@ export function JourneyPage({
     ? myBookings.find((b) => b.id === detailBookingId) || null
     : null;
 
+  const tourById = useMemo(
+    () => new Map(data.tours.map((t) => [t.id, t])),
+    [data.tours]
+  );
+  const providerById = useMemo(
+    () => new Map(data.providers.map((p) => [p.id, p])),
+    [data.providers]
+  );
+  const slotById = useMemo(
+    () => new Map(data.slots.map((s) => [s.id, s])),
+    [data.slots]
+  );
+
   const resolveBookingMeta = (bk: Booking) => {
-    const tour = data.tours.find((t) => t.id === bk.tourId);
-    const provider = data.providers.find((p) => p.id === bk.providerId);
-    const slotFromCatalog = data.slots.find((s) => s.id === bk.slotId);
+    const tour = tourById.get(bk.tourId);
+    const provider = providerById.get(bk.providerId);
+    const slotFromCatalog = slotById.get(bk.slotId);
     const slot =
       slotFromCatalog ||
       (bk.slotDate && bk.slotStartTime
@@ -604,10 +628,11 @@ export function JourneyPage({
             const cancelReasonLabel = bk.cancelledReason
               ? CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason
               : null;
-            const policy = canUserRescheduleOrCancel(bk, slot);
-            const slotTier = slot ? getSlotRefundTier(slot, new Date(nowMs)) : null;
+            const nowDate = new Date(nowMs);
+            const policy = canUserRescheduleOrCancel(bk, slot, nowDate);
+            const slotTier = slot ? getSlotRefundTier(slot, nowDate) : null;
             const bookableSlots = tour
-              ? getBookableTourSlots(data.slots, tour.id).filter(
+              ? getBookableTourSlots(data.slots, tour.id, nowDate).filter(
                   (s) => s.id !== bk.slotId && getSlotRemaining(s) >= bk.guests
                 )
               : [];
@@ -899,7 +924,10 @@ export function JourneyPage({
                       <span className="text-xs text-ink-muted inline-flex items-center gap-1.5 px-1">
                         <Clock className="w-3.5 h-3.5 text-warning-strong" />
                         <span>Giữ chỗ còn</span>
-                        <HoldCountdown expiresAt={bk.holdExpiresAt} />
+                        <HoldCountdown
+                          expiresAt={bk.holdExpiresAt}
+                          onExpire={() => setNowMs(Date.now())}
+                        />
                       </span>
                     )}
 

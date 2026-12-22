@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     SLOW_QUERY_COUNT_THRESHOLD: int = 25
 
     PAYMENT_GATEWAY: Literal["mock", "momo", "zalopay", "vnpay"] = "mock"
+    # None -> auto: allowed in dev/test/staging when PAYMENT_GATEWAY='mock'; always False in production.
+    # Set ALLOW_DEMO_PAY=false on staging to disable the demo-pay shortcut explicitly.
+    ALLOW_DEMO_PAY: bool | None = None
 
     # Serverless (e.g. Vercel): no in-process scheduler and no local-disk uploads.
     # Jobs are triggered externally via POST /internal/run-jobs (X-Jobs-Secret).
@@ -102,6 +105,14 @@ class Settings(BaseSettings):
         if self.SYNC_HOUSEKEEPING_ON_READ is not None:
             return bool(self.SYNC_HOUSEKEEPING_ON_READ)
         return not self.SERVERLESS
+
+    @property
+    def demo_pay_allowed(self) -> bool:
+        if self.APP_ENV == "production" or self.PAYMENT_GATEWAY != "mock":
+            return False
+        if self.ALLOW_DEMO_PAY is not None:
+            return bool(self.ALLOW_DEMO_PAY)
+        return self.APP_ENV in ("dev", "test", "staging")
 
     @field_validator("CHECKIN_SIGNING_PRIVATE_KEY_PEM")
     @classmethod

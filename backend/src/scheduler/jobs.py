@@ -208,43 +208,49 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
         sess.status = "closed"
         closed_cnt += 1
 
-    # Mark confirmed bookings not checked in after session end_at + checkin_grace as no_show
+    # Mark confirmed bookings not checked in after session end_at + checkin_grace as no_show,
+    # excluding already-done historical sessions and using O(1) batched SQL queries.
     ended_sessions = (
         db.query(TourSession)
-        .filter(TourSession.end_at < now, TourSession.status != "cancelled")
+        .filter(
+            TourSession.end_at < now,
+            TourSession.status.notin_(["cancelled", "done"]),
+        )
         .all()
     )
-    for sess in ended_sessions:
-        if ensure_utc(sess.end_at) + checkin_grace >= now:
-            continue
-        unattended = (
-            db.query(Booking)
-            .filter(Booking.session_id == sess.id, Booking.status == "confirmed")
-            .all()
-        )
-        for b in unattended:
-            claim = db.execute(
-                update(Booking)
-                .where(Booking.id == b.id, Booking.status == "confirmed")
-                .values(status="no_show", updated_at=now)
-                .execution_options(synchronize_session=False)
+    eligible_sessions = [
+        sess for sess in ended_sessions if ensure_utc(sess.end_at) + checkin_grace < now
+    ]
+    if eligible_sessions:
+        eligible_ids = [sess.id for sess in eligible_sessions]
+        claim = db.execute(
+            update(Booking)
+            .where(
+                Booking.session_id.in_(eligible_ids),
+                Booking.status == "confirmed",
             )
-            if claim.rowcount == 1:
-                db.refresh(b)
-                no_show_cnt += 1
+            .values(status="no_show", updated_at=now)
+            .execution_options(synchronize_session="fetch")
+        )
+        no_show_cnt = int(claim.rowcount or 0)
 
-        if sess.status == "closed":
-            active_left = (
-                db.query(Booking)
+        closed_eligible = [sess for sess in eligible_sessions if sess.status == "closed"]
+        if closed_eligible:
+            closed_ids = [sess.id for sess in closed_eligible]
+            sessions_with_active = {
+                row[0]
+                for row in db.query(Booking.session_id)
                 .filter(
-                    Booking.session_id == sess.id,
+                    Booking.session_id.in_(closed_ids),
                     Booking.status.in_(["pending", "confirmed", "checked_in"]),
                 )
-                .count()
-            )
-            if active_left == 0:
-                sess.status = "done"
-                done_cnt += 1
+                .distinct()
+                .all()
+            }
+            for sess in closed_eligible:
+                if sess.id not in sessions_with_active:
+                    sess.status = "done"
+                    done_cnt += 1
 
     db.flush()
     return {"closed": closed_cnt, "no_show": no_show_cnt, "done": done_cnt}

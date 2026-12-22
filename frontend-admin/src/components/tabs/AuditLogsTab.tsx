@@ -20,6 +20,7 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  LoadMoreFooter,
   PageHeader,
   ScrollableArea,
   Skeleton,
@@ -97,8 +98,12 @@ function formatJson(val: any): string {
   return JSON.stringify(val, null, 2);
 }
 
+const AUDIT_PAGE_SIZE = 100;
+
 export function AuditLogsTab() {
   const [logs, setLogs] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [knownActions, setKnownActions] = useState<string[]>([]);
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -116,26 +121,59 @@ export function AuditLogsTab() {
     broken_id: number | null;
   } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = new URLSearchParams({ limit: '100' });
-      if (actionFilter !== 'all') qs.set('action', actionFilter);
-      const res = await adminFetch(`/api/v1/admin/audit-logs?${qs.toString()}`);
-      const rows: any[] = res.data || [];
-      setLogs(rows);
-      if (actionFilter === 'all') {
-        const unique = Array.from(new Set(rows.map((r) => r.action).filter(Boolean))) as string[];
-        unique.sort();
-        setKnownActions(unique);
+  const loadPage = useCallback(
+    async (offset: number, append: boolean) => {
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+        setError(null);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được nhật ký kiểm toán.');
-    } finally {
-      setLoading(false);
-    }
-  }, [actionFilter]);
+      try {
+        const qs = new URLSearchParams({
+          limit: String(AUDIT_PAGE_SIZE),
+          offset: String(offset),
+        });
+        if (actionFilter !== 'all') qs.set('action', actionFilter);
+        const res = await adminFetch(`/api/v1/admin/audit-logs?${qs.toString()}`);
+        const rows: any[] = res.data || [];
+        let mergedRows = rows;
+        if (append) {
+          setLogs((prev) => {
+            const seen = new Set(prev.map((r) => r.id));
+            const next = [...prev, ...rows.filter((r) => !seen.has(r.id))];
+            mergedRows = next;
+            return next;
+          });
+        } else {
+          setLogs(rows);
+        }
+        setTotal(typeof res.total === 'number' ? res.total : mergedRows.length);
+        if (actionFilter === 'all') {
+          setKnownActions((prev) => {
+            const unique = new Set<string>(append ? prev : []);
+            for (const r of rows) {
+              if (r.action) unique.add(r.action);
+            }
+            return Array.from(unique).sort();
+          });
+        }
+      } catch (err) {
+        if (!append) {
+          setError(err instanceof Error ? err.message : 'Không tải được nhật ký kiểm toán.');
+        } else {
+          setErrMsg(err instanceof Error ? err.message : 'Không tải thêm được nhật ký kiểm toán.');
+        }
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [actionFilter]
+  );
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(logs.length, true), [loadPage, logs.length]);
 
   useEffect(() => {
     void load();
@@ -587,6 +625,13 @@ export function AuditLogsTab() {
               );
             })}
           </ScrollableArea>
+          <LoadMoreFooter
+            loaded={logs.length}
+            total={total}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
+            itemLabel="nhật ký"
+          />
         </>
       )}
     </div>

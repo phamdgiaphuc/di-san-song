@@ -10,19 +10,37 @@ export function QrCameraScannerButton({
   const [camMessage, setCamMessage] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const activeRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const stopCamera = () => {
+    activeRef.current = false;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
-    setScanning(false);
+    if (mountedRef.current) {
+      setScanning(false);
+    }
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      activeRef.current = false;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
       }
     };
   }, []);
@@ -38,14 +56,19 @@ export function QrCameraScannerButton({
       );
       return;
     }
+    activeRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       });
+      if (!mountedRef.current || !activeRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setScanning(true);
       requestAnimationFrame(() => {
-        if (videoRef.current) {
+        if (videoRef.current && streamRef.current === stream) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => undefined);
         }
@@ -68,11 +91,13 @@ export function QrCameraScannerButton({
 
       const detector = new DetectorCtor({ formats: ['qr_code'] });
       const tick = async () => {
-        if (!streamRef.current || !videoRef.current) return;
+        if (!mountedRef.current || !activeRef.current || !streamRef.current || !videoRef.current) {
+          return;
+        }
         try {
           const codes = await detector.detect(videoRef.current);
           const found = codes[0]?.rawValue?.trim();
-          if (found) {
+          if (found && activeRef.current) {
             onDetected(found);
             stopCamera();
             return;
@@ -80,15 +105,18 @@ export function QrCameraScannerButton({
         } catch {
           // ignore frame detection error
         }
-        if (streamRef.current) {
-          setTimeout(tick, 450);
+        if (mountedRef.current && activeRef.current && streamRef.current) {
+          timerRef.current = window.setTimeout(tick, 450);
         }
       };
-      setTimeout(tick, 500);
+      timerRef.current = window.setTimeout(tick, 500);
     } catch {
-      setCamMessage(
-        'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể điểm danh nhanh theo ca học hoặc nhập mã DSS-XXXXXX.'
-      );
+      activeRef.current = false;
+      if (mountedRef.current) {
+        setCamMessage(
+          'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể điểm danh nhanh theo ca học hoặc nhập mã DSS-XXXXXX.'
+        );
+      }
     }
   };
 

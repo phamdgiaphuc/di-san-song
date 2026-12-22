@@ -47,29 +47,38 @@ def _mark_processed(db: Session, consumer: str, event_id: str) -> bool:
     return True
 
 
+MAX_OUTBOX_RETRIES = 10
+
+
 def relay_pending_events(db: Session, limit: int = 100) -> int:
     """Poll unpublished outbox_events and dispatch idempotently to local consumers."""
     from src.notification.service import handle_outbox_notification_event
     from src.passport.service import handle_booking_completed_event
 
-    events = (
+    q = (
         db.query(OutboxEvent)
-        .filter(OutboxEvent.published_at.is_(None))
+        .filter(
+            OutboxEvent.published_at.is_(None),
+            OutboxEvent.retry_count < MAX_OUTBOX_RETRIES,
+        )
         .order_by(OutboxEvent.created_at.asc())
         .limit(limit)
-        .all()
     )
+    if db.get_bind().dialect.name == "postgresql":
+        q = q.with_for_update(skip_locked=True)
+    events = q.all()
     relayed = 0
     for ev in events:
         try:
-            if _mark_processed(db, "notification_consumer", ev.id):
-                handle_outbox_notification_event(db, ev.topic, ev.payload)
+            with db.begin_nested():
+                if _mark_processed(db, "notification_consumer", ev.id):
+                    handle_outbox_notification_event(db, ev.topic, ev.payload)
 
-            if ev.topic == "booking.completed":
-                if _mark_processed(db, "passport_consumer", ev.id):
-                    handle_booking_completed_event(db, ev.payload)
+                if ev.topic == "booking.completed":
+                    if _mark_processed(db, "passport_consumer", ev.id):
+                        handle_booking_completed_event(db, ev.payload)
 
-            ev.published_at = utc_now()
+                ev.published_at = utc_now()
             relayed += 1
         except Exception as exc:
             ev.retry_count += 1

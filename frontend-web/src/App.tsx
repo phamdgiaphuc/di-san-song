@@ -3,7 +3,6 @@ import { AlertCircle, ShieldAlert, X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
-import { ChatWidget } from './components/ai/ChatWidget';
 import { SkeletonState } from './components/ui/DesignSystem';
 import { HomePage } from './pages/HomePage';
 import {
@@ -41,6 +40,9 @@ const MockPayPage = lazy(() =>
 );
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
+const ChatWidget = lazy(() =>
+  import('./components/ai/ChatWidget').then((m) => ({ default: m.ChatWidget }))
 );
 
 function PageFallback() {
@@ -104,7 +106,7 @@ function RoleGuard({
 }
 
 function AppRouter() {
-  const { refreshAll, error } = useApp();
+  const { refreshAll, error, currentUser, aiStatus } = useApp();
   const [locationStr, setLocationStr] = useState(
     () => window.location.pathname + window.location.search
   );
@@ -234,7 +236,11 @@ function AppRouter() {
         <Suspense fallback={<PageFallback />}>{content}</Suspense>
       </main>
       <SiteFooter onNavigate={navigate} />
-      <ChatWidget onNavigate={navigate} />
+      {aiStatus.enabled && currentUser?.role === 'customer' && (
+        <Suspense fallback={null}>
+          <ChatWidget onNavigate={navigate} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -78,18 +78,6 @@ def _effective_commission_rate(
     return prov.commission_rate if prov else default_rate
 
 
-def _booking_retained_gross(b: Booking, refunds_for_booking: list[Refund]) -> int:
-    """Compute retained gross revenue for a booking (net of non-rejected refunds)."""
-    if b.status in ("confirmed", "checked_in", "completed", "no_show"):
-        return b.total_price
-    if b.status in ("cancelled", "refunded") and b.paid_at is not None:
-        non_rejected = sum(r.amount for r in refunds_for_booking if r.status != "rejected")
-        if non_rejected == 0 and b.status == "refunded" and b.refund_amount:
-            non_rejected = b.refund_amount
-        return max(0, b.total_price - non_rejected)
-    return 0
-
-
 def _compute_admin_analytics_uncached(db: Session) -> dict[str, Any]:
     """Compute real DB analytics using column projections (no large text/JSON blobs)."""
     with trace_span("compute_admin_analytics"):

@@ -13,6 +13,8 @@ def mask_phone(phone: str | None) -> str | None:
     clean = phone.strip()
     if len(clean) <= 4:
         return "*" * len(clean)
+    if len(clean) <= 6:
+        return ("*" * (len(clean) - 2)) + clean[-2:]
     return clean[:3] + ("*" * (len(clean) - 6)) + clean[-3:]
 
 

@@ -1,6 +1,7 @@
 import re
 from datetime import datetime, timedelta
 from typing import Any
+from sqlalchemy import case, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from src.common.errors import AppError
@@ -195,11 +196,46 @@ def update_slot_capacity(
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
     if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
         raise AppError(409, "BAD_STATE", "Không thể điều chỉnh sức chứa cho suất đã bắt đầu, đã đóng hoặc đã hủy.")
-    next_cap = max(1, slot.booked_count, min(tour.max_capacity, slot.capacity + delta))
-    slot.capacity = next_cap
-    if slot.status == "full" and slot.booked_count < slot.capacity:
-        slot.status = "open"
-    elif slot.status == "open" and slot.booked_count >= slot.capacity:
-        slot.status = "full"
+
+    # Atomic SQL update prevents racing against concurrent reserve_seats() and guarantees
+    # capacity stays clamped within [max(1, booked_count), tour.max_capacity].
+    now = utc_now()
+    raw_cap = TourSession.capacity + int(delta)
+    capped_upper = case(
+        (raw_cap > tour.max_capacity, tour.max_capacity),
+        else_=raw_cap,
+    )
+    min_floor = case(
+        (TourSession.booked_count > 1, TourSession.booked_count),
+        else_=1,
+    )
+    new_cap = case(
+        (capped_upper < min_floor, min_floor),
+        else_=capped_upper,
+    )
+    new_status = case(
+        (
+            (TourSession.status == "full") & (TourSession.booked_count < new_cap),
+            "open",
+        ),
+        (
+            (TourSession.status == "open") & (TourSession.booked_count >= new_cap),
+            "full",
+        ),
+        else_=TourSession.status,
+    )
+    res = db.execute(
+        update(TourSession)
+        .where(
+            TourSession.id == slot.id,
+            TourSession.status.notin_(["closed", "cancelled", "done"]),
+            TourSession.start_at > now,
+        )
+        .values(capacity=new_cap, status=new_status, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if res.rowcount != 1:
+        raise AppError(409, "BAD_STATE", "Không thể điều chỉnh sức chứa cho suất đã bắt đầu, đã đóng hoặc đã hủy.")
     db.commit()
+    db.refresh(slot)
     return serialize_session(slot)

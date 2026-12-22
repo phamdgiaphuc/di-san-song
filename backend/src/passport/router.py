@@ -1,12 +1,13 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from src.auth.deps import (
     AuthPrincipal,
     get_current_principal,
+    guard_public_fresh_bypass,
     require_customer,
     require_provider,
 )
@@ -52,11 +53,13 @@ def get_my_passport(
 
 @router.get("/api/v1/rankings")
 def get_leaderboard(
+    request: Request,
     response: Response,
     week_start: str | None = Query(default=None),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
+    guard_public_fresh_bypass(request, fresh)
     apply_public_cache_headers(response, fresh=fresh)
     ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
     return cache_store.get_or_load(
@@ -84,12 +87,14 @@ def create_interaction(
 
 @router.get("/api/v1/reviews")
 def list_reviews(
+    request: Request,
     response: Response,
     tour_id: str | None = Query(default=None),
     provider_id: str | None = Query(default=None),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
+    guard_public_fresh_bypass(request, fresh)
     apply_public_cache_headers(response, fresh=fresh)
     ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
     return cache_store.get_or_load(

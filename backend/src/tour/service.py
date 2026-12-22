@@ -157,10 +157,12 @@ def list_public_catalog(
         .filter(
             Tour.status == "published",
             Tour.is_active.is_(True),
-            Tour.provider_id.in_(approved_ids) if approved_ids else False,
+            Tour.provider_id.in_(approved_ids),
         )
         .order_by(Tour.created_at.desc())
         .all()
+        if approved_ids
+        else []
     )
 
     if craft and craft != "Tất cả":
@@ -181,9 +183,11 @@ def list_public_catalog(
     tour_ids = [t.id for t in tours]
     slots = (
         db.query(TourSession)
-        .filter(TourSession.tour_id.in_(tour_ids) if tour_ids else False)
+        .filter(TourSession.tour_id.in_(tour_ids))
         .order_by(TourSession.date.asc(), TourSession.start_time.asc())
         .all()
+        if tour_ids
+        else []
     )
     return {
         "providers": [serialize_provider(p) for p in providers],

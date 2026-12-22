@@ -48,7 +48,8 @@ export function calculateBookingTotal(params: {
     (sum, a) => sum + Math.max(0, a.price),
     0
   );
-  const finalTotal = Math.max(0, baseSubtotal - discountAmount + addonsTotal);
+  const rawTotal = Math.max(0, baseSubtotal - discountAmount + addonsTotal);
+  const finalTotal = rawTotal > 0 ? Math.max(1000, rawTotal) : 0;
 
   return {
     baseSubtotal,
@@ -560,13 +561,28 @@ export const BOOKING_STATUS_META: Record<
   refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
 };
 
-export function getBookableTourSlots(slots: TourSlot[], tourId: string): TourSlot[] {
+export function isSlotBookableNow(
+  slot: TourSlot,
+  now: Date = new Date()
+): boolean {
+  if (slot.isLocked) return false;
+  if (slot.status && slot.status !== 'open') return false;
+  if (Math.max(0, slot.capacity - slot.bookedSeats) <= 0) return false;
+  return parseSlotStartDate(slot).getTime() > now.getTime();
+}
+
+export function getBookableTourSlots(
+  slots: TourSlot[],
+  tourId: string,
+  now?: Date
+): TourSlot[] {
   return slots
     .filter(
       (s) =>
         s.tourId === tourId &&
         !s.isLocked &&
-        (!s.status || s.status === 'open' || s.status === 'full')
+        (!s.status || s.status === 'open' || s.status === 'full') &&
+        (!now || parseSlotStartDate(s).getTime() > now.getTime())
     )
     .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
 }

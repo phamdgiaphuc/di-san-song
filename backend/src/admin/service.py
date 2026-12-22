@@ -442,26 +442,86 @@ def admin_user_action(
         db.query(UserRole).filter(UserRole.user_id == user.id).delete()
         db.query(Wishlist).filter(Wishlist.user_id == user.id).delete()
 
-        # Release seats for any unpaid pending holds created by this user.
-        pending_user_bookings = (
+        # Release seats for pending holds AND cancel future confirmed bookings created by this user.
+        active_user_bookings = (
             db.query(Booking)
-            .filter(Booking.user_id == user.id, Booking.status == "pending")
+            .filter(
+                Booking.user_id == user.id,
+                Booking.status.in_(["pending", "confirmed"]),
+            )
             .all()
         )
-        for bk in pending_user_bookings:
-            bk.status = "cancelled"
-            bk.cancelled_reason = "user_deleted"
-            bk.cancelled_by = admin_id
-            bk.cancelled_at = now
-            release_seats(db, bk.session_id, bk.guest_count)
-            pending_pay = (
-                db.query(Payment)
-                .filter(Payment.booking_id == bk.id, Payment.status == "pending")
-                .first()
-            )
-            if pending_pay:
-                pending_pay.status = "failed"
-            cancelled_bookings += 1
+        user_session_ids = {bk.session_id for bk in active_user_bookings}
+        user_session_map = (
+            {
+                s.id: s
+                for s in db.query(TourSession)
+                .filter(TourSession.id.in_(user_session_ids))
+                .all()
+            }
+            if user_session_ids
+            else {}
+        )
+        for bk in active_user_bookings:
+            sess = user_session_map.get(bk.session_id)
+            if bk.status == "pending":
+                bk.status = "cancelled"
+                bk.cancelled_reason = "user_deleted"
+                bk.cancelled_by = admin_id
+                bk.cancelled_at = now
+                release_seats(db, bk.session_id, bk.guest_count)
+                pending_pay = (
+                    db.query(Payment)
+                    .filter(Payment.booking_id == bk.id, Payment.status == "pending")
+                    .first()
+                )
+                if pending_pay:
+                    pending_pay.status = "failed"
+                cancelled_bookings += 1
+            elif bk.status == "confirmed" and (
+                sess is None or ensure_utc(sess.end_at) > now
+            ):
+                bk.status = "cancelled"
+                bk.cancelled_reason = "user_deleted"
+                bk.cancelled_by = admin_id
+                bk.cancelled_at = now
+                bk.refund_amount = bk.total_price
+                release_seats(db, bk.session_id, bk.guest_count)
+                paid_pay = (
+                    db.query(Payment)
+                    .filter(Payment.booking_id == bk.id, Payment.status == "paid")
+                    .first()
+                )
+                existing_ref = (
+                    db.query(Refund)
+                    .filter(
+                        Refund.booking_id == bk.id,
+                        Refund.status != "rejected",
+                    )
+                    .first()
+                )
+                if not existing_ref and bk.total_price > 0:
+                    db.add(
+                        Refund(
+                            booking_id=bk.id,
+                            payment_id=paid_pay.id if paid_pay else None,
+                            amount=bk.total_price,
+                            reason="customer",
+                            status="pending",
+                            requested_by=None,
+                            notes="Tài khoản khách hàng đã bị xóa bởi Super Admin.",
+                        )
+                    )
+                enqueue_event(
+                    db,
+                    topic="booking.cancelled",
+                    payload={
+                        "booking_id": bk.id,
+                        "booking_code": bk.code,
+                        "user_id": bk.user_id,
+                    },
+                )
+                cancelled_bookings += 1
 
         # Cascade-deactivate the Provider profile, its tours, pending revisions, slots, and rankings.
         if provider:
@@ -492,6 +552,12 @@ def admin_user_action(
                 rev.reviewed_at = now
 
             if tour_ids:
+                from src.ai.models import TourEmbedding
+
+                db.query(TourEmbedding).filter(
+                    TourEmbedding.tour_id.in_(tour_ids)
+                ).delete(synchronize_session=False)
+
                 sessions = (
                     db.query(TourSession)
                     .filter(TourSession.tour_id.in_(tour_ids))

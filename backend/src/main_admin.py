@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from src.admin.router import router as admin_router
 from src.common.cache import reset_cache
@@ -46,6 +48,12 @@ def create_admin_app() -> FastAPI:
     )
     register_timing_middleware(app, service_name="admin-api")
     register_exception_handlers(app)
+
+    if not settings.SERVERLESS:
+        uploads_dir = Path(settings.UPLOADS_DIR)
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+
     app.include_router(admin_router)
 
     @app.get("/health")

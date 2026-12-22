@@ -72,6 +72,8 @@ export function HorizontalScrollArea({
     startScrollLeft: number;
   }>({ active: false, moved: false, startX: 0, startScrollLeft: 0 });
   const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const updateEdges = useCallback(() => {
     const el = scrollRef.current;
@@ -83,37 +85,63 @@ export function HorizontalScrollArea({
     setCanRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
 
+  const scheduleUpdateEdges = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      updateEdges();
+    });
+  }, [updateEdges]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     updateEdges();
 
-    const onScroll = () => updateEdges();
-    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('scroll', scheduleUpdateEdges, { passive: true });
 
     let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => updateEdges());
-      ro.observe(el);
-      if (el.firstElementChild) {
-        ro.observe(el.firstElementChild);
+    let observedChild: Element | null = null;
+    const syncChildObserver = () => {
+      if (!ro) return;
+      const nextChild = el.firstElementChild;
+      if (nextChild !== observedChild) {
+        if (observedChild) ro.unobserve(observedChild);
+        if (nextChild) ro.observe(nextChild);
+        observedChild = nextChild;
       }
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => scheduleUpdateEdges());
+      ro.observe(el);
+      syncChildObserver();
     }
 
     const mo =
       typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(() => updateEdges())
+        ? new MutationObserver(() => {
+            syncChildObserver();
+            scheduleUpdateEdges();
+          })
         : null;
     mo?.observe(el, { childList: true, subtree: false });
 
-    window.addEventListener('resize', updateEdges, { passive: true });
+    window.addEventListener('resize', scheduleUpdateEdges, { passive: true });
     return () => {
-      el.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', updateEdges);
+      el.removeEventListener('scroll', scheduleUpdateEdges);
+      window.removeEventListener('resize', scheduleUpdateEdges);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+        suppressTimerRef.current = null;
+      }
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [updateEdges]);
+  }, [updateEdges, scheduleUpdateEdges]);
 
   useEffect(() => {
     if (!wheelToHorizontal) return;
@@ -177,19 +205,29 @@ export function HorizontalScrollArea({
     }
   };
 
-  const finishDrag = () => {
+  const finishDrag = useCallback(() => {
     const state = dragStateRef.current;
     if (!state.active) return;
     if (state.moved) {
       suppressClickRef.current = true;
-      window.setTimeout(() => {
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+      suppressTimerRef.current = window.setTimeout(() => {
         suppressClickRef.current = false;
+        suppressTimerRef.current = null;
       }, 60);
     }
     state.active = false;
     state.moved = false;
     setIsDragging(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isDragging) return;
+    window.addEventListener('mouseup', finishDrag);
+    return () => window.removeEventListener('mouseup', finishDrag);
+  }, [isDragging, finishDrag]);
 
   const handleClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
     if (suppressClickRef.current) {
@@ -307,6 +345,7 @@ export function ScrollableArea({
   const [canUp, setCanUp] = useState(false);
   const [canDown, setCanDown] = useState(false);
   const [showTopBtn, setShowTopBtn] = useState(false);
+  const rafRef = useRef<number | null>(null);
 
   const updateEdges = useCallback(() => {
     const el = scrollRef.current;
@@ -320,35 +359,57 @@ export function ScrollableArea({
     setShowTopBtn((prev) => (prev === nextTopBtn ? prev : nextTopBtn));
   }, []);
 
+  const scheduleUpdateEdges = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      updateEdges();
+    });
+  }, [updateEdges]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     updateEdges();
 
-    const onScroll = () => updateEdges();
-    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('scroll', scheduleUpdateEdges, { passive: true });
 
     let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => updateEdges());
-      ro.observe(el);
-      if (el.firstElementChild) {
-        ro.observe(el.firstElementChild);
+    let observedChild: Element | null = null;
+    const syncChildObserver = () => {
+      if (!ro) return;
+      const nextChild = el.firstElementChild;
+      if (nextChild !== observedChild) {
+        if (observedChild) ro.unobserve(observedChild);
+        if (nextChild) ro.observe(nextChild);
+        observedChild = nextChild;
       }
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => scheduleUpdateEdges());
+      ro.observe(el);
+      syncChildObserver();
     }
 
     const mo =
       typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(() => updateEdges())
+        ? new MutationObserver(() => {
+            syncChildObserver();
+            scheduleUpdateEdges();
+          })
         : null;
     mo?.observe(el, { childList: true, subtree: false });
 
     return () => {
-      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('scroll', scheduleUpdateEdges);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [updateEdges]);
+  }, [updateEdges, scheduleUpdateEdges]);
 
   const scrollToTop = () => {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });

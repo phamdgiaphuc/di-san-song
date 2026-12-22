@@ -629,8 +629,10 @@ export function AnalyticsOverviewTab() {
       const a = document.createElement('a');
       a.href = url;
       a.download = 'disansong-analytics.csv';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMsg({ ok: true, text: 'Đã xuất báo cáo phân tích ra tệp CSV.' });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Xuất báo cáo CSV thất bại.' });

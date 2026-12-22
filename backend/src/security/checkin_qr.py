@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Any
 
 import jwt
@@ -10,23 +11,29 @@ from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, utc_now
 
 
-def _get_private_key() -> ec.EllipticCurvePrivateKey:
-    settings = get_settings()
+@lru_cache(maxsize=4)
+def _load_ec_key_pair(private_pem: str) -> tuple[ec.EllipticCurvePrivateKey, str]:
     key = serialization.load_pem_private_key(
-        settings.CHECKIN_SIGNING_PRIVATE_KEY_PEM.encode("utf-8"),
+        private_pem.encode("utf-8"),
         password=None,
     )
-    assert isinstance(key, ec.EllipticCurvePrivateKey)
-    return key
-
-
-def _get_public_key_pem() -> str:
-    priv = _get_private_key()
-    pub = priv.public_key()
-    return pub.public_bytes(
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise TypeError("CHECKIN_SIGNING_PRIVATE_KEY_PEM must be an EllipticCurvePrivateKey.")
+    pub_pem = key.public_key().public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     ).decode("utf-8")
+    return key, pub_pem
+
+
+def _get_private_key() -> ec.EllipticCurvePrivateKey:
+    priv, _ = _load_ec_key_pair(get_settings().CHECKIN_SIGNING_PRIVATE_KEY_PEM)
+    return priv
+
+
+def _get_public_key_pem() -> str:
+    _, pub_pem = _load_ec_key_pair(get_settings().CHECKIN_SIGNING_PRIVATE_KEY_PEM)
+    return pub_pem
 
 
 def sign_checkin_token(
@@ -54,7 +61,7 @@ def sign_checkin_token(
     }
     return jwt.encode(
         payload,
-        settings.CHECKIN_SIGNING_PRIVATE_KEY_PEM,
+        _get_private_key(),
         algorithm="ES256",
         headers={"kid": settings.CHECKIN_KEY_ID},
     )

@@ -24,6 +24,7 @@ import {
   ErrorState,
   FilterTabs,
   FormField,
+  LoadMoreFooter,
   Modal,
   PageHeader,
   ScrollableArea,
@@ -64,9 +65,13 @@ function getInitials(name?: string, email?: string): string {
   return src.slice(0, 2).toUpperCase();
 }
 
+const USERS_PAGE_SIZE = 100;
+
 export function UsersManagementTab() {
   const { adminUser, confirmAction } = useAdminAuth();
   const [users, setUsers] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -80,21 +85,45 @@ export function UsersManagementTab() {
   const [selectedAction, setSelectedAction] = useState<UserAction>('lock');
   const [reasonNote, setReasonNote] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const url = `/api/v1/admin/users?include_deleted=${includeDeleted ? 'true' : 'false'}`;
-      const res = await adminFetch(url);
-      setUsers(res.data || []);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Không tải được danh sách người dùng.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [includeDeleted]);
+  const loadPage = useCallback(
+    async (offset: number, append: boolean) => {
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const qs = new URLSearchParams({
+          include_deleted: includeDeleted ? 'true' : 'false',
+          limit: String(USERS_PAGE_SIZE),
+          offset: String(offset),
+        });
+        const res = await adminFetch(`/api/v1/admin/users?${qs.toString()}`);
+        const rows: any[] = res.data || [];
+        if (append) {
+          setUsers((prev) => {
+            const seen = new Set(prev.map((u) => u.id));
+            return [...prev, ...rows.filter((u) => !seen.has(u.id))];
+          });
+        } else {
+          setUsers(rows);
+        }
+        setTotal(typeof res.total === 'number' ? res.total : rows.length);
+      } catch (err) {
+        const text = err instanceof Error ? err.message : 'Không tải được danh sách người dùng.';
+        if (!append) setError(text);
+        else setMsg({ ok: false, text });
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [includeDeleted]
+  );
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(users.length, true), [loadPage, users.length]);
 
   useEffect(() => {
     void load();
@@ -456,6 +485,13 @@ export function UsersManagementTab() {
               );
             })}
           </ScrollableArea>
+          <LoadMoreFooter
+            loaded={users.length}
+            total={total}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMore()}
+            itemLabel="tài khoản"
+          />
         </>
       )}
 

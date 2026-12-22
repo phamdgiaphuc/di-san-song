@@ -1,5 +1,6 @@
 import ipaddress
 from dataclasses import dataclass
+from functools import lru_cache
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from src.common.config import get_settings
 from src.common.db import get_admin_db, get_db
 from src.common.errors import AppError
+from src.common.rate_limit import rate_limiter
 from src.common.time_utils import ensure_utc, utc_now
 from src.security.jwt_tokens import decode_admin_access_token, decode_public_access_token
 from src.tour.models import Provider
@@ -27,10 +29,34 @@ class AuthPrincipal:
     user_agent: str | None
 
 
+@lru_cache(maxsize=16)
+def _parse_cidrs(
+    raw: str,
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    return tuple(
+        ipaddress.ip_network(c.strip(), strict=False)
+        for c in raw.split(",")
+        if c.strip()
+    )
+
+
 def extract_client_ip(request: Request) -> str:
     settings = get_settings()
+    if settings.SERVERLESS:
+        # On Vercel Serverless, the platform edge overwrites x-vercel-forwarded-for / x-real-ip
+        # with the true connecting client IP (TCP peer inside the lambda is an internal proxy).
+        for hdr in ("x-vercel-forwarded-for", "x-real-ip"):
+            raw = (request.headers.get(hdr) or "").strip()
+            if raw:
+                candidate = raw.split(",")[0].strip()
+                try:
+                    ipaddress.ip_address(candidate)
+                    return candidate
+                except ValueError:
+                    pass
+
     peer_ip = request.client.host if request.client else "127.0.0.1"
-    trusted = [ipaddress.ip_network(c.strip(), strict=False) for c in settings.TRUSTED_PROXY_CIDRS.split(",") if c.strip()]
+    trusted = _parse_cidrs(settings.TRUSTED_PROXY_CIDRS)
     try:
         peer_obj = ipaddress.ip_address(peer_ip)
         is_trusted = any(peer_obj in net for net in trusted)
@@ -44,7 +70,20 @@ def extract_client_ip(request: Request) -> str:
     return peer_ip
 
 
-def _client_from_forwarded_chain(xff: str, trusted: list) -> str | None:
+def guard_public_fresh_bypass(request: Request, fresh: bool) -> None:
+    """Rate-limit `?fresh=1` cache-busting bypass on public endpoints per client IP."""
+    if not fresh:
+        return
+    client_ip = extract_client_ip(request)
+    rate_limiter.hit(
+        f"pub_fresh:{client_ip}",
+        limit=30,
+        window_seconds=60,
+        message="Bạn làm mới dữ liệu quá nhanh. Vui lòng thử lại sau giây lát.",
+    )
+
+
+def _client_from_forwarded_chain(xff: str, trusted: tuple | list) -> str | None:
     """Walk X-Forwarded-For right-to-left and return the first hop that is not a trusted proxy.
 
     The leftmost entries are client-controlled and spoofable, so they are never trusted on their
@@ -68,7 +107,7 @@ def check_admin_source_ip(request: Request) -> str:
     if settings.APP_ENV in ("dev", "test") and client_ip in ("testclient", "localhost"):
         return "127.0.0.1"
 
-    allowed = [ipaddress.ip_network(c.strip(), strict=False) for c in settings.ADMIN_ALLOWED_CIDRS.split(",") if c.strip()]
+    allowed = _parse_cidrs(settings.ADMIN_ALLOWED_CIDRS)
     try:
         ip_obj = ipaddress.ip_address(client_ip)
     except ValueError as exc:

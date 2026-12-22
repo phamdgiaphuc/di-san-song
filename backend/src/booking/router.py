@@ -160,7 +160,7 @@ def post_demo_pay_booking(
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
-    if settings.APP_ENV == "production" or settings.PAYMENT_GATEWAY != "mock":
+    if not settings.demo_pay_allowed:
         raise AppError(404, "NOT_FOUND", "Endpoint không khả dụng.")
 
     booking = db.query(Booking).filter(Booking.id == booking_id).first()

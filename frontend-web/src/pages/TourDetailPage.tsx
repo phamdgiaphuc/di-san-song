@@ -15,7 +15,11 @@ import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import { validateCccd, validatePhoneInput } from '../utils/auth';
-import { calculateBookingTotal, getSlotRefundTier } from '../utils/workflow';
+import {
+  calculateBookingTotal,
+  getSlotRefundTier,
+  isSlotBookableNow,
+} from '../utils/workflow';
 import { ActiveBookingCard } from '../components/tour/ActiveBookingCard';
 import { BookingForm } from '../components/tour/BookingForm';
 import { TourInfoColumn } from '../components/tour/TourInfoColumn';
@@ -43,7 +47,7 @@ function SlotPreview({ slots, now }: { slots: TourSlot[]; now: Date }) {
       <ul className="max-h-44 overflow-y-auto heritage-scroll space-y-1.5 pr-1">
         {slots.map((s) => {
           const rem = getSlotRemaining(s);
-          const closed = s.isLocked || (s.status && s.status !== 'open') || rem <= 0;
+          const closed = !isSlotBookableNow(s, now);
           const tier = !closed ? getSlotRefundTier(s, now) : null;
           return (
             <li
@@ -95,17 +99,11 @@ export function TourDetailPage({
     b.createdAt.localeCompare(a.createdAt)
   );
 
-  const firstBookable = slots.find(
-    (s) => !s.isLocked && (!s.status || s.status === 'open') && getSlotRemaining(s) > 0
-  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const now = new Date(nowMs);
+  const firstBookable = slots.find((s) => isSlotBookableNow(s, now));
   const preferredSlot = initialSlotId
-    ? slots.find(
-        (s) =>
-          s.id === initialSlotId &&
-          !s.isLocked &&
-          (!s.status || s.status === 'open') &&
-          getSlotRemaining(s) > 0
-      )
+    ? slots.find((s) => s.id === initialSlotId && isSlotBookableNow(s, now))
     : undefined;
   const [selectedSlotId, setSelectedSlotId] = useState<string>(
     preferredSlot?.id || firstBookable?.id || slots[0]?.id || ''
@@ -131,9 +129,9 @@ export function TourDetailPage({
   const submittingRef = useRef(false);
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
   const [ackLastMinuteNoRefund, setAckLastMinuteNoRefund] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const bookingIdemRef = useRef<{ sig: string; key: string } | null>(null);
   const bookingCardRef = useRef<HTMLDivElement | null>(null);
+  const appliedInitialSlotRef = useRef<string | undefined>(preferredSlot?.id);
 
   useEffect(() => {
     setAckLastMinuteNoRefund(false);
@@ -145,10 +143,23 @@ export function TourDetailPage({
   }, []);
 
   useEffect(() => {
+    if (preferredSlot && appliedInitialSlotRef.current !== preferredSlot.id) {
+      appliedInitialSlotRef.current = preferredSlot.id;
+      setSelectedSlotId(preferredSlot.id);
+      return;
+    }
     if (!selectedSlotId && firstBookable) {
       setSelectedSlotId(firstBookable.id);
     }
-  }, [selectedSlotId, firstBookable]);
+  }, [selectedSlotId, preferredSlot, firstBookable]);
+
+  const currentSlotForClamp = slots.find((s) => s.id === selectedSlotId);
+  const currentSlotRemaining = currentSlotForClamp ? getSlotRemaining(currentSlotForClamp) : 0;
+  useEffect(() => {
+    if (currentSlotRemaining > 0 && guests > currentSlotRemaining) {
+      setGuests(currentSlotRemaining);
+    }
+  }, [currentSlotRemaining, guests]);
 
   useEffect(() => {
     if (currentUser?.role === 'customer') {
@@ -212,10 +223,9 @@ export function TourDetailPage({
     );
   }
 
-  const now = new Date(nowMs);
-  const selectedSlot = slots.find((s) => s.id === selectedSlotId);
+  const selectedSlot = currentSlotForClamp;
   const selectedSlotTier = selectedSlot ? getSlotRefundTier(selectedSlot, now) : null;
-  const slotRemaining = selectedSlot ? getSlotRemaining(selectedSlot) : 0;
+  const slotRemaining = currentSlotRemaining;
   const activeBooking = activeBookingId
     ? data.bookings.find((b) => b.id === activeBookingId) || null
     : null;

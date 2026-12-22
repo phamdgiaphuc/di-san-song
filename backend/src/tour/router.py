@@ -17,7 +17,12 @@ from vercel.headers import HeadersContext
 from vercel.oidc import VercelOidcTokenError
 from vercel.oidc.aio import get_vercel_oidc_token
 
-from src.auth.deps import AuthPrincipal, require_provider, require_provider_profile
+from src.auth.deps import (
+    AuthPrincipal,
+    guard_public_fresh_bypass,
+    require_provider,
+    require_provider_profile,
+)
 from src.auth.models import User
 from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cache_store
 from src.common.config import get_settings
@@ -101,24 +106,28 @@ def _cached_public_catalog(db: Session, *, q: str, craft: str | None, fresh: boo
 
 @router.get("/api/v1/catalog")
 def get_catalog(
+    request: Request,
     response: Response,
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
+    guard_public_fresh_bypass(request, fresh)
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
 
 @router.get("/api/v1/tours")
 def list_tours(
+    request: Request,
     response: Response,
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
+    guard_public_fresh_bypass(request, fresh)
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
@@ -176,9 +185,11 @@ def get_my_provider_dashboard_data(
     tour_ids = [t.id for t in tours]
     slots = (
         db.query(TourSession)
-        .filter(TourSession.tour_id.in_(tour_ids) if tour_ids else False)
+        .filter(TourSession.tour_id.in_(tour_ids))
         .order_by(TourSession.date.asc(), TourSession.start_time.asc())
         .all()
+        if tour_ids
+        else []
     )
     pending_revs = {
         r.tour_id: r.payload

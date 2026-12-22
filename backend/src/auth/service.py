@@ -445,7 +445,7 @@ def login_public_user(
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
 
-    rate_limiter.clear(rl_key)
+    rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản đang bị khóa hoặc đã xóa.")
@@ -591,7 +591,7 @@ def login_admin_user(
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Email hoặc mật khẩu Admin không đúng.")
 
-    rate_limiter.clear(rl_key)
+    rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")

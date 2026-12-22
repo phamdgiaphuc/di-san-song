@@ -62,10 +62,21 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
   const prevUserIdRef = useRef<string | null>(currentUser?.id || null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const curId = currentUser?.id || null;
     if (prevUserIdRef.current && prevUserIdRef.current !== curId) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setSending(false);
       setMessages([]);
       try {
         sessionStorage.removeItem(STORAGE_KEY);
@@ -108,6 +119,10 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
       { role: 'user', content: text },
     ];
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setInput('');
     setSending(true);
     setMessages((prev) => [
@@ -117,35 +132,49 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
     ]);
 
     try {
-      await aiChatStream(nextHistory, {
-        onToken: (piece) => {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + piece } : m))
-          );
+      await aiChatStream(
+        nextHistory,
+        {
+          onToken: (piece) => {
+            if (controller.signal.aborted) return;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + piece } : m))
+            );
+          },
+          onTourCards: (cards) => {
+            if (controller.signal.aborted) return;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, cards } : m))
+            );
+          },
+          onError: (errMsg) => {
+            if (controller.signal.aborted) return;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: errMsg, error: true } : m
+              )
+            );
+          },
+          onDone: () => {
+            if (controller.signal.aborted) return;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId && !m.content.trim()
+                  ? { ...m, content: 'Mình chưa tìm được thông tin phù hợp. Bạn thử diễn đạt rõ hơn nhé!' }
+                  : m
+              )
+            );
+          },
         },
-        onTourCards: (cards) => {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantId ? { ...m, cards } : m))
-          );
-        },
-        onError: (errMsg) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId ? { ...m, content: errMsg, error: true } : m
-            )
-          );
-        },
-        onDone: () => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId && !m.content.trim()
-                ? { ...m, content: 'Mình chưa tìm được thông tin phù hợp. Bạn thử diễn đạt rõ hơn nhé!' }
-                : m
-            )
-          );
-        },
-      });
-    } catch {
+        controller.signal
+      );
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -154,11 +183,17 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
         )
       );
     } finally {
-      setSending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSending(false);
+      }
     }
   };
 
   const clearChat = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSending(false);
     setMessages([]);
     try {
       sessionStorage.removeItem(STORAGE_KEY);

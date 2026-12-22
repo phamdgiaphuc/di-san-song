@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from src.ai.models import ensure_ai_schema
 from src.ai.router import router as ai_router
 from src.ai.vector_store import has_pgvector_column
+from src.auth.deps import guard_public_fresh_bypass
 from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
@@ -141,10 +142,12 @@ def create_public_app() -> FastAPI:
 
     @app.get("/api/v1/bootstrap")
     def get_public_bootstrap(
+        request: Request,
         response: Response,
         fresh: bool = Query(default=False),
         db: Session = Depends(get_read_db),
     ):
+        guard_public_fresh_bypass(request, fresh)
         apply_public_cache_headers(response, fresh=fresh)
         ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
 
@@ -169,19 +172,23 @@ def create_public_app() -> FastAPI:
                     .filter(
                         Tour.status == "published",
                         Tour.is_active.is_(True),
-                        Tour.provider_id.in_(approved_ids) if approved_ids else False,
+                        Tour.provider_id.in_(approved_ids),
                     )
                     .order_by(Tour.created_at.desc())
                     .all()
+                    if approved_ids
+                    else []
                 )
                 tour_ids = [t.id for t in tours]
                 slots = (
                     db.query(TourSession)
-                    .filter(TourSession.tour_id.in_(tour_ids) if tour_ids else False)
+                    .filter(TourSession.tour_id.in_(tour_ids))
                     .order_by(TourSession.date.asc(), TourSession.start_time.asc())
                     .all()
+                    if tour_ids
+                    else []
                 )
-                reviews = list_public_reviews(db)
+                reviews = list_public_reviews(db) if approved_ids else []
 
                 target_week = get_current_week_start_vn()
                 ranking_rows = (
@@ -189,10 +196,12 @@ def create_public_app() -> FastAPI:
                     .filter(
                         WeeklyRanking.subject_type == "provider",
                         WeeklyRanking.week_start == target_week,
-                        WeeklyRanking.subject_id.in_(approved_ids) if approved_ids else False,
+                        WeeklyRanking.subject_id.in_(approved_ids),
                     )
                     .order_by(WeeklyRanking.rank_position.asc())
                     .all()
+                    if approved_ids
+                    else []
                 )
                 ranking_entries = [
                     {

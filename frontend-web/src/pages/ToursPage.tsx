@@ -14,6 +14,7 @@ import { aiSearch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
 import { getSlotRemaining } from '../utils/business';
+import { isSlotBookableNow } from '../utils/workflow';
 import { CraftGlyph } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
 import {
@@ -96,10 +97,16 @@ export function ToursPage({
     [data.tours]
   );
 
+  const providerById = useMemo(
+    () => new Map(data.providers.map((p) => [p.id, p])),
+    [data.providers]
+  );
+
   const openSeatsByTour = useMemo(() => {
+    const now = new Date();
     const map = new Map<string, number>();
     for (const s of data.slots) {
-      if (s.isLocked || (s.status && s.status !== 'open')) continue;
+      if (!isSlotBookableNow(s, now)) continue;
       map.set(s.tourId, (map.get(s.tourId) || 0) + getSlotRemaining(s));
     }
     return map;
@@ -157,7 +164,7 @@ export function ToursPage({
         return aiOrderedIds.includes(tour.id);
       }
       if (!q) return true;
-      const prov = data.providers.find((p) => p.id === tour.providerId);
+      const prov = providerById.get(tour.providerId);
       return (
         tour.title.toLowerCase().includes(q) ||
         tour.craft.toLowerCase().includes(q) ||
@@ -188,7 +195,7 @@ export function ToursPage({
     return list;
   }, [
     activeTours,
-    data.providers,
+    providerById,
     query,
     selectedCraft,
     onlyAvailable,
@@ -462,7 +469,7 @@ export function ToursPage({
               >
                 <TourCard
                   tour={tour}
-                  provider={data.providers.find((p) => p.id === tour.providerId)}
+                  provider={providerById.get(tour.providerId)}
                   reviews={data.reviews}
                   slots={data.slots}
                   onNavigate={onNavigate}

@@ -22,8 +22,10 @@ export function ProviderStatementTab({
     const a = document.createElement('a');
     a.href = url;
     a.download = `sao-ke-${provider.id.slice(-6)}.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

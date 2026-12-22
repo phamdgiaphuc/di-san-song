@@ -12,13 +12,29 @@ logger = logging.getLogger("disansong.rate_limit")
 class SlidingWindowRateLimiter:
     """Rate limiter for auth endpoints: distributed via Redis/Upstash when configured, in-memory fallback otherwise."""
 
+    MAX_BUCKETS = 4096
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
+        self._bucket_expiry: dict[str, float] = {}
 
     def reset(self) -> None:
         with self._lock:
             self._buckets.clear()
+            self._bucket_expiry.clear()
+
+    def _evict_if_full_locked(self, now: float) -> None:
+        if len(self._buckets) < self.MAX_BUCKETS:
+            return
+        expired = [k for k, exp in self._bucket_expiry.items() if exp <= now]
+        for k in expired:
+            self._buckets.pop(k, None)
+            self._bucket_expiry.pop(k, None)
+        while len(self._buckets) >= self.MAX_BUCKETS:
+            oldest = next(iter(self._buckets))
+            self._buckets.pop(oldest, None)
+            self._bucket_expiry.pop(oldest, None)
 
     @staticmethod
     def _prune(dq: deque[float], cutoff: float) -> None:
@@ -48,7 +64,10 @@ class SlidingWindowRateLimiter:
             dq = self._buckets.get(key)
             if dq is not None:
                 self._prune(dq, cutoff)
-                if len(dq) >= limit:
+                if not dq:
+                    self._buckets.pop(key, None)
+                    self._bucket_expiry.pop(key, None)
+                elif len(dq) >= limit:
                     raise AppError(429, "RATE_LIMITED", message)
 
     def record(self, key: str, *, window_seconds: int) -> None:
@@ -62,9 +81,12 @@ class SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            if key not in self._buckets:
+                self._evict_if_full_locked(now)
             dq = self._buckets.setdefault(key, deque())
             self._prune(dq, cutoff)
             dq.append(now)
+            self._bucket_expiry[key] = now + max(1, window_seconds)
 
     def hit(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
         if cache_store.is_distributed:
@@ -81,21 +103,24 @@ class SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            if key not in self._buckets:
+                self._evict_if_full_locked(now)
             dq = self._buckets.setdefault(key, deque())
             self._prune(dq, cutoff)
             if len(dq) >= limit:
                 raise AppError(429, "RATE_LIMITED", message)
             dq.append(now)
+            self._bucket_expiry[key] = now + max(1, window_seconds)
 
-    def clear(self, key: str) -> None:
+    def clear(self, key: str, *, window_seconds: int = 300) -> None:
         if cache_store.is_distributed:
             try:
-                # Best-effort clear current login window key (300s default)
-                cache_store.rate_delete(self._window_key(key, 300))
+                cache_store.rate_delete(self._window_key(key, window_seconds))
             except Exception as exc:
                 logger.debug("distributed rate_limit.clear fallback: %s", exc)
         with self._lock:
             self._buckets.pop(key, None)
+            self._bucket_expiry.pop(key, None)
 
 
 rate_limiter = SlidingWindowRateLimiter()

@@ -76,6 +76,16 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     [data.providers]
   );
 
+  const providerById = useMemo(
+    () => new Map(data.providers.map((p) => [p.id, p])),
+    [data.providers]
+  );
+
+  const tourById = useMemo(
+    () => new Map(data.tours.map((t) => [t.id, t])),
+    [data.tours]
+  );
+
   const countByCraft = (craft: string) =>
     publishedTours.filter((t) => t.craft === craft).length;
 
@@ -394,7 +404,6 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   webpSrc={!imageUrl ? fallback?.webp : undefined}
                   alt={`Danh mục nghề ${craft}`}
                   craft={craft}
-                  priority
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
                 <div
@@ -498,7 +507,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               >
                 <TourCard
                   tour={tour}
-                  provider={data.providers.find((p) => p.id === tour.providerId)}
+                  provider={providerById.get(tour.providerId)}
                   reviews={data.reviews}
                   slots={data.slots}
                   onNavigate={onNavigate}
@@ -622,7 +631,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
             >
               {featuredReviews.map((rev) => {
-                const tour = data.tours.find((t) => t.id === rev.tourId);
+                const tour = tourById.get(rev.tourId);
                 return (
                   <Card
                     key={rev.id}

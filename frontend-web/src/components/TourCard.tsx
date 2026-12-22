@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowUpRight, Calendar, Clock, MapPin, Sparkles } from 'lucide-react';
 import type { Provider, Review, Tour, TourSlot } from '../types/domain';
 import { formatDuration, formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
+import { isSlotBookableNow } from '../utils/workflow';
 import { CraftGlyph, CraftImage } from './HeritageVisuals';
 import { StarRating } from './ui/DesignSystem';
 
@@ -44,14 +45,9 @@ export function TourCard({
       ? tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length
       : null;
 
+  const now = new Date();
   const tourOpenSlots = slots
-    .filter(
-      (s) =>
-        s.tourId === tour.id &&
-        !s.isLocked &&
-        (!s.status || s.status === 'open') &&
-        getSlotRemaining(s) > 0
-    )
+    .filter((s) => s.tourId === tour.id && isSlotBookableNow(s, now))
     .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
 
   const openSeats = tourOpenSlots.reduce((sum, s) => sum + getSlotRemaining(s), 0);

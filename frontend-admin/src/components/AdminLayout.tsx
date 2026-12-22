@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpenCheck,
@@ -15,15 +15,42 @@ import {
   X,
 } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
-import { AnalyticsOverviewTab } from './tabs/AnalyticsOverviewTab';
-import { AuditLogsTab } from './tabs/AuditLogsTab';
-import { BookingsManagementTab } from './tabs/BookingsManagementTab';
-import { ProvidersModerationTab } from './tabs/ProvidersModerationTab';
-import { RefundsManagementTab } from './tabs/RefundsManagementTab';
-import { SystemConfigTab } from './tabs/SystemConfigTab';
-import { ToursModerationTab } from './tabs/ToursModerationTab';
-import { UsersManagementTab } from './tabs/UsersManagementTab';
-import { AdminThemeToggle, LotusLogoIcon } from './ui';
+import { AdminThemeToggle, LotusLogoIcon, Skeleton } from './ui';
+
+const AnalyticsOverviewTab = lazy(() =>
+  import('./tabs/AnalyticsOverviewTab').then((m) => ({ default: m.AnalyticsOverviewTab }))
+);
+const AuditLogsTab = lazy(() =>
+  import('./tabs/AuditLogsTab').then((m) => ({ default: m.AuditLogsTab }))
+);
+const BookingsManagementTab = lazy(() =>
+  import('./tabs/BookingsManagementTab').then((m) => ({ default: m.BookingsManagementTab }))
+);
+const ProvidersModerationTab = lazy(() =>
+  import('./tabs/ProvidersModerationTab').then((m) => ({ default: m.ProvidersModerationTab }))
+);
+const RefundsManagementTab = lazy(() =>
+  import('./tabs/RefundsManagementTab').then((m) => ({ default: m.RefundsManagementTab }))
+);
+const SystemConfigTab = lazy(() =>
+  import('./tabs/SystemConfigTab').then((m) => ({ default: m.SystemConfigTab }))
+);
+const ToursModerationTab = lazy(() =>
+  import('./tabs/ToursModerationTab').then((m) => ({ default: m.ToursModerationTab }))
+);
+const UsersManagementTab = lazy(() =>
+  import('./tabs/UsersManagementTab').then((m) => ({ default: m.UsersManagementTab }))
+);
+
+function TabFallback() {
+  return (
+    <div className="space-y-4" role="status" aria-label="Đang tải phân hệ quản trị">
+      <Skeleton className="h-24 w-full" />
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-72 w-full" />
+    </div>
+  );
+}
 
 type AdminTabId =
   | 'analytics'
@@ -301,14 +328,16 @@ export function AdminLayout() {
           key={activeTab}
           className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 tab-enter min-w-0"
         >
-          {activeTab === 'analytics' && <AnalyticsOverviewTab />}
-          {activeTab === 'bookings' && <BookingsManagementTab />}
-          {activeTab === 'refunds' && <RefundsManagementTab />}
-          {activeTab === 'providers' && <ProvidersModerationTab />}
-          {activeTab === 'tours' && <ToursModerationTab />}
-          {activeTab === 'users' && <UsersManagementTab />}
-          {activeTab === 'config' && <SystemConfigTab />}
-          {activeTab === 'audit' && <AuditLogsTab />}
+          <Suspense fallback={<TabFallback />}>
+            {activeTab === 'analytics' && <AnalyticsOverviewTab />}
+            {activeTab === 'bookings' && <BookingsManagementTab />}
+            {activeTab === 'refunds' && <RefundsManagementTab />}
+            {activeTab === 'providers' && <ProvidersModerationTab />}
+            {activeTab === 'tours' && <ToursModerationTab />}
+            {activeTab === 'users' && <UsersManagementTab />}
+            {activeTab === 'config' && <SystemConfigTab />}
+            {activeTab === 'audit' && <AuditLogsTab />}
+          </Suspense>
         </main>
       </div>
     </div>

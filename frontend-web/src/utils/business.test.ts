@@ -25,6 +25,7 @@ import {
   getBrandIdentityForRole,
   getSlotRefundTier,
   getVisibleNavTags,
+  isSlotBookableNow,
 } from './workflow';
 import type { Booking, PassportStamp, Review, Tour, TourSlot } from '../types/domain';
 
@@ -508,4 +509,50 @@ test('getSlotRefundTier classifies <24h last-minute, 24-48h partial, >=48h full,
   assert.equal(startedTier.tier, 'started');
   assert.equal(startedTier.refundPercent, 0);
   assert.equal(startedTier.isLastMinute, true);
+});
+
+test('isSlotBookableNow filters started/locked/full/closed slots and calculateBookingTotal enforces 1000 VND floor', () => {
+  const now = new Date('2026-12-10T02:00:00Z'); // 09:00 VN
+  const futureOpen: TourSlot = {
+    id: 's-open',
+    tourId: 't-1',
+    date: '2026-12-10',
+    startTime: '10:00',
+    capacity: 10,
+    bookedSeats: 4,
+    status: 'open',
+    isLocked: false,
+  };
+  const pastOpen: TourSlot = {
+    ...futureOpen,
+    id: 's-past',
+    startTime: '08:30',
+  };
+  const lockedSlot: TourSlot = {
+    ...futureOpen,
+    id: 's-locked',
+    isLocked: true,
+  };
+  const fullSlot: TourSlot = {
+    ...futureOpen,
+    id: 's-full',
+    bookedSeats: 10,
+  };
+
+  assert.equal(isSlotBookableNow(futureOpen, now), true);
+  assert.equal(isSlotBookableNow(pastOpen, now), false);
+  assert.equal(isSlotBookableNow(lockedSlot, now), false);
+  assert.equal(isSlotBookableNow(fullSlot, now), false);
+
+  // getBookableTourSlots preserves legacy 2-arg behavior and filters past slots when `now` is passed
+  assert.equal(getBookableTourSlots([futureOpen, pastOpen], 't-1').length, 2);
+  assert.equal(getBookableTourSlots([futureOpen, pastOpen], 't-1', now).length, 1);
+
+  // calculateBookingTotal matches backend 1,000 VND minimum payable floor for non-zero totals
+  const tiny = calculateBookingTotal({
+    pricePerPerson: 1000,
+    guests: 1,
+    voucherDiscountPercent: 50,
+  });
+  assert.equal(tiny.finalTotal, 1000);
 });

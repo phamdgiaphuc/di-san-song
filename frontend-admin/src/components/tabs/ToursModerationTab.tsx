@@ -25,6 +25,7 @@ import {
   EmptyState,
   ErrorState,
   FilterTabs,
+  LoadMoreFooter,
   Modal,
   PageHeader,
   ScrollableArea,
@@ -133,9 +134,13 @@ function TourThumbnail({
   );
 }
 
+const TOURS_PAGE_SIZE = 100;
+
 export function ToursModerationTab() {
   const { confirmAction } = useAdminAuth();
   const [tours, setTours] = useState<any[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TourFilter>('all');
@@ -161,18 +166,41 @@ export function ToursModerationTab() {
     [tours, detailTourId]
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadPage = useCallback(async (offset: number, append: boolean) => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      const res = await adminFetch('/api/v1/admin/tours');
-      setTours(res.data || []);
+      const qs = new URLSearchParams({
+        limit: String(TOURS_PAGE_SIZE),
+        offset: String(offset),
+      });
+      const res = await adminFetch(`/api/v1/admin/tours?${qs.toString()}`);
+      const rows: any[] = res.data || [];
+      if (append) {
+        setTours((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          return [...prev, ...rows.filter((t) => !seen.has(t.id))];
+        });
+      } else {
+        setTours(rows);
+      }
+      setTotal(typeof res.total === 'number' ? res.total : rows.length);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được danh sách tour.');
+      const text = err instanceof Error ? err.message : 'Không tải được danh sách tour.';
+      if (!append) setError(text);
+      else setMsg({ ok: false, text });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
+
+  const load = useCallback(() => loadPage(0, false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(tours.length, true), [loadPage, tours.length]);
 
   useEffect(() => {
     void load();
@@ -808,6 +836,15 @@ export function ToursModerationTab() {
             );
           })}
         </ScrollableArea>
+      )}
+      {!loading && !error && (
+        <LoadMoreFooter
+          loaded={tours.length}
+          total={total}
+          loadingMore={loadingMore}
+          onLoadMore={() => void loadMore()}
+          itemLabel="tour"
+        />
       )}
 
       {/* Detail Modal */}
