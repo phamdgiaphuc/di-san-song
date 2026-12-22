@@ -10,7 +10,7 @@ from src.auth.deps import (
     AuthPrincipal,
     require_admin_roles,
 )
-from src.common.db import get_db
+from src.common.db import get_admin_db, get_read_db
 from src.common.time_utils import to_utc_iso
 from src.passport.service import compute_weekly_rankings, get_ranking_snapshot
 from src.payment.models import RefundPolicy
@@ -33,18 +33,20 @@ router = APIRouter()
 # ---- Integrated Analyst Analytics (Super Admin ONLY) ----
 @router.get("/analytics/overview")
 def admin_analytics_overview(
+    fresh: bool = Query(default=False),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
-    return compute_admin_analytics(db)
+    return compute_admin_analytics(db, bypass_cache=fresh)
 
 
 @router.get("/analytics/revenue")
 def admin_analytics_revenue(
+    fresh: bool = Query(default=False),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
-    data = compute_admin_analytics(db)
+    data = compute_admin_analytics(db, bypass_cache=fresh)
     return {
         "monthly_series": data["monthly_series"],
         "daily_series": data["daily_series"],
@@ -53,28 +55,31 @@ def admin_analytics_revenue(
 
 @router.get("/analytics/crafts")
 def admin_analytics_crafts(
+    fresh: bool = Query(default=False),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
-    data = compute_admin_analytics(db)
+    data = compute_admin_analytics(db, bypass_cache=fresh)
     return {"craft_breakdown": data["craft_breakdown"]}
 
 
 @router.get("/analytics/providers")
 def admin_analytics_providers(
+    fresh: bool = Query(default=False),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
-    data = compute_admin_analytics(db)
+    data = compute_admin_analytics(db, bypass_cache=fresh)
     return {"provider_performance": data["provider_performance"]}
 
 
 @router.get("/analytics/export.csv")
 def admin_analytics_export_csv(
+    fresh: bool = Query(default=False),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
-    csv_text = export_analytics_csv(db)
+    csv_text = export_analytics_csv(db, bypass_cache=fresh)
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",
@@ -86,7 +91,7 @@ def admin_analytics_export_csv(
 def admin_get_rankings(
     week_start: str | None = Query(default=None),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     return get_ranking_snapshot(db, week_start=week_start)
 
@@ -94,7 +99,7 @@ def admin_get_rankings(
 @router.post("/rankings/recalculate")
 def admin_recalculate_rankings(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     entries = compute_weekly_rankings(db)
     write_audit_log(
@@ -114,7 +119,7 @@ def admin_recalculate_rankings(
 @router.get("/config")
 def admin_get_config(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     return {"configs": get_system_configs_list(db)}
 
@@ -123,7 +128,7 @@ def admin_get_config(
 def admin_update_config(
     body: ConfigUpdateBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return {
         "config": update_system_config_value(
@@ -141,7 +146,7 @@ def admin_update_config(
 @router.get("/refund-policies")
 def admin_get_refund_policies(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     rows = db.query(RefundPolicy).order_by(RefundPolicy.hours_before.desc()).all()
     return {
@@ -161,7 +166,7 @@ def admin_get_refund_policies(
 def admin_put_refund_policies(
     body: UpdatePoliciesBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return {
         "policies": replace_refund_policies(
@@ -178,14 +183,19 @@ def admin_put_refund_policies(
 @router.get("/audit-logs")
 def admin_query_audit_logs(
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     action: str | None = Query(default=None),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     q = db.query(AuditLog)
     if action:
         q = q.filter(AuditLog.action == action)
-    rows = q.order_by(AuditLog.id.desc()).limit(limit).all()
+    total = q.count()
+    ordered_q = q.order_by(AuditLog.id.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    rows = ordered_q.limit(limit).all()
     return {
         "data": [
             {
@@ -203,14 +213,15 @@ def admin_query_audit_logs(
                 "created_at": to_utc_iso(r.created_at),
             }
             for r in rows
-        ]
+        ],
+        "total": total,
     }
 
 
 @router.post("/audit-logs/verify-chain")
 def admin_verify_hash_chain(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     return verify_audit_chain(db)
 
@@ -218,7 +229,7 @@ def admin_verify_hash_chain(
 @router.post("/jobs/run")
 def admin_run_scheduler_jobs(
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     if db.get_bind().dialect.name == "postgresql":
         acquired = db.execute(
@@ -235,6 +246,6 @@ def admin_run_scheduler_jobs(
 def admin_ai_usage(
     days: int = Query(default=14, ge=1, le=90),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     return get_ai_usage_stats(db, days=days)

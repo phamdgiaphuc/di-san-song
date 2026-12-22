@@ -17,11 +17,17 @@ from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
 from src.booking.router import router as booking_router
-from src.common.cache import apply_public_cache_headers
+from src.common.cache import (
+    PUBLIC_CATALOG_NS,
+    apply_public_cache_headers,
+    cache_store,
+    reset_cache,
+)
 from src.common.config import get_settings
-from src.common.db import SessionLocal, get_db, init_db
+from src.common.db import SessionLocal, get_db, get_db_topology_info, get_read_db, init_db
 from src.common.errors import register_exception_handlers
 from src.common.rate_limit import reset_rate_limiter
+from src.common.telemetry import register_timing_middleware, trace_span
 from src.common.time_utils import get_current_week_start_vn
 
 logger = logging.getLogger(__name__)
@@ -66,6 +72,7 @@ async def lifespan(_app: FastAPI):
 
 def create_public_app() -> FastAPI:
     reset_rate_limiter()
+    reset_cache()
     settings = get_settings()
     app = FastAPI(
         title="Di Sản Sống — Public API",
@@ -84,7 +91,9 @@ def create_public_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"],
     )
+    register_timing_middleware(app, service_name="public-api")
     register_exception_handlers(app)
 
     if not settings.SERVERLESS:
@@ -134,77 +143,89 @@ def create_public_app() -> FastAPI:
     def get_public_bootstrap(
         response: Response,
         fresh: bool = Query(default=False),
-        db: Session = Depends(get_db),
+        db: Session = Depends(get_read_db),
     ):
         apply_public_cache_headers(response, fresh=fresh)
-        providers = (
-            db.query(Provider)
-            .join(User, User.id == Provider.user_id)
-            .filter(
-                Provider.verification_status == "approved",
-                Provider.is_active.is_(True),
-                User.status == "active",
-                User.deleted_at.is_(None),
-            )
-            .all()
-        )
-        approved_ids = {p.id for p in providers}
-        serialized_providers = {p.id: serialize_provider(p) for p in providers}
+        ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
 
-        tours = (
-            db.query(Tour)
-            .filter(
-                Tour.status == "published",
-                Tour.is_active.is_(True),
-                Tour.provider_id.in_(approved_ids) if approved_ids else False,
-            )
-            .order_by(Tour.created_at.desc())
-            .all()
-        )
-        tour_ids = [t.id for t in tours]
-        slots = (
-            db.query(TourSession)
-            .filter(TourSession.tour_id.in_(tour_ids) if tour_ids else False)
-            .order_by(TourSession.date.asc(), TourSession.start_time.asc())
-            .all()
-        )
-        reviews = list_public_reviews(db)
+        def _load_bootstrap():
+            with trace_span("public_bootstrap"):
+                providers = (
+                    db.query(Provider)
+                    .join(User, User.id == Provider.user_id)
+                    .filter(
+                        Provider.verification_status == "approved",
+                        Provider.is_active.is_(True),
+                        User.status == "active",
+                        User.deleted_at.is_(None),
+                    )
+                    .all()
+                )
+                approved_ids = {p.id for p in providers}
+                serialized_providers = {p.id: serialize_provider(p) for p in providers}
 
-        target_week = get_current_week_start_vn()
-        ranking_rows = (
-            db.query(WeeklyRanking)
-            .filter(
-                WeeklyRanking.subject_type == "provider",
-                WeeklyRanking.week_start == target_week,
-                WeeklyRanking.subject_id.in_(approved_ids) if approved_ids else False,
-            )
-            .order_by(WeeklyRanking.rank_position.asc())
-            .all()
-        )
-        ranking_entries = [
-            {
-                "rank": r.rank_position,
-                "week_start": target_week,
-                "provider": serialized_providers[r.subject_id],
-                "social_score": r.social_score,
-                "experience_score": r.experience_score,
-                "weekly_score": r.total_score,
-                "avg_rating": r.avg_rating,
-                "review_count": r.review_count,
-                "completed_bookings": r.completed_bookings,
-                "anti_cheat_flags": r.anti_cheat_flags or [],
-            }
-            for r in ranking_rows
-            if r.subject_id in serialized_providers
-        ]
+                tours = (
+                    db.query(Tour)
+                    .filter(
+                        Tour.status == "published",
+                        Tour.is_active.is_(True),
+                        Tour.provider_id.in_(approved_ids) if approved_ids else False,
+                    )
+                    .order_by(Tour.created_at.desc())
+                    .all()
+                )
+                tour_ids = [t.id for t in tours]
+                slots = (
+                    db.query(TourSession)
+                    .filter(TourSession.tour_id.in_(tour_ids) if tour_ids else False)
+                    .order_by(TourSession.date.asc(), TourSession.start_time.asc())
+                    .all()
+                )
+                reviews = list_public_reviews(db)
 
-        return {
-            "providers": list(serialized_providers.values()),
-            "tours": [serialize_tour(t) for t in tours],
-            "slots": [serialize_session(s) for s in slots],
-            "reviews": reviews,
-            "rankings": {"week_start": target_week, "entries": ranking_entries},
-        }
+                target_week = get_current_week_start_vn()
+                ranking_rows = (
+                    db.query(WeeklyRanking)
+                    .filter(
+                        WeeklyRanking.subject_type == "provider",
+                        WeeklyRanking.week_start == target_week,
+                        WeeklyRanking.subject_id.in_(approved_ids) if approved_ids else False,
+                    )
+                    .order_by(WeeklyRanking.rank_position.asc())
+                    .all()
+                )
+                ranking_entries = [
+                    {
+                        "rank": r.rank_position,
+                        "week_start": target_week,
+                        "provider": serialized_providers[r.subject_id],
+                        "social_score": r.social_score,
+                        "experience_score": r.experience_score,
+                        "weekly_score": r.total_score,
+                        "avg_rating": r.avg_rating,
+                        "review_count": r.review_count,
+                        "completed_bookings": r.completed_bookings,
+                        "anti_cheat_flags": r.anti_cheat_flags or [],
+                    }
+                    for r in ranking_rows
+                    if r.subject_id in serialized_providers
+                ]
+
+                return {
+                    "providers": list(serialized_providers.values()),
+                    "tours": [serialize_tour(t) for t in tours],
+                    "slots": [serialize_session(s) for s in slots],
+                    "reviews": reviews,
+                    "rankings": {"week_start": target_week, "entries": ranking_entries},
+                }
+
+        return cache_store.get_or_load(
+            PUBLIC_CATALOG_NS,
+            "bootstrap",
+            ttl,
+            _load_bootstrap,
+            bypass=fresh,
+        )
 
     @app.get("/")
     def root():
@@ -222,6 +243,7 @@ def create_public_app() -> FastAPI:
             "service": "public-api",
             "port": 8000,
             "serverless": get_settings().SERVERLESS,
+            "topology": get_db_topology_info(),
         }
 
     return app

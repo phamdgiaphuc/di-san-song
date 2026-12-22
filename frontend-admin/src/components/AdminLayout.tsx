@@ -144,7 +144,7 @@ export function AdminLayout() {
       {/* Navigation Groups */}
       <nav
         aria-label="Điều hướng quản trị"
-        className="flex-1 overflow-y-auto px-3 py-4 space-y-5"
+        className="flex-1 overflow-y-auto heritage-scroll-dark px-3 py-4 space-y-5"
       >
         {groups.map((g) => {
           const items = navItems.filter((i) => g.ids.includes(i.id));

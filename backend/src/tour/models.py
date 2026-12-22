@@ -40,28 +40,64 @@ def ensure_tour_schema(eng) -> bool:
 
     if eng.dialect.name == "postgresql":
         try:
-            with eng.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64)")
+            with eng.connect() as conn:
+                tour_cols = {
+                    row[0]
+                    for row in conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'tours'"
+                        )
+                    ).fetchall()
+                }
+                rev_cols = {
+                    row[0]
+                    for row in conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'tour_revisions'"
+                        )
+                    ).fetchall()
+                }
+                has_idem_idx = (
+                    conn.execute(
+                        text(
+                            "SELECT 1 FROM pg_indexes "
+                            "WHERE schemaname = 'public' AND indexname = 'uq_tours_provider_idem'"
+                        )
+                    ).first()
+                    is not None
                 )
-                conn.execute(
-                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS auto_delete_at TIMESTAMPTZ")
-                )
-                conn.execute(
-                    text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ")
-                )
-                conn.execute(
-                    text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_tours_provider_idem "
-                        "ON tours (provider_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
-                    )
-                )
-                conn.execute(
-                    text(
-                        "ALTER TABLE tour_revisions "
-                        "ADD COLUMN IF NOT EXISTS previous_status VARCHAR(20) NOT NULL DEFAULT 'published'"
-                    )
-                )
+            need_tour_ddl = not ({"idempotency_key", "auto_delete_at", "deleted_at"} <= tour_cols)
+            need_rev_ddl = "previous_status" not in rev_cols
+            if need_tour_ddl or need_rev_ddl or not has_idem_idx:
+                with eng.begin() as conn:
+                    if "idempotency_key" not in tour_cols:
+                        conn.execute(
+                            text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64)")
+                        )
+                    if "auto_delete_at" not in tour_cols:
+                        conn.execute(
+                            text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS auto_delete_at TIMESTAMPTZ")
+                        )
+                    if "deleted_at" not in tour_cols:
+                        conn.execute(
+                            text("ALTER TABLE tours ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ")
+                        )
+                    if not has_idem_idx:
+                        conn.execute(
+                            text(
+                                "CREATE UNIQUE INDEX IF NOT EXISTS uq_tours_provider_idem "
+                                "ON tours (provider_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+                            )
+                        )
+                    if need_rev_ddl:
+                        conn.execute(
+                            text(
+                                "ALTER TABLE tour_revisions "
+                                "ADD COLUMN IF NOT EXISTS previous_status VARCHAR(20) NOT NULL DEFAULT 'published'"
+                            )
+                        )
         except Exception as exc:
             logger.warning("Failed to ensure tour schema on Postgres: %s", exc)
             raise

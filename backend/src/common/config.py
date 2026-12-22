@@ -22,6 +22,39 @@ class Settings(BaseSettings):
 
     APP_ENV: Literal["dev", "staging", "production", "test"] = "dev"
     DATABASE_URL: str = f"sqlite:///{(BACKEND_ROOT / 'disansong.db').as_posix()}"
+    # Stage 1 & 2: Optional Read Replica & dedicated Admin DB role URLs.
+    # Leave empty to fall back cleanly to DATABASE_URL (with isolated Postgres pools).
+    DATABASE_READ_URL: str = ""
+    DATABASE_ADMIN_URL: str = ""
+
+    # Stage 1: Role-separated pool limits & statement timeouts (ms, Postgres only)
+    DB_OLTP_POOL_SIZE: int = 3
+    DB_OLTP_MAX_OVERFLOW: int = 4
+    DB_OLTP_STATEMENT_TIMEOUT_MS: int = 5000
+    DB_READ_POOL_SIZE: int = 2
+    DB_READ_MAX_OVERFLOW: int = 2
+    DB_READ_STATEMENT_TIMEOUT_MS: int = 15000
+    DB_ADMIN_POOL_SIZE: int = 2
+    DB_ADMIN_MAX_OVERFLOW: int = 2
+    DB_ADMIN_STATEMENT_TIMEOUT_MS: int = 15000
+
+    # Stage 2: Optional Redis / Upstash REST cache & distributed rate limiting
+    REDIS_URL: str = ""
+    UPSTASH_REDIS_REST_URL: str = ""
+    UPSTASH_REDIS_REST_TOKEN: str = ""
+    KV_REST_API_URL: str = ""
+    KV_REST_API_TOKEN: str = ""
+    CACHE_ENABLED: bool = True
+    CACHE_PUBLIC_TTL_SECONDS: int = 30
+    CACHE_ANALYTICS_TTL_SECONDS: int = 45
+
+    # Housekeeping & Observability
+    # None -> auto: True on local/test (immediate consistency), False on serverless (offloaded to /internal/run-jobs).
+    SYNC_HOUSEKEEPING_ON_READ: bool | None = None
+    TIMING_HEADERS_ENABLED: bool = True
+    SLOW_REQUEST_THRESHOLD_MS: int = 500
+    SLOW_QUERY_COUNT_THRESHOLD: int = 25
+
     PAYMENT_GATEWAY: Literal["mock", "momo", "zalopay", "vnpay"] = "mock"
 
     # Serverless (e.g. Vercel): no in-process scheduler and no local-disk uploads.
@@ -64,6 +97,12 @@ class Settings(BaseSettings):
     def ai_fallback_models_list(self) -> list[str]:
         return [m.strip() for m in self.AI_FALLBACK_MODELS.split(",") if m.strip()]
 
+    @property
+    def sync_housekeeping_on_read(self) -> bool:
+        if self.SYNC_HOUSEKEEPING_ON_READ is not None:
+            return bool(self.SYNC_HOUSEKEEPING_ON_READ)
+        return not self.SERVERLESS
+
     @field_validator("CHECKIN_SIGNING_PRIVATE_KEY_PEM")
     @classmethod
     def _unescape_pem_newlines(cls, v: str) -> str:
@@ -88,6 +127,10 @@ class Settings(BaseSettings):
             self.CHECKIN_SIGNING_PRIVATE_KEY_PEM = _load_or_create_dev_ec_key()
         if not self.AI_API_KEY and self.AI_GATEWAY_API_KEY:
             self.AI_API_KEY = self.AI_GATEWAY_API_KEY
+        if not self.UPSTASH_REDIS_REST_URL and self.KV_REST_API_URL:
+            self.UPSTASH_REDIS_REST_URL = self.KV_REST_API_URL
+        if not self.UPSTASH_REDIS_REST_TOKEN and self.KV_REST_API_TOKEN:
+            self.UPSTASH_REDIS_REST_TOKEN = self.KV_REST_API_TOKEN
         if self.AI_ENABLED:
             missing: list[str] = []
             if not self.AI_API_KEY.strip():

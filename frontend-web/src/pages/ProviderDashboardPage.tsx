@@ -18,6 +18,7 @@ import { ProviderBookingsTab } from '../components/provider/ProviderBookingsTab'
 import { ProviderToursTab } from '../components/provider/ProviderToursTab';
 import { ProviderStatementTab } from '../components/provider/ProviderStatementTab';
 import { ProviderReviewsTab } from '../components/provider/ProviderReviewsTab';
+import { HorizontalScrollArea } from '../components/ui/DesignSystem';
 
 type ProviderTab = 'overview' | 'bookings' | 'tours' | 'statement' | 'reviews';
 
@@ -219,10 +220,13 @@ export function ProviderDashboardPage({
               </div>
             </div>
 
-            <div
+            <HorizontalScrollArea
               role="tablist"
-              aria-label="Chức năng quản lý làng nghề"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+              ariaLabel="Chức năng quản lý làng nghề"
+              tone="dark"
+              variant="strip"
+              wheelToHorizontal
+              contentClassName="flex items-center gap-1.5 pb-0.5"
             >
               {tabs.map((t) => {
                 const Icon = t.icon;
@@ -254,7 +258,7 @@ export function ProviderDashboardPage({
                   </button>
                 );
               })}
-            </div>
+            </HorizontalScrollArea>
           </div>
         </div>
 

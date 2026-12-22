@@ -10,8 +10,9 @@ from src.auth.deps import (
     require_customer,
     require_provider,
 )
-from src.common.cache import apply_public_cache_headers
-from src.common.db import get_db
+from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cache_store
+from src.common.config import get_settings
+from src.common.db import get_db, get_read_db
 from src.tour.models import Provider
 
 from .service import (
@@ -54,10 +55,17 @@ def get_leaderboard(
     response: Response,
     week_start: str | None = Query(default=None),
     fresh: bool = Query(default=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     apply_public_cache_headers(response, fresh=fresh)
-    return get_ranking_snapshot(db, week_start=week_start)
+    ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
+    return cache_store.get_or_load(
+        PUBLIC_CATALOG_NS,
+        f"rankings:{week_start or 'current'}",
+        ttl,
+        lambda: get_ranking_snapshot(db, week_start=week_start),
+        bypass=fresh,
+    )
 
 
 @router.post("/api/v1/interactions", status_code=201)
@@ -80,10 +88,17 @@ def list_reviews(
     tour_id: str | None = Query(default=None),
     provider_id: str | None = Query(default=None),
     fresh: bool = Query(default=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     apply_public_cache_headers(response, fresh=fresh)
-    return {"reviews": list_public_reviews(db, tour_id=tour_id, provider_id=provider_id)}
+    ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
+    return cache_store.get_or_load(
+        PUBLIC_CATALOG_NS,
+        f"reviews:{tour_id or '*'}:{provider_id or '*'}",
+        ttl,
+        lambda: {"reviews": list_public_reviews(db, tour_id=tour_id, provider_id=provider_id)},
+        bypass=fresh,
+    )
 
 
 @router.post("/api/v1/reviews", status_code=201)

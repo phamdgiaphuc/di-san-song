@@ -29,6 +29,8 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  HorizontalScrollArea,
+  ScrollableArea,
   SkeletonState,
   StarRating,
   StatusBadge,
@@ -354,9 +356,16 @@ export function ProviderPublicPage({
         {/* Underline Navigation Tabs (ref-2.png) */}
         <nav
           aria-label="Mục hồ sơ làng nghề"
-          className="border-b border-border-warm overflow-x-auto no-scrollbar"
+          className="border-b border-border-warm"
         >
-          <div role="tablist" className="flex items-center gap-6 sm:gap-8 min-w-max">
+          <HorizontalScrollArea
+            role="tablist"
+            ariaLabel="Mục hồ sơ làng nghề"
+            tone="canvas"
+            variant="strip"
+            wheelToHorizontal
+            contentClassName="flex items-center gap-6 sm:gap-8 min-w-max"
+          >
             {tabs.map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -366,7 +375,7 @@ export function ProviderPublicPage({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative pb-3.5 text-sm sm:text-base font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                  className={`relative pb-3.5 text-sm sm:text-base font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-accent'
                       : 'text-ink-muted hover:text-ink'
@@ -393,7 +402,7 @@ export function ProviderPublicPage({
                 </button>
               );
             })}
-          </div>
+          </HorizontalScrollArea>
         </nav>
 
         {/* Tab Panels */}
@@ -506,18 +515,27 @@ export function ProviderPublicPage({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {providerTours.slice(0, 3).map((tour) => (
-                    <TourCard
+                <HorizontalScrollArea
+                  variant="carousel"
+                  tone="canvas"
+                  ariaLabel="Lịch thực hành tại xưởng"
+                  contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+                >
+                  {providerTours.map((tour) => (
+                    <div
                       key={tour.id}
-                      tour={tour}
-                      provider={provider}
-                      reviews={data.reviews}
-                      slots={data.slots}
-                      onNavigate={onNavigate}
-                    />
+                      className="w-[292px] sm:w-[332px] lg:w-[356px] shrink-0 snap-start flex flex-col [&>a]:h-full"
+                    >
+                      <TourCard
+                        tour={tour}
+                        provider={provider}
+                        reviews={data.reviews}
+                        slots={data.slots}
+                        onNavigate={onNavigate}
+                      />
+                    </div>
                   ))}
-                </div>
+                </HorizontalScrollArea>
               </section>
             )}
           </div>
@@ -548,18 +566,26 @@ export function ProviderPublicPage({
                 }
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {providerTours.map((tour) => (
-                  <TourCard
-                    key={tour.id}
-                    tour={tour}
-                    provider={provider}
-                    reviews={data.reviews}
-                    slots={data.slots}
-                    onNavigate={onNavigate}
-                  />
-                ))}
-              </div>
+              <ScrollableArea
+                framed
+                tone="cream"
+                maxHeightClass="max-h-[70vh]"
+                ariaLabel="Trải nghiệm đang mở của xưởng"
+                contentClassName="p-1"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+                  {providerTours.map((tour) => (
+                    <TourCard
+                      key={tour.id}
+                      tour={tour}
+                      provider={provider}
+                      reviews={data.reviews}
+                      slots={data.slots}
+                      onNavigate={onNavigate}
+                    />
+                  ))}
+                </div>
+              </ScrollableArea>
             )}
           </section>
         )}
@@ -632,13 +658,18 @@ export function ProviderPublicPage({
                   }
                 />
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <HorizontalScrollArea
+                  variant="carousel"
+                  tone="canvas"
+                  ariaLabel="Sản phẩm và gói tùy chọn của xưởng"
+                  contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+                >
                   {addonsShowcase.map((addon) => (
                     <Card
                       key={addon.id}
                       tone="default"
                       padding="md"
-                      className="flex flex-col justify-between gap-3"
+                      className="w-[280px] sm:w-[325px] shrink-0 snap-start flex flex-col justify-between gap-3"
                     >
                       <div className="space-y-1.5">
                         <StatusBadge tone="gold">{provider.craft}</StatusBadge>
@@ -668,7 +699,7 @@ export function ProviderPublicPage({
                       </div>
                     </Card>
                   ))}
-                </div>
+                </HorizontalScrollArea>
               )}
             </div>
           </section>
@@ -711,52 +742,59 @@ export function ProviderPublicPage({
                 }
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {providerReviews.map((rev) => (
-                  <article
-                    key={rev.id}
-                    className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="w-9 h-9 rounded-full bg-accent-soft border border-accent-border/70 text-accent font-display font-bold text-xs flex items-center justify-center shrink-0"
-                            aria-hidden="true"
-                          >
-                            {rev.visitorName.trim().charAt(0).toUpperCase()}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-sm text-ink truncate">
-                              {rev.visitorName}
-                            </p>
-                            <p className="text-[11px] text-ink-muted font-mono tabular-nums">
-                              {new Date(rev.createdAt).toLocaleDateString('vi-VN')}
-                            </p>
+              <ScrollableArea
+                maxHeightClass="max-h-[560px]"
+                tone="canvas"
+                ariaLabel="Danh sách đánh giá xác thực của xưởng"
+                contentClassName="p-0.5"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {providerReviews.map((rev) => (
+                    <article
+                      key={rev.id}
+                      className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-9 h-9 rounded-full bg-accent-soft border border-accent-border/70 text-accent font-display font-bold text-xs flex items-center justify-center shrink-0"
+                              aria-hidden="true"
+                            >
+                              {rev.visitorName.trim().charAt(0).toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm text-ink truncate">
+                                {rev.visitorName}
+                              </p>
+                              <p className="text-[11px] text-ink-muted font-mono tabular-nums">
+                                {new Date(rev.createdAt).toLocaleDateString('vi-VN')}
+                              </p>
+                            </div>
                           </div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-soft border border-gold-border text-xs font-semibold text-gold tabular-nums shrink-0">
+                            <Star className="w-3.5 h-3.5 fill-gold-bright text-gold-bright" aria-hidden="true" />
+                            <span>{rev.rating}.0</span>
+                          </span>
                         </div>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-soft border border-gold-border text-xs font-semibold text-gold tabular-nums shrink-0">
-                          <Star className="w-3.5 h-3.5 fill-gold-bright text-gold-bright" aria-hidden="true" />
-                          <span>{rev.rating}.0</span>
-                        </span>
+
+                        <p className="mt-3 text-sm text-ink-body leading-relaxed">
+                          {rev.comment}
+                        </p>
                       </div>
 
-                      <p className="mt-3 text-sm text-ink-body leading-relaxed">
-                        {rev.comment}
-                      </p>
-                    </div>
-
-                    {rev.providerReply && (
-                      <div className="mt-4 pl-3.5 border-l-2 border-moss bg-moss-soft/60 rounded-r-xl py-2.5 pr-3 text-xs text-ink-body">
-                        <span className="font-bold text-moss block mb-0.5">
-                          {provider.name} phản hồi:
-                        </span>
-                        {rev.providerReply}
-                      </div>
-                    )}
-                  </article>
-                ))}
-              </div>
+                      {rev.providerReply && (
+                        <div className="mt-4 pl-3.5 border-l-2 border-moss bg-moss-soft/60 rounded-r-xl py-2.5 pr-3 text-xs text-ink-body">
+                          <span className="font-bold text-moss block mb-0.5">
+                            {provider.name} phản hồi:
+                          </span>
+                          {rev.providerReply}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </ScrollableArea>
             )}
           </section>
         )}

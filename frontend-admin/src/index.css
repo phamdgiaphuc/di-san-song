@@ -221,6 +221,54 @@ main table tbody tr:hover {
   scrollbar-width: none;
 }
 
+/* Refined Heritage Thin Scrollbars (Light & Dark theme-aware) */
+.heritage-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-border-strong) 82%, transparent) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.heritage-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.heritage-scroll::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--color-cream) 55%, transparent);
+  border-radius: 9999px;
+}
+.heritage-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--color-border-strong) 80%, transparent);
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+.heritage-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--color-moss) 62%, var(--color-border-strong));
+}
+
+.heritage-scroll-x {
+  overscroll-behavior-x: contain;
+}
+
+.heritage-scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.heritage-scroll-dark::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.heritage-scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+.heritage-scroll-dark::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 0.24);
+  border-radius: 9999px;
+}
+.heritage-scroll-dark:hover::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 0.45);
+}
+
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }

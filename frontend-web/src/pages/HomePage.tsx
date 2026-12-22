@@ -30,6 +30,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  HorizontalScrollArea,
   SectionHeading,
   SkeletonState,
   StarRating,
@@ -68,7 +69,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     [data.tours]
   );
 
-  const featuredTours = useMemo(() => publishedTours.slice(0, 6), [publishedTours]);
+  const featuredTours = useMemo(() => publishedTours.slice(0, 12), [publishedTours]);
 
   const approvedProviders = useMemo(
     () => data.providers.filter((p) => p.verificationStatus === 'approved'),
@@ -93,7 +94,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     const sorted = [...CRAFT_CATEGORIES].sort(
       (a, b) => (counts.get(b) || 0) - (counts.get(a) || 0)
     );
-    return sorted.slice(0, 4).map((craft) => ({
+    return sorted.map((craft) => ({
       craft,
       count: counts.get(craft) || 0,
       imageUrl: imageByCraft.get(craft),
@@ -104,16 +105,20 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   // Top craft village stories from leaderboard or fallback to approved providers
   const storyVillages = useMemo(() => {
     if (data.leaderboard.length > 0) {
-      return data.leaderboard.slice(0, 3).map((entry, idx) => ({
+      return data.leaderboard.slice(0, 8).map((entry, idx) => ({
         id: entry.provider.id,
         provider: entry.provider,
         avgRating: entry.avgRating || null,
         reviewCount: entry.reviewCount,
         score: entry.weeklyScore,
-        badge: PODIUM_BADGES[idx] || PODIUM_BADGES[2],
+        badge:
+          PODIUM_BADGES[idx] || {
+            tone: 'neutral' as const,
+            label: `Hạng #${idx + 1} tuần này`,
+          },
       }));
     }
-    return approvedProviders.slice(0, 3).map((prov, idx) => {
+    return approvedProviders.slice(0, 8).map((prov, idx) => {
       const provReviews = data.reviews.filter((r) =>
         data.tours.some((t) => t.id === r.tourId && t.providerId === prov.id)
       );
@@ -127,7 +132,11 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         avgRating: avg,
         reviewCount: provReviews.length,
         score: null,
-        badge: PODIUM_BADGES[idx] || PODIUM_BADGES[2],
+        badge:
+          PODIUM_BADGES[idx] || {
+            tone: 'neutral' as const,
+            label: 'Làng nghề xác minh',
+          },
       };
     });
   }, [data.leaderboard, data.reviews, data.tours, approvedProviders]);
@@ -136,7 +145,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     () =>
       [...data.reviews]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 3),
+        .slice(0, 8),
     [data.reviews]
   );
 
@@ -365,14 +374,19 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           className="mb-7"
         />
 
-        {/* Visual featured craft cards (4 columns on desktop, 2x2 on mobile/tablet) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        {/* Visual craft cards horizontal carousel */}
+        <HorizontalScrollArea
+          variant="carousel"
+          tone="canvas"
+          ariaLabel="Danh mục nghề thủ công"
+          contentClassName="flex items-stretch gap-4 sm:gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+        >
           {featuredCrafts.map(({ craft, count, imageUrl, fallback }) => (
             <button
               key={craft}
               type="button"
               onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-              className="group text-left rounded-2xl overflow-hidden bg-surface-elevated border border-border-warm shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] hover:border-border-strong transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col"
+              className="group text-left w-[215px] sm:w-[248px] lg:w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-surface-elevated border border-border-warm shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] hover:border-border-strong transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col"
             >
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-parchment">
                 <CraftImage
@@ -406,10 +420,17 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               </div>
             </button>
           ))}
-        </div>
+        </HorizontalScrollArea>
 
-        {/* All remaining craft categories compact scrollable/wrap strip */}
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        {/* All craft categories horizontal pill rail */}
+        <HorizontalScrollArea
+          variant="strip"
+          tone="canvas"
+          wheelToHorizontal
+          ariaLabel="Thanh chọn nhanh nhóm nghề thủ công"
+          className="mt-4"
+          contentClassName="flex items-center gap-2 py-1 px-0.5"
+        >
           {CRAFT_CATEGORIES.map((craft) => {
             const n = countByCraft(craft);
             return (
@@ -417,7 +438,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                 key={craft}
                 type="button"
                 onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border-warm bg-surface hover:border-accent hover:bg-accent-soft text-xs font-medium text-ink-body hover:text-accent transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border-warm bg-surface hover:border-accent hover:bg-accent-soft text-xs font-medium text-ink-body hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <CraftGlyph craft={craft} className="w-3.5 h-3.5 text-accent/80" />
                 <span>{craft}</span>
@@ -427,7 +448,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               </button>
             );
           })}
-        </div>
+        </HorizontalScrollArea>
       </section>
 
       {/* 4. Featured Experiences Showcase */}
@@ -464,18 +485,27 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
+          <HorizontalScrollArea
+            variant="carousel"
+            tone="canvas"
+            ariaLabel="Danh sách trải nghiệm văn hóa nổi bật"
+            contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity stagger"
+          >
             {featuredTours.map((tour) => (
-              <TourCard
+              <div
                 key={tour.id}
-                tour={tour}
-                provider={data.providers.find((p) => p.id === tour.providerId)}
-                reviews={data.reviews}
-                slots={data.slots}
-                onNavigate={onNavigate}
-              />
+                className="w-[292px] sm:w-[332px] lg:w-[356px] shrink-0 snap-start flex flex-col [&>a]:h-full"
+              >
+                <TourCard
+                  tour={tour}
+                  provider={data.providers.find((p) => p.id === tour.providerId)}
+                  reviews={data.reviews}
+                  slots={data.slots}
+                  onNavigate={onNavigate}
+                />
+              </div>
             ))}
-          </div>
+          </HorizontalScrollArea>
         )}
       </section>
 
@@ -524,7 +554,12 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           />
 
           {storyVillages.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <HorizontalScrollArea
+              variant="carousel"
+              tone="canvas"
+              ariaLabel="Các làng nghề nổi bật"
+              contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+            >
               {storyVillages.map(({ id, provider, avgRating, reviewCount, score, badge }) => (
                 <a
                   key={id}
@@ -533,7 +568,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                     e.preventDefault();
                     onNavigate(`/providers/${id}`);
                   }}
-                  className="group rounded-2xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] hover:border-border-strong transition-all duration-300 flex flex-col justify-between gap-5"
+                  className="group w-[292px] sm:w-[336px] lg:w-[356px] shrink-0 snap-start rounded-2xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] hover:border-border-strong transition-all duration-300 flex flex-col justify-between gap-5"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -574,12 +609,18 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   </div>
                 </a>
               ))}
-            </div>
+            </HorizontalScrollArea>
           )}
 
-          {/* Authentic Guest Reviews Strip */}
+          {/* Authentic Guest Reviews Horizontal Strip */}
           {featuredReviews.length > 0 && (
-            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <HorizontalScrollArea
+              variant="carousel"
+              tone="canvas"
+              ariaLabel="Cảm nhận thực tế từ du khách"
+              className="mt-6"
+              contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+            >
               {featuredReviews.map((rev) => {
                 const tour = data.tours.find((t) => t.id === rev.tourId);
                 return (
@@ -587,7 +628,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                     key={rev.id}
                     tone="cream"
                     padding="md"
-                    className="flex flex-col justify-between gap-4"
+                    className="w-[285px] sm:w-[336px] lg:w-[356px] shrink-0 snap-start flex flex-col justify-between gap-4"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -623,7 +664,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   </Card>
                 );
               })}
-            </div>
+            </HorizontalScrollArea>
           )}
         </section>
       )}

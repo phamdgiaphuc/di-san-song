@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
   Compass,
+  GalleryHorizontalEnd,
+  LayoutGrid,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -19,6 +21,8 @@ import {
   EmptyState,
   ErrorState,
   FilterTabs,
+  HorizontalScrollArea,
+  ScrollableArea,
   SkeletonState,
   StatusBadge,
 } from '../components/ui/DesignSystem';
@@ -51,6 +55,7 @@ export function ToursPage({
   );
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [scrollLayout, setScrollLayout] = useState<'vertical' | 'horizontal'>('vertical');
   const [aiOrderedIds, setAiOrderedIds] = useState<string[] | null>(null);
   const [aiMode, setAiMode] = useState<'semantic' | 'keyword' | null>(null);
   const [aiSearching, setAiSearching] = useState(false);
@@ -358,22 +363,59 @@ export function ToursPage({
         )}
       </div>
 
-      {/* Crimson Pill Filter Tabs (horizontal scroll on mobile, no-scrollbar) */}
-      <div className="mt-5">
-        <FilterTabs
-          items={filterTabItems}
-          value={selectedCraft}
-          onChange={(next) => {
-            setSelectedCraft(next);
-            if (aiOrderedIds !== null) {
-              setAiOrderedIds(null);
-              setAiMode(null);
-            }
-          }}
-          variant="crimson"
-          ariaLabel="Lọc theo danh mục nghề thủ công"
-          className="py-1"
-        />
+      {/* Crimson Pill Filter Tabs with horizontal wheel, drag & arrow controls */}
+      <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <FilterTabs
+            items={filterTabItems}
+            value={selectedCraft}
+            onChange={(next) => {
+              setSelectedCraft(next);
+              if (aiOrderedIds !== null) {
+                setAiOrderedIds(null);
+                setAiMode(null);
+              }
+            }}
+            variant="crimson"
+            tone="canvas"
+            ariaLabel="Lọc theo danh mục nghề thủ công"
+            className="py-1"
+          />
+        </div>
+
+        {/* Scroll direction switcher (Vertical mini-page grid vs Horizontal card rail) */}
+        <div
+          role="group"
+          aria-label="Chế độ cuộn danh sách trải nghiệm"
+          className="inline-flex items-center self-end sm:self-auto shrink-0 rounded-full border border-border-warm bg-surface p-1 shadow-2xs"
+        >
+          <button
+            type="button"
+            onClick={() => setScrollLayout('vertical')}
+            aria-pressed={scrollLayout === 'vertical'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              scrollLayout === 'vertical'
+                ? 'bg-accent text-white shadow-2xs'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Cuộn dọc</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setScrollLayout('horizontal')}
+            aria-pressed={scrollLayout === 'horizontal'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              scrollLayout === 'horizontal'
+                ? 'bg-accent text-white shadow-2xs'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            <GalleryHorizontalEnd className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Lướt ngang</span>
+          </button>
+        </div>
       </div>
 
       {/* Error State */}
@@ -404,19 +446,53 @@ export function ToursPage({
             }
           />
         </div>
-      ) : (
-        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
-          {filteredTours.map((tour) => (
-            <TourCard
-              key={tour.id}
-              tour={tour}
-              provider={data.providers.find((p) => p.id === tour.providerId)}
-              reviews={data.reviews}
-              slots={data.slots}
-              onNavigate={onNavigate}
-            />
-          ))}
+      ) : scrollLayout === 'horizontal' ? (
+        <div className="mt-5">
+          <HorizontalScrollArea
+            variant="carousel"
+            tone="canvas"
+            wheelToHorizontal
+            ariaLabel="Danh sách trải nghiệm cuộn ngang"
+            contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity stagger"
+          >
+            {filteredTours.map((tour) => (
+              <div
+                key={tour.id}
+                className="w-[292px] sm:w-[336px] lg:w-[356px] shrink-0 snap-start flex flex-col [&>a]:h-full"
+              >
+                <TourCard
+                  tour={tour}
+                  provider={data.providers.find((p) => p.id === tour.providerId)}
+                  reviews={data.reviews}
+                  slots={data.slots}
+                  onNavigate={onNavigate}
+                />
+              </div>
+            ))}
+          </HorizontalScrollArea>
         </div>
+      ) : (
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[74vh]"
+          ariaLabel="Danh sách trải nghiệm cuộn dọc"
+          className="mt-5"
+          contentClassName="p-1"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 stagger">
+            {filteredTours.map((tour) => (
+              <TourCard
+                key={tour.id}
+                tour={tour}
+                provider={data.providers.find((p) => p.id === tour.providerId)}
+                reviews={data.reviews}
+                slots={data.slots}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        </ScrollableArea>
       )}
     </div>
   );

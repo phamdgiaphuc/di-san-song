@@ -40,7 +40,9 @@ import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
 import {
   FilterTabs,
+  HorizontalScrollArea,
   Modal,
+  ScrollableArea,
   StatusBadge,
   type BadgeTone,
   type FilterTabItem,
@@ -587,7 +589,13 @@ export function JourneyPage({
           Không có đơn nào trong nhóm trạng thái này.
         </div>
       ) : (
-        <div className="space-y-5">
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[72vh]"
+          ariaLabel="Danh sách hành trình và vé QR"
+          contentClassName="space-y-5 p-1"
+        >
           {visibleBookings.map((bk) => {
             const { tour, slot, displayTourTitle, displayProviderName, slotLabel } =
               resolveBookingMeta(bk);
@@ -999,7 +1007,13 @@ export function JourneyPage({
                     <p className="text-xs font-bold text-ink">
                       Chọn khung giờ mới muốn chuyển sang:
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <HorizontalScrollArea
+                      variant="strip"
+                      tone="canvas"
+                      wheelToHorizontal
+                      ariaLabel="Khung giờ khả dụng để đổi suất"
+                      contentClassName="flex items-center gap-2 py-1"
+                    >
                       {bookableSlots.map((ns) => {
                         const targetTier = getSlotRefundTier(ns, new Date(nowMs));
                         return (
@@ -1008,7 +1022,7 @@ export function JourneyPage({
                             type="button"
                             disabled={busyBookingId === bk.id}
                             onClick={() => handleReschedule(bk.id, ns.id)}
-                            className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent disabled:opacity-50 text-xs font-medium text-ink transition-colors cursor-pointer"
+                            className="px-3.5 min-h-10 py-1.5 rounded-xl border border-border bg-surface hover:border-accent hover:text-accent disabled:opacity-50 text-xs font-medium text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                           >
                             {formatSlotDate(ns.date)} · {ns.startTime} (còn {getSlotRemaining(ns)} chỗ
                             {targetTier.tier === 'non_refundable'
@@ -1020,7 +1034,7 @@ export function JourneyPage({
                           </button>
                         );
                       })}
-                    </div>
+                    </HorizontalScrollArea>
                   </div>
                 )}
 
@@ -1079,7 +1093,7 @@ export function JourneyPage({
               </article>
             );
           })}
-        </div>
+        </ScrollableArea>
       )}
 
       {/* Booking Detail Modal ("Xem chi tiết") */}

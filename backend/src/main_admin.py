@@ -4,10 +4,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.admin.router import router as admin_router
+from src.common.cache import reset_cache
 from src.common.config import get_settings
-from src.common.db import SessionLocal, init_db
+from src.common.db import SessionLocal, get_db_topology_info, init_db
 from src.common.errors import register_exception_handlers
 from src.common.rate_limit import reset_rate_limiter
+from src.common.telemetry import register_timing_middleware
 from src.seed import seed_if_dev
 
 
@@ -21,6 +23,7 @@ async def lifespan(_app: FastAPI):
 
 def create_admin_app() -> FastAPI:
     reset_rate_limiter()
+    reset_cache()
     settings = get_settings()
     app = FastAPI(
         title="Di Sản Sống — Admin API",
@@ -39,13 +42,20 @@ def create_admin_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"],
     )
+    register_timing_middleware(app, service_name="admin-api")
     register_exception_handlers(app)
     app.include_router(admin_router)
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "service": "admin-api", "port": 8001}
+        return {
+            "status": "ok",
+            "service": "admin-api",
+            "port": 8001,
+            "topology": get_db_topology_info(),
+        }
 
     return app
 

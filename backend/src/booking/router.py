@@ -16,7 +16,11 @@ from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import relay_pending_events
 from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment
-from src.scheduler.jobs import expire_booking_if_past_hold, sweep_expired_holds
+from src.scheduler.jobs import (
+    expire_booking_if_past_hold,
+    expire_bookings_in_list,
+    sweep_expired_holds,
+)
 from src.security.checkin_qr import get_public_checkin_keys
 from src.tour.models import Provider, TourSession
 
@@ -33,6 +37,7 @@ from .service import (
     create_booking,
     reschedule_booking_by_user,
     serialize_booking,
+    serialize_bookings_batch,
 )
 from .webhook import (
     handle_payment_webhook,
@@ -50,28 +55,31 @@ dev_router = APIRouter(tags=["Dev only"])
 
 @router.get("/api/v1/bookings/me")
 def list_my_bookings(
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
-    if sweep_expired_holds(db) > 0:
-        relay_pending_events(db)
-        db.commit()
-    rows = (
+    q = (
         db.query(Booking)
         .filter(Booking.user_id == principal.user.id)
         .order_by(Booking.created_at.desc())
-        .all()
     )
+    if offset:
+        q = q.offset(offset)
+    if limit is not None:
+        q = q.limit(limit)
+    rows = q.all()
+    if expire_bookings_in_list(db, rows) > 0:
+        relay_pending_events(db)
+        db.commit()
     return {
-        "bookings": [
-            serialize_booking(
-                db,
-                b,
-                include_checkin_token=(b.status == "confirmed"),
-                include_payment_url=(b.status == "pending"),
-            )
-            for b in rows
-        ]
+        "bookings": serialize_bookings_batch(
+            db,
+            rows,
+            checkin_token_predicate=lambda b: b.status == "confirmed",
+            payment_url_predicate=lambda b: b.status == "pending",
+        )
     }
 
 
@@ -235,20 +243,28 @@ def checkin_public_keys():
 
 @router.get("/api/v1/provider/bookings")
 def provider_list_bookings(
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
     db: Session = Depends(get_db),
 ):
-    if sweep_expired_holds(db) > 0:
-        relay_pending_events(db)
-        db.commit()
     _, provider = ctx
-    rows = (
+    q = (
         db.query(Booking)
         .filter(Booking.provider_id == provider.id)
         .order_by(Booking.created_at.desc())
-        .all()
     )
-    return {"bookings": [serialize_booking(db, b, mask_provider_pii=True) for b in rows]}
+    if offset:
+        q = q.offset(offset)
+    if limit is not None:
+        q = q.limit(limit)
+    rows = q.all()
+    if expire_bookings_in_list(db, rows) > 0:
+        relay_pending_events(db)
+        db.commit()
+    return {
+        "bookings": serialize_bookings_batch(db, rows, mask_provider_pii=True)
+    }
 
 
 @router.post("/api/v1/provider/checkin")

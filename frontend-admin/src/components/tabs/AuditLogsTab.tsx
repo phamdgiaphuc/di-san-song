@@ -21,6 +21,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  ScrollableArea,
   Skeleton,
 } from '../ui';
 
@@ -415,6 +416,8 @@ export function AuditLogsTab() {
           {/* Desktop DataTable (lg+) */}
           <div className="hidden lg:block">
             <DataTable
+              maxHeightClass="max-h-[560px]"
+              ariaLabel="Bảng nhật ký kiểm toán WORM"
               headers={[
                 { key: 'seq', label: 'Seq' },
                 { key: 'action', label: 'Hành động' },
@@ -514,7 +517,14 @@ export function AuditLogsTab() {
           </div>
 
           {/* Mobile / Tablet Cards (< lg) */}
-          <div className="space-y-3 lg:hidden">
+          <ScrollableArea
+            framed
+            tone="cream"
+            maxHeightClass="max-h-[65vh]"
+            ariaLabel="Danh sách nhật ký kiểm toán"
+            className="lg:hidden"
+            contentClassName="space-y-3 p-0.5"
+          >
             {filtered.map((row) => {
               const isOpen = expandedId === row.id;
               const isSystem = !row.actor_id || row.actor_id === 'system';
@@ -576,7 +586,7 @@ export function AuditLogsTab() {
                 </Card>
               );
             })}
-          </div>
+          </ScrollableArea>
         </>
       )}
     </div>

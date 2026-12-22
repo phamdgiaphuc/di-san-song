@@ -27,6 +27,7 @@ import {
   FormField,
   Modal,
   PageHeader,
+  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -282,7 +283,13 @@ export function ProvidersModerationTab() {
           hint="Chọn trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <div className="space-y-3.5">
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[62vh]"
+          ariaLabel="Danh sách hồ sơ làng nghề"
+          contentClassName="space-y-3.5 p-0.5"
+        >
           {filtered.map((p) => {
             const isBusy = busyId === p.id;
             const craftCls = getCraftBadgeStyle(p.craft);
@@ -431,7 +438,7 @@ export function ProvidersModerationTab() {
               </Card>
             );
           })}
-        </div>
+        </ScrollableArea>
       )}
 
       {/* Detail Modal — triggers real GET /api/v1/admin/providers/{id} (READ_PII audit) */}

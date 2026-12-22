@@ -3,6 +3,7 @@ import hmac
 import logging
 import re
 import secrets
+from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,6 +15,7 @@ from src.common.config import get_settings
 from src.common.errors import AppError
 from src.common.models import get_config_value
 from src.common.rate_limit import rate_limiter
+from src.common.telemetry import trace_span
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.security.jwt_tokens import (
     ADMIN_SESSION_HOURS,
@@ -91,23 +93,50 @@ def assign_role(db: Session, user_id: str, role_code: str, granted_by: str | Non
         db.flush()
 
 
-def build_user_profile(db: Session, user: User) -> dict[str, Any]:
+def build_user_profiles_batch(db: Session, users: list[User]) -> list[dict[str, Any]]:
+    """Build user profile dicts for N users in 2 SQL queries (eliminates 2N N+1)."""
+    if not users:
+        return []
     from src.tour.models import Provider
 
-    roles = get_user_roles(db, user.id)
-    provider = db.query(Provider).filter(Provider.user_id == user.id).first()
-    return {
-        "id": user.id,
-        "email": user.email,
-        "phone": user.phone,
-        "full_name": user.full_name,
-        "cccd": user.cccd,
-        "roles": roles,
-        "provider_id": provider.id if provider else None,
-        "status": user.status,
-        "email_verified": user.email_verified,
-        "created_at": to_utc_iso(user.created_at),
-    }
+    with trace_span("build_user_profiles_batch", desc=f"{len(users)} users", count=len(users)):
+        user_ids = [u.id for u in users]
+        roles_by_user: dict[str, list[str]] = defaultdict(list)
+        for uid, role_code in (
+            db.query(UserRole.user_id, Role.code)
+            .join(Role, Role.id == UserRole.role_id)
+            .filter(UserRole.user_id.in_(user_ids))
+            .all()
+        ):
+            roles_by_user[uid].append(role_code)
+
+        provider_id_by_user: dict[str, str] = {}
+        for uid, pid in (
+            db.query(Provider.user_id, Provider.id)
+            .filter(Provider.user_id.in_(user_ids))
+            .all()
+        ):
+            provider_id_by_user.setdefault(uid, pid)
+
+        return [
+            {
+                "id": user.id,
+                "email": user.email,
+                "phone": user.phone,
+                "full_name": user.full_name,
+                "cccd": user.cccd,
+                "roles": roles_by_user[user.id],
+                "provider_id": provider_id_by_user.get(user.id),
+                "status": user.status,
+                "email_verified": user.email_verified,
+                "created_at": to_utc_iso(user.created_at),
+            }
+            for user in users
+        ]
+
+
+def build_user_profile(db: Session, user: User) -> dict[str, Any]:
+    return build_user_profiles_batch(db, [user])[0]
 
 
 def register_public_user(

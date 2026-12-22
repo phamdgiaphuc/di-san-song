@@ -7,6 +7,13 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import {
+  HorizontalScrollArea,
+  ScrollableArea,
+  type ScrollFadeTone,
+} from './ScrollContainers';
+
+export { HorizontalScrollArea, ScrollableArea, type ScrollFadeTone };
 
 /* -------------------------------------------------------------------------- */
 /* Button                                                                     */
@@ -208,6 +215,7 @@ export function FilterTabs<T extends string>({
   value,
   onChange,
   variant = 'crimson',
+  tone = 'canvas',
   ariaLabel = 'Bộ lọc',
   className = '',
 }: {
@@ -215,6 +223,7 @@ export function FilterTabs<T extends string>({
   value: T;
   onChange: (next: T) => void;
   variant?: 'crimson' | 'moss';
+  tone?: ScrollFadeTone;
   ariaLabel?: string;
   className?: string;
 }) {
@@ -224,10 +233,14 @@ export function FilterTabs<T extends string>({
       : 'bg-accent text-white border-accent shadow-xs';
 
   return (
-    <div
+    <HorizontalScrollArea
       role="tablist"
-      aria-label={ariaLabel}
-      className={`flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 ${className}`}
+      ariaLabel={ariaLabel}
+      tone={tone}
+      variant="strip"
+      wheelToHorizontal
+      className={className}
+      contentClassName="flex items-center gap-2 pb-1 px-0.5"
     >
       {items.map((item) => {
         const active = item.id === value;
@@ -258,7 +271,7 @@ export function FilterTabs<T extends string>({
           </button>
         );
       })}
-    </div>
+    </HorizontalScrollArea>
   );
 }
 
@@ -331,7 +344,7 @@ export function Modal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="px-6 py-5 max-h-[75vh] overflow-y-auto">{children}</div>
+        <div className="px-6 py-5 max-h-[75vh] overflow-y-auto heritage-scroll">{children}</div>
         {footer && (
           <div className="px-6 py-4 border-t border-border-warm bg-cream/60 flex flex-wrap items-center justify-end gap-2">
             {footer}
@@ -579,20 +592,22 @@ export function DataTable({
   headers,
   children,
   empty,
+  maxHeightClass = 'max-h-[520px]',
   className = '',
 }: {
   headers: Array<{ key: string; label: string; align?: 'left' | 'right' | 'center' }>;
   children?: React.ReactNode;
   empty?: React.ReactNode;
+  maxHeightClass?: string;
   className?: string;
 }) {
   return (
     <div
       className={`rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)] ${className}`}
     >
-      <div className="overflow-x-auto">
+      <div className={`overflow-auto heritage-scroll heritage-scroll-x ${maxHeightClass}`}>
         <table className="w-full border-collapse text-sm">
-          <thead className="bg-cream/70 border-b border-border-warm">
+          <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm shadow-[0_1px_0_var(--color-border-warm)]">
             <tr>
               {headers.map((col) => (
                 <th

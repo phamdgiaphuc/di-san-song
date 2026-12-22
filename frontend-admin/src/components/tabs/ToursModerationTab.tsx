@@ -27,6 +27,7 @@ import {
   FilterTabs,
   Modal,
   PageHeader,
+  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -601,7 +602,13 @@ export function ToursModerationTab() {
           hint="Chọn nhóm trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <div className="space-y-3.5">
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[62vh]"
+          ariaLabel="Danh sách tour cần kiểm duyệt"
+          contentClassName="space-y-3.5 p-0.5"
+        >
           {filtered.map((t) => {
             const isBusy = busyTourId === t.id;
             const remainingSecs =
@@ -800,7 +807,7 @@ export function ToursModerationTab() {
               </Card>
             );
           })}
-        </div>
+        </ScrollableArea>
       )}
 
       {/* Detail Modal */}

@@ -20,6 +20,7 @@ import {
   FormField,
   Modal,
   PageHeader,
+  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -418,6 +419,8 @@ export function BookingsManagementTab() {
           {/* Desktop Table View (md+) with Avatar Monogram rows */}
           <div className="hidden md:block">
             <DataTable
+              maxHeightClass="max-h-[560px]"
+              ariaLabel="Danh sách đơn đặt trải nghiệm"
               headers={[
                 { key: 'customer', label: 'Khách hàng / Mã đơn' },
                 { key: 'tour', label: 'Trải nghiệm / Làng nghề' },
@@ -496,7 +499,14 @@ export function BookingsManagementTab() {
           </div>
 
           {/* Mobile Card List (< md) — Zero horizontal overflow at 375px */}
-          <div className="md:hidden space-y-3">
+          <ScrollableArea
+            framed
+            tone="cream"
+            maxHeightClass="max-h-[65vh]"
+            ariaLabel="Danh sách đơn đặt trải nghiệm"
+            className="md:hidden"
+            contentClassName="space-y-3 p-0.5"
+          >
             {filteredBookings.map((b) => (
               <div
                 key={b.id}
@@ -557,7 +567,7 @@ export function BookingsManagementTab() {
                 )}
               </div>
             ))}
-          </div>
+          </ScrollableArea>
         </>
       )}
 

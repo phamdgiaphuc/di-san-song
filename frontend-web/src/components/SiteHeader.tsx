@@ -297,7 +297,7 @@ export function SiteHeader({
       <nav
         key={isProvider ? 'mobile-nav-provider' : 'mobile-nav-user'}
         aria-label="Điều hướng di động"
-        className="mobile-nav lg:hidden border-t border-border-warm bg-surface/92 px-3 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        className="mobile-nav lg:hidden border-t border-border-warm bg-surface/92 px-3 py-1 flex items-center gap-1.5 overflow-x-auto heritage-scroll-x no-scrollbar"
       >
         {isProvider ? (
           <>

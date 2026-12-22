@@ -20,6 +20,7 @@ import {
   Card,
   EmptyState,
   FilterTabs,
+  ScrollableArea,
   SkeletonState,
   StatusBadge,
 } from '../components/ui/DesignSystem';
@@ -389,7 +390,13 @@ export function LeaderboardPage({
                 />
               </div>
             ) : (
-              <ul className="divide-y divide-border-warm/80">
+              <ScrollableArea
+                maxHeightClass="max-h-[540px]"
+                tone="surface"
+                ariaLabel="Danh sách xếp hạng làng nghề"
+                contentClassName="pr-0"
+              >
+                <ul className="divide-y divide-border-warm/80">
                 {restEntries.map((entry) => {
                   const barWidth = Math.max(
                     8,
@@ -488,7 +495,8 @@ export function LeaderboardPage({
                     </li>
                   );
                 })}
-              </ul>
+                </ul>
+              </ScrollableArea>
             )}
           </Card>
         </>

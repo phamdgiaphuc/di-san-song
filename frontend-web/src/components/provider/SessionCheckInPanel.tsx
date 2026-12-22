@@ -1,6 +1,7 @@
 import { CheckCircle2, QrCode, Stamp, Users } from 'lucide-react';
 import type { Booking, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate } from '../../utils/business';
+import { HorizontalScrollArea } from '../ui/DesignSystem';
 
 export function SessionCheckInPanel({
   slots,
@@ -29,8 +30,7 @@ export function SessionCheckInPanel({
       );
       return { slot, tour: tourMap.get(slot.tourId), slotBookings };
     })
-    .filter((item) => item.slotBookings.length > 0)
-    .slice(0, 4);
+    .filter((item) => item.slotBookings.length > 0);
 
   if (activeSessions.length === 0) return null;
 
@@ -45,7 +45,12 @@ export function SessionCheckInPanel({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <HorizontalScrollArea
+        variant="carousel"
+        tone="surface"
+        ariaLabel="Đoàn khách theo ca học"
+        contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+      >
         {activeSessions.map(({ slot, tour, slotBookings }) => {
           const checkedCount = slotBookings.filter(
             (b) => b.status === 'checked_in' || b.status === 'completed'
@@ -54,7 +59,7 @@ export function SessionCheckInPanel({
           return (
             <div
               key={slot.id}
-              className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-3"
+              className="w-[300px] sm:w-[375px] shrink-0 snap-start rounded-2xl border border-border-warm bg-canvas p-4 space-y-3 flex flex-col"
             >
               <div className="space-y-2 pb-2.5 border-b border-border-warm">
                 <div className="flex items-start justify-between gap-2">
@@ -79,7 +84,7 @@ export function SessionCheckInPanel({
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 max-h-[240px] overflow-y-auto heritage-scroll pr-1">
                 {slotBookings.map((bk) => (
                   <div
                     key={bk.id}
@@ -127,7 +132,7 @@ export function SessionCheckInPanel({
             </div>
           );
         })}
-      </div>
+      </HorizontalScrollArea>
     </div>
   );
 }

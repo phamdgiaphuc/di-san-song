@@ -105,7 +105,7 @@ export function BookingForm({
             1. Chọn lịch suất (Giờ Việt Nam UTC+7)
           </span>
         </label>
-        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-52 overflow-y-auto heritage-scroll pr-1">
           {slots.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
               Chưa có suất nào được mở cho trải nghiệm này.
@@ -244,6 +244,7 @@ export function BookingForm({
             <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             Dịch vụ chế tác đi kèm
           </span>
+          <div className="space-y-2 max-h-56 overflow-y-auto heritage-scroll pr-1">
           {tour.addons.map((a) => {
             const checked = selectedAddonIds.includes(a.id);
             return (
@@ -275,6 +276,7 @@ export function BookingForm({
               </label>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -385,7 +387,7 @@ export function BookingForm({
           <span>Thêm bạn đồng hành ({companions.length})</span>
         </button>
         {companions.length > 0 && (
-          <div className="mt-2.5 space-y-2">
+          <div className="mt-2.5 space-y-2 max-h-44 overflow-y-auto heritage-scroll pr-1">
             {companions.map((comp, idx) => (
               <div key={idx} className="flex items-center gap-2">
                 <input

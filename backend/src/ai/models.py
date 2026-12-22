@@ -33,14 +33,26 @@ def ensure_ai_schema(eng) -> bool:
     )
     if eng.dialect.name == "postgresql":
         try:
-            embed_dim = int(get_settings().AI_EMBED_DIM)
-            with eng.begin() as conn:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-                conn.execute(
-                    text(
-                        f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
-                    )
+            with eng.connect() as conn:
+                has_vec_col = (
+                    conn.execute(
+                        text(
+                            "SELECT 1 FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'tour_embeddings' "
+                            "AND column_name = 'embedding_vec'"
+                        )
+                    ).first()
+                    is not None
                 )
+            if not has_vec_col:
+                embed_dim = int(get_settings().AI_EMBED_DIM)
+                with eng.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
+                        )
+                    )
         except Exception as exc:
             logger.warning(
                 "pgvector extension unavailable; using JSON cosine fallback: %s", exc

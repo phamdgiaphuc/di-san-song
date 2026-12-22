@@ -26,6 +26,7 @@ import {
   FormField,
   Modal,
   PageHeader,
+  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -279,6 +280,8 @@ export function UsersManagementTab() {
           {/* Desktop / Tablet DataTable */}
           <div className="hidden md:block">
             <DataTable
+              maxHeightClass="max-h-[560px]"
+              ariaLabel="Danh sách tài khoản người dùng"
               headers={[
                 { key: 'name', label: 'Người dùng' },
                 { key: 'contact', label: 'Email / Điện thoại' },
@@ -375,7 +378,14 @@ export function UsersManagementTab() {
           </div>
 
           {/* Mobile Responsive Cards (< md) */}
-          <div className="space-y-3 md:hidden">
+          <ScrollableArea
+            framed
+            tone="cream"
+            maxHeightClass="max-h-[65vh]"
+            ariaLabel="Danh sách tài khoản người dùng"
+            className="md:hidden"
+            contentClassName="space-y-3 p-0.5"
+          >
             {filtered.map((u) => {
               const roles: string[] = u.roles || [];
               const isSelf = u.id === adminUser?.id;
@@ -445,7 +455,7 @@ export function UsersManagementTab() {
                 </Card>
               );
             })}
-          </div>
+          </ScrollableArea>
         </>
       )}
 

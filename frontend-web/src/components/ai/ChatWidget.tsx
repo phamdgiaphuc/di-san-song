@@ -210,7 +210,7 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-canvas/70">
+          <div className="flex-1 overflow-y-auto heritage-scroll p-4 space-y-3 bg-canvas/70">
             {messages.length === 0 ? (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-surface border border-border-warm p-3.5 text-xs text-ink-body leading-relaxed">

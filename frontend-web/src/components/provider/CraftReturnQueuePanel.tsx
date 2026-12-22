@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, PackageCheck } from 'lucide-react';
 import type { Booking, CraftDeliveryStatus, Tour } from '../../types/domain';
 import { CRAFT_DELIVERY_LABELS } from '../../utils/workflow';
+import { ScrollableArea } from '../ui/DesignSystem';
 
 export function CraftReturnQueuePanel({
   bookings,
@@ -56,7 +57,12 @@ export function CraftReturnQueuePanel({
           Chưa có đơn nào đã check-in tại xưởng để cập nhật tiến độ thành phẩm.
         </div>
       ) : (
-        <div className="space-y-3">
+        <ScrollableArea
+          maxHeightClass="max-h-[420px]"
+          tone="surface"
+          ariaLabel="Hàng đợi thành phẩm trả khách"
+          contentClassName="space-y-3"
+        >
           {eligible.map((bk) => {
             const currentStatus =
               statuses[bk.id] || bk.craftStatus || 'crafting';
@@ -154,7 +160,7 @@ export function CraftReturnQueuePanel({
               </div>
             );
           })}
-        </div>
+        </ScrollableArea>
       )}
     </div>
   );

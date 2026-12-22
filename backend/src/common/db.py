@@ -1,37 +1,100 @@
 from collections.abc import Generator
+import logging
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from .cache import (
+    ADMIN_ANALYTICS_NS,
+    PUBLIC_CATALOG_NS,
+    cache_store,
+)
 from .config import get_settings
+from .telemetry import instrument_sqlalchemy_engine, mark_db_route
+
+logger = logging.getLogger("disansong.db")
+
+PUBLIC_CATALOG_TABLES = frozenset(
+    {"providers", "tours", "tour_sessions", "reviews", "weekly_rankings", "users", "categories"}
+)
+ADMIN_ANALYTICS_TABLES = frozenset(
+    {
+        "bookings",
+        "providers",
+        "tours",
+        "tour_sessions",
+        "reviews",
+        "payments",
+        "refunds",
+        "system_config",
+        "refund_policies",
+        "users",
+        "tour_revisions",
+        "weekly_rankings",
+    }
+)
+
+# Stage 1 composite performance indexes (idempotently ensured on SQLite & PostgreSQL)
+PERF_INDEX_DDL: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS ix_bookings_provider_created ON bookings (provider_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_user_created ON bookings (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_status_hold ON bookings (status, hold_expires_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_status_updated ON bookings (status, updated_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_tour_id ON bookings (tour_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tour_sessions_tour_date ON tour_sessions (tour_id, date, start_time)",
+    "CREATE INDEX IF NOT EXISTS ix_tour_sessions_status_start ON tour_sessions (status, start_at)",
+    "CREATE INDEX IF NOT EXISTS ix_tours_status_active_provider ON tours (status, is_active, provider_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tours_status_autodelete ON tours (status, auto_delete_at)",
+    "CREATE INDEX IF NOT EXISTS ix_audit_logs_entity_created ON audit_logs (entity_type, entity_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_audit_logs_action_id ON audit_logs (action, id)",
+    "CREATE INDEX IF NOT EXISTS ix_payments_booking_created ON payments (booking_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_refunds_booking_created ON refunds (booking_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_reviews_created_at ON reviews (created_at)",
+)
 
 
 class Base(DeclarativeBase):
     pass
 
 
-def create_db_engine(database_url: str | None = None):
-    url = database_url or get_settings().DATABASE_URL
+def _normalize_db_url(raw_url: str) -> str:
     # Neon/other Postgres URLs arrive as postgresql:// or postgres://; pin the
     # psycopg3 dialect explicitly so it does not fall back to (absent) psycopg2.
-    if url.startswith("postgres://"):
-        url = "postgresql+psycopg://" + url[len("postgres://"):]
-    elif url.startswith("postgresql://"):
-        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    if raw_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + raw_url[len("postgres://") :]
+    if raw_url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + raw_url[len("postgresql://") :]
+    return raw_url
+
+
+def create_db_engine(
+    database_url: str | None = None,
+    *,
+    pool_size: int | None = None,
+    max_overflow: int | None = None,
+    statement_timeout_ms: int | None = None,
+    role_label: str = "oltp",
+):
+    settings = get_settings()
+    url = _normalize_db_url(database_url or settings.DATABASE_URL)
     connect_args: dict[str, Any] = {}
     engine_kwargs: dict[str, Any] = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     elif url.startswith("postgresql"):
         # Pooled (PgBouncer/Neon) connections can go stale between serverless
-        # invocations: validate on checkout and recycle aggressively. Small
-        # pool because many short-lived function instances sit in front.
+        # invocations: validate on checkout and recycle aggressively. Separate
+        # pools per role (OLTP / Read Replica / Admin) prevent heavy queries
+        # from starving customer/provider checkout capacity.
+        eff_pool = pool_size if pool_size is not None else settings.DB_OLTP_POOL_SIZE
+        eff_overflow = max_overflow if max_overflow is not None else settings.DB_OLTP_MAX_OVERFLOW
         engine_kwargs = {
             "pool_pre_ping": True,
             "pool_recycle": 240,
-            "pool_size": 2,
-            "max_overflow": 3,
+            "pool_size": eff_pool,
+            "max_overflow": eff_overflow,
         }
     eng = create_engine(url, connect_args=connect_args, future=True, **engine_kwargs)
 
@@ -45,14 +108,131 @@ def create_db_engine(database_url: str | None = None):
             cursor.execute("PRAGMA busy_timeout=5000;")
             cursor.close()
 
+    elif url.startswith("postgresql") and statement_timeout_ms and statement_timeout_ms > 0:
+        timeout_ms = int(statement_timeout_ms)
+
+        @event.listens_for(eng, "begin")
+        def _set_pg_statement_timeout(conn) -> None:
+            # SET LOCAL is safe with PgBouncer/Neon transaction pooling and auto-resets on commit/rollback.
+            try:
+                conn.exec_driver_sql(f"SET LOCAL statement_timeout = {timeout_ms}")
+            except Exception as exc:
+                logger.debug("statement_timeout skipped (%s): %s", role_label, exc)
+
+    instrument_sqlalchemy_engine(eng, role_label=role_label)
     return eng
 
 
-engine = create_db_engine()
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+def _build_session_factory(target_engine):
+    return sessionmaker(
+        bind=target_engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
+
+
+def _init_engines():
+    settings = get_settings()
+    primary_url = _normalize_db_url(settings.DATABASE_URL)
+    read_url = _normalize_db_url(settings.DATABASE_READ_URL.strip()) if settings.DATABASE_READ_URL.strip() else ""
+    admin_url = _normalize_db_url(settings.DATABASE_ADMIN_URL.strip()) if settings.DATABASE_ADMIN_URL.strip() else ""
+
+    oltp_eng = create_db_engine(
+        primary_url,
+        pool_size=settings.DB_OLTP_POOL_SIZE,
+        max_overflow=settings.DB_OLTP_MAX_OVERFLOW,
+        statement_timeout_ms=settings.DB_OLTP_STATEMENT_TIMEOUT_MS,
+        role_label="oltp",
+    )
+
+    # Read Replica (Stage 2) or isolated Postgres read pool (Stage 1).
+    # On local SQLite without an explicit DATABASE_READ_URL, stay None to share SessionLocal cleanly.
+    r_eng = None
+    if read_url:
+        r_eng = create_db_engine(
+            read_url,
+            pool_size=settings.DB_READ_POOL_SIZE,
+            max_overflow=settings.DB_READ_MAX_OVERFLOW,
+            statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
+            role_label="read_replica",
+        )
+    elif primary_url.startswith("postgresql"):
+        r_eng = create_db_engine(
+            primary_url,
+            pool_size=settings.DB_READ_POOL_SIZE,
+            max_overflow=settings.DB_READ_MAX_OVERFLOW,
+            statement_timeout_ms=settings.DB_READ_STATEMENT_TIMEOUT_MS,
+            role_label="read_pool",
+        )
+
+    # Dedicated Admin DB role/pool (Stage 1).
+    a_eng = None
+    if admin_url:
+        a_eng = create_db_engine(
+            admin_url,
+            pool_size=settings.DB_ADMIN_POOL_SIZE,
+            max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
+            statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+            role_label="admin_role",
+        )
+    elif primary_url.startswith("postgresql"):
+        a_eng = create_db_engine(
+            primary_url,
+            pool_size=settings.DB_ADMIN_POOL_SIZE,
+            max_overflow=settings.DB_ADMIN_MAX_OVERFLOW,
+            statement_timeout_ms=settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+            role_label="admin_pool",
+        )
+
+    return oltp_eng, r_eng, a_eng
+
+
+engine, read_engine, admin_engine = _init_engines()
+SessionLocal = _build_session_factory(engine)
+ReadSessionLocal = _build_session_factory(read_engine) if read_engine is not None else None
+AdminSessionLocal = _build_session_factory(admin_engine) if admin_engine is not None else None
+
+
+# ---- Automatic Commit-Aware Cache Invalidation (ORM + Core bulk SQL) ----
+@event.listens_for(Session, "before_flush")
+def _track_orm_dirty_tables(session: Session, _flush_context, _instances) -> None:
+    dirty = session.info.setdefault("_dirty_tables", set())
+    for obj in (*session.new, *session.dirty, *session.deleted):
+        tname = getattr(obj, "__tablename__", None)
+        if tname:
+            dirty.add(tname)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _track_core_write_tables(execute_state) -> None:
+    if execute_state.is_update or execute_state.is_delete or execute_state.is_insert:
+        stmt = execute_state.statement
+        tbl = getattr(stmt, "table", None)
+        tname = getattr(tbl, "name", None) if tbl is not None else None
+        if tname:
+            execute_state.session.info.setdefault("_dirty_tables", set()).add(tname)
+
+
+@event.listens_for(Session, "after_commit")
+def _invalidate_caches_on_commit(session: Session) -> None:
+    dirty: set[str] | None = session.info.pop("_dirty_tables", None)
+    if not dirty:
+        return
+    if dirty & PUBLIC_CATALOG_TABLES:
+        cache_store.invalidate_namespace(PUBLIC_CATALOG_NS)
+    if dirty & ADMIN_ANALYTICS_TABLES:
+        cache_store.invalidate_namespace(ADMIN_ANALYTICS_NS)
+
+
+@event.listens_for(Session, "after_rollback")
+def _clear_dirty_tables_on_rollback(session: Session) -> None:
+    session.info.pop("_dirty_tables", None)
 
 
 def get_db() -> Generator[Session, None, None]:
+    """Primary OLTP Read/Write session (Customer/Provider transactions & strong-consistency auth)."""
+    mark_db_route("primary")
     db = SessionLocal()
     try:
         yield db
@@ -60,8 +240,84 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def get_read_db() -> Generator[Session, None, None]:
+    """Read-only session routed to DATABASE_READ_URL Read Replica (Stage 2) or isolated Read pool (Stage 1)."""
+    if ReadSessionLocal is not None:
+        mark_db_route("replica" if get_settings().DATABASE_READ_URL.strip() else "read_pool")
+        db = ReadSessionLocal()
+    else:
+        mark_db_route("primary")
+        db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def get_admin_db() -> Generator[Session, None, None]:
+    """Admin Read/Write session routed to DATABASE_ADMIN_URL or isolated Admin pool (Stage 1)."""
+    if AdminSessionLocal is not None:
+        mark_db_route("admin_role" if get_settings().DATABASE_ADMIN_URL.strip() else "admin_pool")
+        db = AdminSessionLocal()
+    else:
+        mark_db_route("primary")
+        db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def get_db_topology_info() -> dict[str, Any]:
+    """Safe, secret-free runtime summary of Stage 1 & Stage 2 DB/cache topology for /health."""
+    settings = get_settings()
+    primary_host = urlparse(settings.DATABASE_URL.strip()).hostname
+    read_raw = settings.DATABASE_READ_URL.strip()
+    read_host = urlparse(read_raw).hostname if read_raw else None
+    return {
+        "dialect": engine.dialect.name,
+        "read_replica_enabled": bool(read_raw),
+        "read_replica_distinct_host": bool(read_host and primary_host and read_host != primary_host),
+        "read_pool_isolated": read_engine is not None,
+        "admin_pool_isolated": admin_engine is not None,
+        "admin_dedicated_role": bool(settings.DATABASE_ADMIN_URL.strip()),
+        "oltp_timeout_ms": settings.DB_OLTP_STATEMENT_TIMEOUT_MS,
+        "read_timeout_ms": settings.DB_READ_STATEMENT_TIMEOUT_MS,
+        "admin_timeout_ms": settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+        "cache_backend": cache_store.backend_name,
+        "cache_enabled": settings.CACHE_ENABLED,
+        "sync_housekeeping_on_read": settings.sync_housekeeping_on_read,
+    }
+
+
+def ensure_performance_indexes(eng) -> None:
+    """Idempotently create Stage 1 composite indexes on existing SQLite and PostgreSQL databases."""
+    if eng.dialect.name == "postgresql":
+        with eng.connect() as conn:
+            existing = {
+                row[0]
+                for row in conn.execute(
+                    text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
+                ).fetchall()
+            }
+        missing_ddls = [
+            ddl
+            for ddl in PERF_INDEX_DDL
+            if ddl.split("IF NOT EXISTS ", 1)[1].split(" ON ", 1)[0].strip() not in existing
+        ]
+        if not missing_ddls:
+            return
+        with eng.begin() as conn:
+            for ddl in missing_ddls:
+                conn.execute(text(ddl))
+        return
+    with eng.begin() as conn:
+        for ddl in PERF_INDEX_DDL:
+            conn.execute(text(ddl))
+
+
 def init_db(target_engine=None) -> None:
-    """Create all tables and install append-only triggers on audit_logs."""
+    """Create all tables, composite performance indexes, and append-only triggers on audit_logs."""
     eng = target_engine or engine
 
     # Import all ORM models so metadata registers every table before create_all.
@@ -78,6 +334,7 @@ def init_db(target_engine=None) -> None:
 
     Base.metadata.create_all(bind=eng)
     _tour_models.ensure_tour_schema(eng)
+    ensure_performance_indexes(eng)
 
     if eng.dialect.name == "sqlite":
         with eng.begin() as conn:
@@ -104,56 +361,75 @@ def init_db(target_engine=None) -> None:
                 )
             )
     elif eng.dialect.name == "postgresql":
-        with eng.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    CREATE OR REPLACE FUNCTION audit_logs_append_only()
-                    RETURNS trigger
-                    LANGUAGE plpgsql
-                    AS $$
-                    BEGIN
-                        RAISE EXCEPTION 'audit_logs is append-only';
-                    END;
-                    $$
-                    """
-                )
-            )
-            conn.execute(text("DROP TRIGGER IF EXISTS trg_audit_no_update ON audit_logs"))
-            conn.execute(text("DROP TRIGGER IF EXISTS trg_audit_no_delete ON audit_logs"))
-            conn.execute(
-                text(
-                    """
-                    CREATE TRIGGER trg_audit_no_update
-                    BEFORE UPDATE ON audit_logs
-                    FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()
-                    """
-                )
-            )
-            conn.execute(
-                text(
-                    """
-                    CREATE TRIGGER trg_audit_no_delete
-                    BEFORE DELETE ON audit_logs
-                    FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()
-                    """
-                )
-            )
-        # Best-effort pgvector setup: falls back cleanly to JSON + Python cosine if unavailable.
-        try:
-            import logging
-
-            embed_dim = int(get_settings().AI_EMBED_DIM)
-            with eng.begin() as conn:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        with eng.connect() as conn:
+            existing_triggers = {
+                row[0]
+                for row in conn.execute(
+                    text(
+                        "SELECT tgname FROM pg_trigger t "
+                        "JOIN pg_class c ON c.oid = t.tgrelid "
+                        "WHERE c.relname = 'audit_logs' AND NOT t.tgisinternal"
+                    )
+                ).fetchall()
+            }
+            has_vec_col = (
                 conn.execute(
                     text(
-                        f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'tour_embeddings' "
+                        "AND column_name = 'embedding_vec'"
+                    )
+                ).first()
+                is not None
+            )
+        if not ({"trg_audit_no_update", "trg_audit_no_delete"} <= existing_triggers):
+            with eng.begin() as conn:
+                conn.execute(
+                    text(
+                        """
+                        CREATE OR REPLACE FUNCTION audit_logs_append_only()
+                        RETURNS trigger
+                        LANGUAGE plpgsql
+                        AS $$
+                        BEGIN
+                            RAISE EXCEPTION 'audit_logs is append-only';
+                        END;
+                        $$
+                        """
                     )
                 )
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "pgvector extension unavailable; using JSON cosine fallback: %s", exc
-            )
+                conn.execute(text("DROP TRIGGER IF EXISTS trg_audit_no_update ON audit_logs"))
+                conn.execute(text("DROP TRIGGER IF EXISTS trg_audit_no_delete ON audit_logs"))
+                conn.execute(
+                    text(
+                        """
+                        CREATE TRIGGER trg_audit_no_update
+                        BEFORE UPDATE ON audit_logs
+                        FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()
+                        """
+                    )
+                )
+                conn.execute(
+                    text(
+                        """
+                        CREATE TRIGGER trg_audit_no_delete
+                        BEFORE DELETE ON audit_logs
+                        FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()
+                        """
+                    )
+                )
+        # Best-effort pgvector setup: falls back cleanly to JSON + Python cosine if unavailable.
+        if not has_vec_col:
+            try:
+                embed_dim = int(get_settings().AI_EMBED_DIM)
+                with eng.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "pgvector extension unavailable; using JSON cosine fallback: %s", exc
+                )

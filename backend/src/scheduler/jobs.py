@@ -63,6 +63,24 @@ def expire_booking_if_past_hold(db: Session, booking: Booking) -> bool:
     return True
 
 
+def expire_bookings_in_list(db: Session, bookings: list[Booking]) -> int:
+    """Expire only overdue pending bookings already fetched for a user/provider read path.
+
+    Avoids full-table scans and writes on normal reads when no fetched hold is overdue.
+    """
+    if not bookings:
+        return 0
+    now = utc_now()
+    expired_count = 0
+    for b in bookings:
+        if b.status == "pending" and ensure_utc(b.hold_expires_at) <= now:
+            if expire_booking_if_past_hold(db, b):
+                expired_count += 1
+    if expired_count:
+        db.flush()
+    return expired_count
+
+
 def sweep_expired_holds(db: Session) -> int:
     """Fix Bug #3: Atomically expire pending bookings past hold_expires_at and release seats."""
     now = utc_now()
@@ -110,28 +128,45 @@ def cleanup_stale_unpaid_bookings(
         .all()
     )
     cleaned_codes: list[str] = []
-    for b in candidates:
-        has_financial_payment = (
-            db.query(Payment.id)
+    if candidates:
+        cand_ids = [b.id for b in candidates]
+        paid_ids = {
+            row[0]
+            for row in db.query(Payment.booking_id)
             .filter(
-                Payment.booking_id == b.id,
+                Payment.booking_id.in_(cand_ids),
                 Payment.status.in_(["paid", "refunded", "partially_refunded"]),
             )
-            .first()
-            is not None
-        )
-        if has_financial_payment:
-            continue
-        if db.query(Refund.id).filter(Refund.booking_id == b.id).first() is not None:
-            continue
-        if db.query(Review.id).filter(Review.booking_id == b.id).first() is not None:
-            continue
-        if db.query(PassportStamp.id).filter(PassportStamp.booking_id == b.id).first() is not None:
-            continue
-
-        db.query(Payment).filter(Payment.booking_id == b.id).delete(synchronize_session=False)
-        cleaned_codes.append(b.code)
-        db.delete(b)
+            .all()
+        }
+        refund_ids = {
+            row[0]
+            for row in db.query(Refund.booking_id)
+            .filter(Refund.booking_id.in_(cand_ids))
+            .all()
+        }
+        review_ids = {
+            row[0]
+            for row in db.query(Review.booking_id)
+            .filter(Review.booking_id.in_(cand_ids))
+            .all()
+        }
+        stamp_ids = {
+            row[0]
+            for row in db.query(PassportStamp.booking_id)
+            .filter(PassportStamp.booking_id.in_(cand_ids))
+            .all()
+        }
+        protected_ids = paid_ids | refund_ids | review_ids | stamp_ids
+        to_delete = [b for b in candidates if b.id not in protected_ids]
+        if to_delete:
+            del_ids = [b.id for b in to_delete]
+            db.query(Payment).filter(Payment.booking_id.in_(del_ids)).delete(
+                synchronize_session=False
+            )
+            for b in to_delete:
+                cleaned_codes.append(b.code)
+                db.delete(b)
 
     if cleaned_codes:
         write_audit_log(

@@ -9,8 +9,9 @@ from src.auth.deps import (
     require_admin_roles,
 )
 from src.auth.models import User
-from src.auth.service import build_user_profile
-from src.common.db import get_db
+from src.auth.service import build_user_profiles_batch
+from src.common.config import get_settings
+from src.common.db import get_admin_db, get_read_db
 from src.common.errors import AppError
 from src.tour.deletion import purge_expired_rejected_tours
 from src.tour.models import Provider, Tour, TourRevision
@@ -38,8 +39,10 @@ router = APIRouter()
 @router.get("/providers")
 def admin_list_providers(
     status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     q = (
         db.query(Provider, User)
@@ -48,20 +51,28 @@ def admin_list_providers(
     )
     if status:
         q = q.filter(Provider.verification_status == status)
-    rows = q.order_by(Provider.created_at.desc()).all()
+    total = q.count() if (limit is not None or offset > 0) else None
+    ordered_q = q.order_by(Provider.created_at.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    if limit is not None:
+        ordered_q = ordered_q.limit(limit)
+    rows = ordered_q.all()
+    if total is None:
+        total = len(rows)
     out = []
     for p, u in rows:
         item = serialize_provider(p, include_private=True)
         item["user_status"] = u.status
         out.append(item)
-    return {"data": out}
+    return {"data": out, "total": total}
 
 
 @router.get("/providers/{provider_id}")
 def admin_get_provider(
     provider_id: str,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     row = (
         db.query(Provider, User)
@@ -93,7 +104,7 @@ def admin_verify_provider(
     provider_id: str,
     body: ProviderVerifyBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return {
         "provider": verify_provider_action(
@@ -112,10 +123,13 @@ def admin_verify_provider(
 @router.get("/tours")
 def admin_list_tours(
     status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
-    purge_expired_rejected_tours(db)
+    if get_settings().sync_housekeeping_on_read:
+        purge_expired_rejected_tours(db)
     q = (
         db.query(Tour)
         .join(Provider, Provider.id == Tour.provider_id)
@@ -128,18 +142,38 @@ def admin_list_tours(
     )
     if status:
         q = q.filter(Tour.status == status)
-    rows = q.order_by(Tour.created_at.desc()).all()
-    prov_map = {
-        p.id: p.business_name
-        for p in db.query(Provider)
-        .join(User, User.id == Provider.user_id)
-        .filter(User.status != "deleted", User.deleted_at.is_(None))
-        .all()
-    }
-    pending_revisions = {
-        r.tour_id: r
-        for r in db.query(TourRevision).filter(TourRevision.status == "pending").all()
-    }
+    total = q.count() if (limit is not None or offset > 0) else None
+    ordered_q = q.order_by(Tour.created_at.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    if limit is not None:
+        ordered_q = ordered_q.limit(limit)
+    rows = ordered_q.all()
+    if total is None:
+        total = len(rows)
+
+    provider_ids = list({t.provider_id for t in rows if t.provider_id})
+    tour_ids = [t.id for t in rows]
+    prov_map = (
+        {
+            p_id: p_name
+            for p_id, p_name in db.query(Provider.id, Provider.business_name)
+            .filter(Provider.id.in_(provider_ids))
+            .all()
+        }
+        if provider_ids
+        else {}
+    )
+    pending_revisions = (
+        {
+            r.tour_id: r
+            for r in db.query(TourRevision)
+            .filter(TourRevision.status == "pending", TourRevision.tour_id.in_(tour_ids))
+            .all()
+        }
+        if tour_ids
+        else {}
+    )
     out = []
     for t in rows:
         item = serialize_tour(t, include_private=True)
@@ -160,14 +194,14 @@ def admin_list_tours(
         item["pending_changes"] = pending_changes
         item["original_values"] = original_values
         out.append(item)
-    return {"data": out}
+    return {"data": out, "total": total}
 
 
 @router.post("/tours/{tour_id}/ai-review")
 def admin_ai_review_tour(
     tour_id: str,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return review_tour_for_moderation(db, admin_id=principal.user.id, tour_id=tour_id)
 
@@ -177,7 +211,7 @@ def admin_moderate_tour(
     tour_id: str,
     body: TourModerateBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return {
         "tour": moderate_tour_action(
@@ -199,7 +233,7 @@ def admin_review_tour_revision(
     tour_id: str,
     body: TourRevisionReviewBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return review_tour_revision(
         db,
@@ -217,7 +251,7 @@ def admin_delete_tour(
     tour_id: str,
     body: TourDeleteBody | None = None,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return delete_tour_action(
         db,
@@ -233,13 +267,23 @@ def admin_delete_tour(
 @router.get("/users")
 def admin_list_users(
     include_deleted: bool = Query(default=False),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     q = db.query(User)
     if not include_deleted:
         q = q.filter(User.status != "deleted", User.deleted_at.is_(None))
-    users = q.order_by(User.created_at.desc()).all()
+    total = q.count() if (limit is not None or offset > 0) else None
+    ordered_q = q.order_by(User.created_at.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    if limit is not None:
+        ordered_q = ordered_q.limit(limit)
+    users = ordered_q.all()
+    if total is None:
+        total = len(users)
     write_audit_log(
         db,
         actor_id=principal.user.id,
@@ -251,7 +295,7 @@ def admin_list_users(
         metadata_json={"count": len(users), "include_deleted": include_deleted},
     )
     db.commit()
-    return {"data": [build_user_profile(db, u) for u in users]}
+    return {"data": build_user_profiles_batch(db, users), "total": total}
 
 
 @router.post("/users/{user_id}/action")
@@ -259,7 +303,7 @@ def admin_post_user_action(
     user_id: str,
     body: UserActionBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return admin_user_action(
         db,

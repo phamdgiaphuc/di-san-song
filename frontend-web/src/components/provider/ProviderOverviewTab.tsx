@@ -12,7 +12,7 @@ import {
 import type { Booking, Provider } from '../../types/domain';
 import { formatVND, type ProviderDashboardMetrics } from '../../utils/business';
 import { BOOKING_STATUS_META, computeProviderCashflow } from '../../utils/workflow';
-import { StatusBadge, type BadgeTone } from '../ui/DesignSystem';
+import { ScrollableArea, StatusBadge, type BadgeTone } from '../ui/DesignSystem';
 
 const STATUS_BADGE_TONE: Record<Booking['status'], BadgeTone> = {
   pending: 'warning',
@@ -65,7 +65,7 @@ function SmoothRevenueSvgChart({
       : '';
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto heritage-scroll heritage-scroll-x">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="w-full h-52 min-w-[300px]"
@@ -369,30 +369,37 @@ export function ProviderOverviewTab({
         {bookings.length === 0 ? (
           <p className="text-sm text-ink-muted py-4">Chưa có đơn đặt chỗ nào.</p>
         ) : (
-          <div className="divide-y divide-border-warm/70">
-            {bookings.slice(0, 5).map((b) => (
-              <div
-                key={b.id}
-                className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="px-2 py-0.5 rounded-md bg-cream border border-border-warm font-mono text-xs font-bold text-ink">
-                    {b.code}
-                  </span>
-                  <span className="font-medium text-ink-body truncate">{b.visitorName}</span>
-                  <span className="text-xs text-ink-muted tabular-nums">({b.guests} khách)</span>
+          <ScrollableArea
+            maxHeightClass="max-h-[340px]"
+            tone="surface"
+            ariaLabel="Danh sách đơn đặt gần đây"
+            showScrollTop={false}
+          >
+            <div className="divide-y divide-border-warm/70">
+              {bookings.slice(0, 20).map((b) => (
+                <div
+                  key={b.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-cream border border-border-warm font-mono text-xs font-bold text-ink">
+                      {b.code}
+                    </span>
+                    <span className="font-medium text-ink-body truncate">{b.visitorName}</span>
+                    <span className="text-xs text-ink-muted tabular-nums">({b.guests} khách)</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono font-semibold text-ink tabular-nums">
+                      {formatVND(b.totalAmount)}
+                    </span>
+                    <StatusBadge tone={STATUS_BADGE_TONE[b.status] || 'neutral'}>
+                      {BOOKING_STATUS_META[b.status]?.label || b.status}
+                    </StatusBadge>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-mono font-semibold text-ink tabular-nums">
-                    {formatVND(b.totalAmount)}
-                  </span>
-                  <StatusBadge tone={STATUS_BADGE_TONE[b.status] || 'neutral'}>
-                    {BOOKING_STATUS_META[b.status]?.label || b.status}
-                  </StatusBadge>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </ScrollableArea>
         )}
       </div>
     </div>

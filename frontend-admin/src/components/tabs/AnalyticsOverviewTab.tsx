@@ -21,6 +21,7 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  HorizontalScrollArea,
   KpiCard,
   PageHeader,
   Skeleton,
@@ -444,7 +445,7 @@ function CraftDonutChart({
   const safeTotal = Math.max(1, totalGross);
 
   let offset = 0;
-  const segments = crafts.slice(0, 6).map((item, idx) => {
+  const segments = crafts.map((item, idx) => {
     const ratio = item.gross / safeTotal;
     const len = ratio * c;
     const seg = {
@@ -496,7 +497,7 @@ function CraftDonutChart({
         </div>
       </div>
 
-      <ul className="w-full min-w-0 space-y-2.5 text-xs">
+      <ul className="w-full min-w-0 space-y-2.5 text-xs max-h-[220px] overflow-y-auto heritage-scroll pr-1">
         {segments.map((seg) => (
           <li key={seg.craft} className="space-y-1">
             <div className="flex items-center justify-between gap-2">
@@ -945,13 +946,14 @@ export function AnalyticsOverviewTab() {
               hint="Cột thống kê sẽ hiển thị khi có giao dịch hoàn tất thanh toán."
             />
           ) : (
-            <div
-              className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent rounded-xl"
-              tabIndex={0}
-              role="region"
-              aria-label="Biểu đồ thống kê doanh thu theo tháng"
+            <HorizontalScrollArea
+              variant="carousel"
+              tone="surface"
+              wheelToHorizontal
+              ariaLabel="Biểu đồ thống kê doanh thu theo tháng"
+              contentClassName="pb-2"
             >
-              <div className="min-w-[280px] flex items-end gap-2.5 sm:gap-5 h-52 pt-6 px-2 border-b border-border-warm bg-[repeating-linear-gradient(to_top,transparent,transparent_calc(25%-1px),var(--color-surface-muted)_calc(25%-1px),var(--color-surface-muted)_25%)]">
+              <div className="min-w-max flex items-end gap-2.5 sm:gap-5 h-52 pt-6 px-2 border-b border-border-warm bg-[repeating-linear-gradient(to_top,transparent,transparent_calc(25%-1px),var(--color-surface-muted)_calc(25%-1px),var(--color-surface-muted)_25%)]">
                 {monthly.map((m) => {
                   const grossH = Math.max(8, Math.round((m.gross / maxGross) * 100));
                   const commH = Math.max(
@@ -959,32 +961,32 @@ export function AnalyticsOverviewTab() {
                     Math.round((m.commission / maxGross) * 100)
                   );
                   return (
-                      <div
-                        key={m.month}
-                        className="flex-1 flex flex-col items-center justify-end h-full gap-1.5"
-                        title={`${formatMonthLabel(m.month, m.label)}: GMV ${formatVND(m.gross)} | Hoa hồng ${formatVND(m.commission)} | ${m.bookings} đơn`}
-                      >
-                        <span className="font-mono text-[10px] font-semibold text-ink-body tabular-nums whitespace-nowrap">
-                          {formatCompactVND(m.gross)}
-                        </span>
-                        <div className="w-full max-w-[54px] h-full flex items-end justify-center gap-1">
-                          <div
-                            className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-all"
-                            style={{ height: `${grossH}%` }}
-                          />
-                          <div
-                            className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-all"
-                            style={{ height: `${commH}%` }}
-                          />
-                        </div>
-                        <span className="font-mono text-[11px] font-semibold text-ink pt-1 whitespace-nowrap">
-                          {formatMonthLabel(m.month, m.label)}
-                        </span>
+                    <div
+                      key={m.month}
+                      className="min-w-[56px] sm:min-w-[68px] flex-1 flex flex-col items-center justify-end h-full gap-1.5"
+                      title={`${formatMonthLabel(m.month, m.label)}: GMV ${formatVND(m.gross)} | Hoa hồng ${formatVND(m.commission)} | ${m.bookings} đơn`}
+                    >
+                      <span className="font-mono text-[10px] font-semibold text-ink-body tabular-nums whitespace-nowrap">
+                        {formatCompactVND(m.gross)}
+                      </span>
+                      <div className="w-full max-w-[54px] h-full flex items-end justify-center gap-1">
+                        <div
+                          className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-all"
+                          style={{ height: `${grossH}%` }}
+                        />
+                        <div
+                          className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-all"
+                          style={{ height: `${commH}%` }}
+                        />
                       </div>
+                      <span className="font-mono text-[11px] font-semibold text-ink pt-1 whitespace-nowrap">
+                        {formatMonthLabel(m.month, m.label)}
+                      </span>
+                    </div>
                   );
                 })}
               </div>
-            </div>
+            </HorizontalScrollArea>
           )}
         </Card>
 
@@ -1056,6 +1058,7 @@ export function AnalyticsOverviewTab() {
         </div>
         <DataTable
           compact
+          maxHeightClass="max-h-[420px]"
           ariaLabel="Hiệu suất làng nghề và nhà cung cấp"
           headers={[
             { key: 'provider', label: 'Làng nghề' },
@@ -1129,7 +1132,8 @@ export function AnalyticsOverviewTab() {
         </div>
         <DataTable
           compact
-          ariaLabel="Hiệu suất làng nghề và nhà cung cấp"
+          maxHeightClass="max-h-[420px]"
+          ariaLabel="Bảng xếp hạng tuần và giám sát chống gian lận"
           headers={[
             { key: 'rank', label: 'Hạng' },
             { key: 'name', label: 'Làng nghề' },
@@ -1253,6 +1257,8 @@ export function AnalyticsOverviewTab() {
 
           {(aiUsage.by_day || []).length > 0 && (
             <DataTable
+              maxHeightClass="max-h-[300px]"
+              ariaLabel="Thống kê token AI theo ngày"
               headers={[
                 { key: 'date', label: 'Ngày' },
                 { key: 'req', label: 'Lượt gọi', align: 'right' },
@@ -1261,7 +1267,7 @@ export function AnalyticsOverviewTab() {
                 { key: 'total', label: 'Tổng token', align: 'right' },
               ]}
             >
-              {(aiUsage.by_day || []).slice(-7).map((d: any) => (
+              {(aiUsage.by_day || []).map((d: any) => (
                 <tr key={d.date}>
                   <td className="py-2.5 px-4 font-mono text-xs">{d.date}</td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums">{d.requests}</td>

@@ -16,7 +16,14 @@ import { aiReviewSummary, type ReviewSummaryResult } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { formatDuration, formatVND } from '../../utils/business';
 import { CraftGlyph, CraftImage, HeritageStampSeal } from '../HeritageVisuals';
-import { Button, Card, StarRating, StatusBadge } from '../ui/DesignSystem';
+import {
+  Button,
+  Card,
+  HorizontalScrollArea,
+  ScrollableArea,
+  StarRating,
+  StatusBadge,
+} from '../ui/DesignSystem';
 import type { Provider, Review, Tour } from '../../types/domain';
 
 type InfoTab = 'intro' | 'schedule' | 'reviews' | 'faq';
@@ -215,10 +222,13 @@ export function TourInfoColumn({
 
       {/* Clean Underline Tabs */}
       <div className="border-b border-border-warm">
-        <div
+        <HorizontalScrollArea
           role="tablist"
-          aria-label="Thông tin chi tiết trải nghiệm"
-          className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar -mb-px"
+          ariaLabel="Thông tin chi tiết trải nghiệm"
+          tone="canvas"
+          variant="strip"
+          wheelToHorizontal
+          contentClassName="flex items-center gap-1 sm:gap-2 -mb-px"
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
@@ -248,7 +258,7 @@ export function TourInfoColumn({
               </button>
             );
           })}
-        </div>
+        </HorizontalScrollArea>
       </div>
 
       {/* Tab Content */}
@@ -321,7 +331,7 @@ export function TourInfoColumn({
                   <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
                   Dịch vụ chế tác đi kèm (tùy chọn khi đặt)
                 </h2>
-                <ul className="divide-y divide-border-warm">
+                <ul className="divide-y divide-border-warm max-h-64 overflow-y-auto heritage-scroll pr-1">
                   {tour.addons.map((addon) => (
                     <li
                       key={addon.id}
@@ -422,7 +432,12 @@ export function TourInfoColumn({
                 xưởng!
               </div>
             ) : (
-              <div className="space-y-4">
+              <ScrollableArea
+                maxHeightClass="max-h-[540px]"
+                tone="canvas"
+                ariaLabel="Danh sách đánh giá từ du khách"
+                contentClassName="space-y-4"
+              >
                 {tourReviews.map((rev) => (
                   <article
                     key={rev.id}
@@ -461,7 +476,7 @@ export function TourInfoColumn({
                     )}
                   </article>
                 ))}
-              </div>
+              </ScrollableArea>
             )}
           </div>
         )}

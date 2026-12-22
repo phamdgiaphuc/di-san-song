@@ -9,8 +9,9 @@ from src.auth.deps import (
     require_admin_roles,
 )
 from src.booking.models import Booking
-from src.booking.service import serialize_booking
-from src.common.db import get_db
+from src.booking.service import serialize_bookings_batch
+from src.common.config import get_settings
+from src.common.db import get_admin_db, get_read_db
 from src.common.models import get_config_value
 from src.outbox.service import relay_pending_events
 from src.payment.models import Refund
@@ -24,7 +25,6 @@ from src.payment.service import (
     serialize_refund,
 )
 from src.scheduler.jobs import cleanup_stale_unpaid_bookings, sweep_expired_holds
-from src.tour.models import Provider, Tour
 from .service import (
     admin_confirm_booking_payment,
 )
@@ -44,19 +44,35 @@ router = APIRouter()
 @router.get("/bookings")
 def admin_list_bookings(
     status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
-    expired_swept = sweep_expired_holds(db)
-    cleanup_res = cleanup_stale_unpaid_bookings(db)
-    if expired_swept > 0:
-        relay_pending_events(db)
+    if get_settings().sync_housekeeping_on_read:
+        expired_swept = sweep_expired_holds(db)
+        cleanup_res = cleanup_stale_unpaid_bookings(db)
+        if expired_swept > 0:
+            relay_pending_events(db)
+        retention_hours = cleanup_res["retention_hours"]
+        auto_cleaned_count = cleanup_res["cleaned_bookings"]
+    else:
+        retention_hours = int(get_config_value(db, "unpaid_booking_cleanup_hours", 24))
+        auto_cleaned_count = 0
+
     q = db.query(Booking)
     if status:
         q = q.filter(Booking.status == status)
-    rows = q.order_by(Booking.created_at.desc()).all()
-    tour_map = {t.id: t.title for t in db.query(Tour).all()}
-    prov_map = {p.id: p.business_name for p in db.query(Provider).all()}
+    total = q.count() if (limit is not None or offset > 0) else None
+    ordered_q = q.order_by(Booking.created_at.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    if limit is not None:
+        ordered_q = ordered_q.limit(limit)
+    rows = ordered_q.all()
+    if total is None:
+        total = len(rows)
+
     write_audit_log(
         db,
         actor_id=principal.user.id,
@@ -68,16 +84,17 @@ def admin_list_bookings(
         metadata_json={"count": len(rows)},
     )
     db.commit()
-    out = []
-    for b in rows:
-        item = serialize_booking(db, b)
-        item["tour_title"] = tour_map.get(b.tour_id, "")
-        item["provider_name"] = prov_map.get(b.provider_id, "")
-        out.append(item)
+    out = serialize_bookings_batch(db, rows)
+    for item in out:
+        if item["tour_title"] is None:
+            item["tour_title"] = ""
+        if item["provider_name"] is None:
+            item["provider_name"] = ""
     return {
         "data": out,
-        "cleanup_policy_hours": cleanup_res["retention_hours"],
-        "auto_cleaned_count": cleanup_res["cleaned_bookings"],
+        "total": total,
+        "cleanup_policy_hours": retention_hours,
+        "auto_cleaned_count": auto_cleaned_count,
     }
 
 
@@ -85,7 +102,7 @@ def admin_list_bookings(
 def admin_cleanup_unpaid_bookings(
     body: CleanupUnpaidBookingsBody | None = None,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     expired = sweep_expired_holds(db)
     if expired > 0:
@@ -110,7 +127,7 @@ def admin_confirm_payment(
     booking_id: str,
     body: ConfirmPaymentBody | None = None,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     booking = admin_confirm_booking_payment(
         db,
@@ -126,31 +143,54 @@ def admin_confirm_payment(
 @router.get("/refunds")
 def admin_list_refunds(
     status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     q = db.query(Refund)
     if status:
         q = q.filter(Refund.status == status)
-    rows = q.order_by(Refund.created_at.desc()).all()
+    total = q.count() if (limit is not None or offset > 0) else None
+    ordered_q = q.order_by(Refund.created_at.desc())
+    if offset:
+        ordered_q = ordered_q.offset(offset)
+    if limit is not None:
+        ordered_q = ordered_q.limit(limit)
+    rows = ordered_q.all()
+    if total is None:
+        total = len(rows)
+
     raw_thresh = get_config_value(db, "refund_large_threshold_vnd", None)
     threshold = int(raw_thresh) if raw_thresh is not None else None
-    booking_map = {b.id: b for b in db.query(Booking).all()}
+    booking_ids = list({r.booking_id for r in rows if r.booking_id})
+    booking_map: dict[str, tuple[str, str]] = (
+        {
+            b_id: (b_code, b_visitor_name)
+            for b_id, b_code, b_visitor_name in db.query(
+                Booking.id, Booking.code, Booking.visitor_name
+            )
+            .filter(Booking.id.in_(booking_ids))
+            .all()
+        }
+        if booking_ids
+        else {}
+    )
     out = []
     for r in rows:
         item = serialize_refund(r, threshold)
-        b = booking_map.get(r.booking_id)
-        item["booking_code"] = b.code if b else ""
-        item["visitor_name"] = b.visitor_name if b else ""
+        b_info = booking_map.get(r.booking_id)
+        item["booking_code"] = b_info[0] if b_info else ""
+        item["visitor_name"] = b_info[1] if b_info else ""
         out.append(item)
-    return {"data": out, "large_threshold_vnd": threshold}
+    return {"data": out, "total": total, "large_threshold_vnd": threshold}
 
 
 @router.post("/refunds/{refund_id}/dry-run")
 def admin_dry_run_refund(
     refund_id: str,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return dry_run_refund(
         db,
@@ -166,7 +206,7 @@ def admin_decide_refund(
     refund_id: str,
     body: RefundDecideBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     res = decide_refund(
         db,
@@ -186,7 +226,7 @@ def admin_reconcile_refund(
     refund_id: str,
     body: RefundReconcileBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     refund, became_done = reconcile_refund(
         db,
@@ -212,7 +252,7 @@ def admin_retry_refund(
     refund_id: str,
     body: RefundRetryBody,
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     return {
         "refund": retry_refund(
@@ -229,7 +269,7 @@ def admin_retry_refund(
 @router.post("/refunds/process-approved")
 def admin_trigger_refund_processor(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ):
     if db.get_bind().dialect.name == "postgresql":
         acquired = db.execute(

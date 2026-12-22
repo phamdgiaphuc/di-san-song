@@ -81,52 +81,59 @@ export function ProviderStatementTab({
       </div>
 
       {/* Statement Ledger Table */}
-      <div className="overflow-x-auto rounded-2xl border border-border-warm bg-surface shadow-[var(--shadow-soft)]">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-cream border-b border-border-warm text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              <th className="py-3.5 px-4 whitespace-nowrap">Mã đơn</th>
-              <th className="py-3.5 px-4 whitespace-nowrap">Ngày</th>
-              <th className="py-3.5 px-4">Trải nghiệm</th>
-              <th className="py-3.5 px-4">Khách hàng</th>
-              <th className="py-3.5 px-4 whitespace-nowrap">Trạng thái</th>
-              <th className="py-3.5 px-4 text-right whitespace-nowrap">Giữ lại (Thu gộp)</th>
-              <th className="py-3.5 px-4 text-right whitespace-nowrap">Phí ({provider.commissionRate}%)</th>
-              <th className="py-3.5 px-4 text-right whitespace-nowrap">Thực nhận</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-warm/70">
-            {metrics.statementRows.map((row) => {
-              const stMeta = BOOKING_STATUS_META[row.status];
-              return (
-                <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
-                  <td className="py-3.5 px-4 font-mono font-bold text-ink whitespace-nowrap">{row.bookingCode}</td>
-                  <td className="py-3.5 px-4 font-mono text-ink-muted whitespace-nowrap">{row.date}</td>
-                  <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
-                  <td className="py-3.5 px-4 text-ink-body">
-                    {row.visitorName} ({row.guests} khách)
-                  </td>
-                  <td className="py-3.5 px-4 whitespace-nowrap">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${stMeta?.cls || ''}`}
-                    >
-                      {stMeta?.label || row.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink whitespace-nowrap">
-                    {formatVND(row.grossAmount)}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger whitespace-nowrap">
-                    -{formatVND(row.platformFee)}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong whitespace-nowrap">
-                    {formatVND(row.netPayout)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)]">
+        <div
+          className="max-h-[480px] overflow-auto heritage-scroll heritage-scroll-x"
+          tabIndex={0}
+          role="region"
+          aria-label="Bảng sao kê đối soát"
+        >
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm shadow-[0_1px_0_var(--color-border-warm)]">
+              <tr className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                <th className="py-3.5 px-4 whitespace-nowrap">Mã đơn</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Ngày</th>
+                <th className="py-3.5 px-4">Trải nghiệm</th>
+                <th className="py-3.5 px-4">Khách hàng</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Trạng thái</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Giữ lại (Thu gộp)</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Phí ({provider.commissionRate}%)</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Thực nhận</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-warm/70">
+              {metrics.statementRows.map((row) => {
+                const stMeta = BOOKING_STATUS_META[row.status];
+                return (
+                  <tr key={row.bookingId} className="hover:bg-surface-muted/45 transition-colors">
+                    <td className="py-3.5 px-4 font-mono font-bold text-ink whitespace-nowrap">{row.bookingCode}</td>
+                    <td className="py-3.5 px-4 font-mono text-ink-muted whitespace-nowrap">{row.date}</td>
+                    <td className="py-3.5 px-4 font-medium text-ink">{row.tourTitle}</td>
+                    <td className="py-3.5 px-4 text-ink-body">
+                      {row.visitorName} ({row.guests} khách)
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${stMeta?.cls || ''}`}
+                      >
+                        {stMeta?.label || row.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-ink whitespace-nowrap">
+                      {formatVND(row.grossAmount)}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-danger whitespace-nowrap">
+                      -{formatVND(row.platformFee)}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-success-strong whitespace-nowrap">
+                      {formatVND(row.netPayout)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {metrics.statementRows.length === 0 && (
           <p className="py-12 text-center text-sm text-ink-muted">
             Chưa phát sinh giao dịch đã thanh toán trong kỳ đối soát.

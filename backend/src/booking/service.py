@@ -3,8 +3,9 @@ import json
 import re
 import secrets
 import uuid
+from collections import defaultdict
 from datetime import timedelta
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -16,12 +17,13 @@ from src.auth.models import User
 from src.auth.service import is_plausible_cccd, normalize_cccd, normalize_phone
 from src.common.errors import AppError
 from src.common.models import get_config_value
+from src.common.telemetry import trace_span
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import Review
 from src.passport.service import validate_voucher_for_user
 from src.payment.adapter import get_payment_adapter
-from src.payment.models import Payment, Refund
+from src.payment.models import Payment, Refund, RefundPolicy
 from src.payment.service import get_refund_percent_for_hours
 from src.security.checkin_qr import sign_checkin_token
 from src.security.pii import mask_cccd, mask_email, mask_phone
@@ -95,47 +97,52 @@ def _compute_effective_cancel_refund_percent(
     return refund_percent, False
 
 
-def serialize_booking(
-    db: Session,
+def _refund_percent_from_policies(policies: list[RefundPolicy], hours_until_slot: float) -> int:
+    if not policies:
+        if hours_until_slot >= 48:
+            return 100
+        if hours_until_slot >= 24:
+            return 50
+        return 0
+    for policy in policies:
+        if hours_until_slot >= policy.hours_before:
+            return policy.refund_percent
+    return 0
+
+
+def _build_booking_dict(
     b: Booking,
     *,
-    include_checkin_token: bool = False,
-    include_payment_url: bool = False,
-    mask_provider_pii: bool = False,
+    payments: list[Payment],
+    refunds: list[Refund],
+    review_id: str | None,
+    session: TourSession | None,
+    tour_title: str | None,
+    tour_status: str | None,
+    provider_name: str | None,
+    now: Any,
+    effective_refund_percent: int | None,
+    include_checkin_token: bool,
+    checkin_grace_minutes: int,
+    include_payment_url: bool,
+    mask_provider_pii: bool,
 ) -> dict[str, Any]:
-    payments = db.query(Payment).filter(Payment.booking_id == b.id).order_by(Payment.created_at.desc()).all()
-    refunds = db.query(Refund).filter(Refund.booking_id == b.id).order_by(Refund.created_at.desc()).all()
-    review = db.query(Review).filter(Review.booking_id == b.id).first()
-    session = db.query(TourSession).filter(TourSession.id == b.session_id).first()
-    tour = db.query(Tour).filter(Tour.id == b.tour_id).first()
-    provider = db.query(Provider).filter(Provider.id == b.provider_id).first()
-
     payment_status = derive_payment_status(payments, refunds, booking_status=b.status)
     captured_amount, retained_amount = compute_booking_retained_amount(
         b.status, b.total_price, b.refund_amount, payments, refunds
     )
     latest_payment = payments[0] if payments else None
     latest_refund = refunds[0] if refunds else None
-    now = utc_now()
-
-    effective_refund_percent: int | None = None
-    if b.status == "confirmed" and (not session or ensure_utc(session.start_at) > now):
-        effective_refund_percent = _compute_effective_cancel_refund_percent(
-            db, b, session, tour, now
-        )[0]
-    elif b.status == "pending":
-        effective_refund_percent = 0
 
     checkin_token: str | None = None
     if include_checkin_token and b.status == "confirmed" and b.checkin_jti and session:
-        grace = int(get_config_value(db, "checkin_grace_minutes", 60))
         checkin_token = sign_checkin_token(
             booking_id=b.id,
             booking_code=b.code,
             session_id=b.session_id,
             checkin_jti=b.checkin_jti,
             session_end_at=session.end_at,
-            grace_minutes=grace,
+            grace_minutes=checkin_grace_minutes,
         )
 
     payment_url: str | None = None
@@ -190,9 +197,9 @@ def serialize_booking(
         "refund_status": latest_refund.status if latest_refund else None,
         "refund_reason": latest_refund.reason if latest_refund else None,
         "effective_refund_percent": effective_refund_percent,
-        "tour_title": tour.title if tour else None,
-        "tour_status": tour.status if tour else None,
-        "provider_name": provider.business_name if provider else None,
+        "tour_title": tour_title,
+        "tour_status": tour_status,
+        "provider_name": provider_name,
         "slot_date": session.date if session else None,
         "slot_start_time": session.start_time if session else None,
         "slot_start_at": to_utc_iso(session.start_at) if session else None,
@@ -212,9 +219,209 @@ def serialize_booking(
         "cancelled_reason": b.cancelled_reason,
         "cancelled_at": to_utc_iso(b.cancelled_at),
         "refund_amount": b.refund_amount,
-        "review_id": review.id if review else None,
+        "review_id": review_id,
         "created_at": to_utc_iso(b.created_at),
     }
+
+
+def serialize_bookings_batch(
+    db: Session,
+    bookings: list[Booking],
+    *,
+    include_checkin_token: bool = False,
+    include_payment_url: bool = False,
+    mask_provider_pii: bool = False,
+    checkin_token_predicate: Callable[[Booking], bool] | None = None,
+    payment_url_predicate: Callable[[Booking], bool] | None = None,
+) -> list[dict[str, Any]]:
+    """Serialize N bookings using a constant number of batch SQL queries (eliminates N+1)."""
+    if not bookings:
+        return []
+
+    with trace_span("serialize_bookings_batch", desc=f"{len(bookings)} rows", count=len(bookings)):
+        booking_ids = [b.id for b in bookings]
+        session_ids = list({b.session_id for b in bookings if b.session_id})
+        tour_ids = list({b.tour_id for b in bookings if b.tour_id})
+        provider_ids = list({b.provider_id for b in bookings if b.provider_id})
+
+        payments_by_booking: dict[str, list[Payment]] = defaultdict(list)
+        for pay in (
+            db.query(Payment)
+            .filter(Payment.booking_id.in_(booking_ids))
+            .order_by(Payment.created_at.desc())
+            .all()
+        ):
+            payments_by_booking[pay.booking_id].append(pay)
+
+        refunds_by_booking: dict[str, list[Refund]] = defaultdict(list)
+        for ref in (
+            db.query(Refund)
+            .filter(Refund.booking_id.in_(booking_ids))
+            .order_by(Refund.created_at.desc())
+            .all()
+        ):
+            refunds_by_booking[ref.booking_id].append(ref)
+
+        review_id_by_booking: dict[str, str] = {}
+        for rev_id, b_id in (
+            db.query(Review.id, Review.booking_id)
+            .filter(Review.booking_id.in_(booking_ids))
+            .all()
+        ):
+            review_id_by_booking.setdefault(b_id, rev_id)
+
+        sessions_by_id: dict[str, TourSession] = (
+            {
+                s.id: s
+                for s in db.query(TourSession).filter(TourSession.id.in_(session_ids)).all()
+            }
+            if session_ids
+            else {}
+        )
+        tours_by_id: dict[str, tuple[str, str]] = (
+            {
+                t_id: (t_title, t_status)
+                for t_id, t_title, t_status in db.query(Tour.id, Tour.title, Tour.status)
+                .filter(Tour.id.in_(tour_ids))
+                .all()
+            }
+            if tour_ids
+            else {}
+        )
+        providers_by_id: dict[str, str] = (
+            {
+                p_id: p_name
+                for p_id, p_name in db.query(Provider.id, Provider.business_name)
+                .filter(Provider.id.in_(provider_ids))
+                .all()
+            }
+            if provider_ids
+            else {}
+        )
+
+        now = utc_now()
+        need_policy_bookings: list[Booking] = []
+        need_resched_ids: list[str] = []
+        need_checkin_grace = False
+
+        for b in bookings:
+            sess = sessions_by_id.get(b.session_id)
+            tour_info = tours_by_id.get(b.tour_id)
+            if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
+                if tour_info and tour_info[1] not in ("suspended", "archived", "deleted"):
+                    need_policy_bookings.append(b)
+                    if b.reschedule_count > 0:
+                        need_resched_ids.append(b.id)
+            want_qr = (
+                checkin_token_predicate(b)
+                if checkin_token_predicate is not None
+                else include_checkin_token
+            )
+            if want_qr and b.status == "confirmed" and b.checkin_jti and sess:
+                need_checkin_grace = True
+
+        policies: list[RefundPolicy] = (
+            db.query(RefundPolicy).order_by(RefundPolicy.hours_before.desc()).all()
+            if need_policy_bookings
+            else []
+        )
+
+        prior_caps_by_booking: dict[str, int] = {}
+        if need_resched_ids:
+            for ent_id, old_val in (
+                db.query(AuditLog.entity_id, AuditLog.old_value)
+                .filter(
+                    AuditLog.action == "BOOKING_RESCHEDULE",
+                    AuditLog.entity_type == "booking",
+                    AuditLog.entity_id.in_(need_resched_ids),
+                )
+                .all()
+            ):
+                if isinstance(old_val, dict) and old_val.get("max_refund_percent") is not None:
+                    cap = int(old_val["max_refund_percent"])
+                    key = str(ent_id)
+                    if key not in prior_caps_by_booking or cap < prior_caps_by_booking[key]:
+                        prior_caps_by_booking[key] = cap
+
+        checkin_grace = (
+            int(get_config_value(db, "checkin_grace_minutes", 60))
+            if need_checkin_grace
+            else 60
+        )
+
+        out: list[dict[str, Any]] = []
+        for b in bookings:
+            sess = sessions_by_id.get(b.session_id)
+            tour_info = tours_by_id.get(b.tour_id)
+            tour_title = tour_info[0] if tour_info else None
+            tour_status = tour_info[1] if tour_info else None
+            provider_name = providers_by_id.get(b.provider_id)
+
+            effective_refund_percent: int | None = None
+            if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
+                if not tour_info or tour_status in ("suspended", "archived", "deleted"):
+                    effective_refund_percent = 100
+                else:
+                    hours_until = (
+                        (ensure_utc(sess.start_at) - now).total_seconds() / 3600.0
+                        if sess
+                        else 48.0
+                    )
+                    pct = _refund_percent_from_policies(policies, hours_until)
+                    prior_cap = prior_caps_by_booking.get(b.id)
+                    if prior_cap is not None:
+                        pct = min(pct, prior_cap)
+                    effective_refund_percent = pct
+            elif b.status == "pending":
+                effective_refund_percent = 0
+
+            want_qr = (
+                checkin_token_predicate(b)
+                if checkin_token_predicate is not None
+                else include_checkin_token
+            )
+            want_pay = (
+                payment_url_predicate(b)
+                if payment_url_predicate is not None
+                else include_payment_url
+            )
+
+            out.append(
+                _build_booking_dict(
+                    b,
+                    payments=payments_by_booking[b.id],
+                    refunds=refunds_by_booking[b.id],
+                    review_id=review_id_by_booking.get(b.id),
+                    session=sess,
+                    tour_title=tour_title,
+                    tour_status=tour_status,
+                    provider_name=provider_name,
+                    now=now,
+                    effective_refund_percent=effective_refund_percent,
+                    include_checkin_token=want_qr,
+                    checkin_grace_minutes=checkin_grace,
+                    include_payment_url=want_pay,
+                    mask_provider_pii=mask_provider_pii,
+                )
+            )
+        return out
+
+
+def serialize_booking(
+    db: Session,
+    b: Booking,
+    *,
+    include_checkin_token: bool = False,
+    include_payment_url: bool = False,
+    mask_provider_pii: bool = False,
+) -> dict[str, Any]:
+    return serialize_bookings_batch(
+        db,
+        [b],
+        include_checkin_token=include_checkin_token,
+        include_payment_url=include_payment_url,
+        mask_provider_pii=mask_provider_pii,
+    )[0]
 
 
 def create_booking(

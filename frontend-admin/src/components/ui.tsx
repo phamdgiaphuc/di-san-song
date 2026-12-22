@@ -8,6 +8,13 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import {
+  HorizontalScrollArea,
+  ScrollableArea,
+  type ScrollFadeTone,
+} from './ScrollContainers';
+
+export { HorizontalScrollArea, ScrollableArea, type ScrollFadeTone };
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
@@ -376,6 +383,7 @@ export function DataTable({
   empty,
   ariaLabel = 'Bảng dữ liệu',
   compact = false,
+  maxHeightClass = 'max-h-[540px]',
   className = '',
 }: {
   headers: Array<{ key: string; label: string; align?: 'left' | 'right' | 'center' }>;
@@ -383,15 +391,21 @@ export function DataTable({
   empty?: React.ReactNode;
   ariaLabel?: string;
   compact?: boolean;
+  maxHeightClass?: string;
   className?: string;
 }) {
   return (
     <div
       className={`rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)] min-w-0 ${className}`}
     >
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={ariaLabel}>
+      <div
+        className={`overflow-auto heritage-scroll heritage-scroll-x ${maxHeightClass}`}
+        tabIndex={0}
+        role="region"
+        aria-label={ariaLabel}
+      >
         <table className={`w-full border-collapse ${compact ? 'text-xs' : 'text-xs sm:text-sm'}`}>
-          <thead className="bg-cream/80 border-b border-border-warm">
+          <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm shadow-[0_1px_0_var(--color-border-warm)]">
             <tr>
               {headers.map((col) => (
                 <th
@@ -422,6 +436,7 @@ export function FilterTabs<T extends string>({
   value,
   onChange,
   variant = 'moss',
+  tone = 'surface',
   ariaLabel = 'Bộ lọc',
   className = '',
 }: {
@@ -429,6 +444,7 @@ export function FilterTabs<T extends string>({
   value: T;
   onChange: (next: T) => void;
   variant?: 'moss' | 'crimson';
+  tone?: ScrollFadeTone;
   ariaLabel?: string;
   className?: string;
 }) {
@@ -437,10 +453,14 @@ export function FilterTabs<T extends string>({
       ? 'bg-accent text-white border-accent'
       : 'bg-moss text-white border-moss';
   return (
-    <div
+    <HorizontalScrollArea
       role="tablist"
-      aria-label={ariaLabel}
-      className={`flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 ${className}`}
+      ariaLabel={ariaLabel}
+      tone={tone}
+      variant="strip"
+      wheelToHorizontal
+      className={className}
+      contentClassName="flex items-center gap-2 pb-1 px-0.5"
     >
       {items.map((item) => {
         const active = item.id === value;
@@ -470,7 +490,7 @@ export function FilterTabs<T extends string>({
           </button>
         );
       })}
-    </div>
+    </HorizontalScrollArea>
   );
 }
 
@@ -533,7 +553,7 @@ export function Modal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="px-6 py-5 flex-1 min-h-0 overflow-y-auto">{children}</div>
+        <div className="px-6 py-5 flex-1 min-h-0 overflow-y-auto heritage-scroll">{children}</div>
         {footer && (
           <div className="px-6 py-4 border-t border-border-warm bg-cream/60 flex flex-wrap items-center justify-end gap-2 shrink-0">
             {footer}

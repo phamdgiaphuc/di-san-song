@@ -489,7 +489,7 @@ export function SystemConfigTab() {
                 </span>
               </div>
 
-              <div className="divide-y divide-border-warm/70">
+              <div className="divide-y divide-border-warm/70 max-h-[420px] overflow-y-auto heritage-scroll pr-1">
                 {generalConfigs.length === 0 ? (
                   <p className="text-xs text-ink-muted py-2">Không có tham số vận hành nào.</p>
                 ) : (
@@ -607,9 +607,9 @@ export function SystemConfigTab() {
                 )}
               </div>
 
-              <div className="overflow-x-auto rounded-2xl border border-border-warm bg-canvas/60">
+              <div className="max-h-[360px] overflow-auto heritage-scroll heritage-scroll-x rounded-2xl border border-border-warm bg-canvas/60">
                 <table className="w-full border-collapse text-xs">
-                  <thead className="bg-cream/80 border-b border-border-warm text-ink-muted">
+                  <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm text-ink-muted shadow-[0_1px_0_var(--color-border-warm)]">
                     <tr>
                       <th className="py-2.5 px-3 text-left">Hủy trước ≥ (giờ)</th>
                       <th className="py-2.5 px-3 text-left">Hoàn tiền (%)</th>

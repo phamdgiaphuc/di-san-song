@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from src.common.config import get_settings
-from src.common.db import get_db
+from src.common.db import get_admin_db, get_db
 from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, utc_now
 from src.security.jwt_tokens import decode_admin_access_token, decode_public_access_token
@@ -194,7 +194,7 @@ def require_provider_profile(
 def get_current_admin(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_admin_db),
 ) -> AuthPrincipal:
     client_ip = check_admin_source_ip(request)
     if not creds or not creds.credentials:

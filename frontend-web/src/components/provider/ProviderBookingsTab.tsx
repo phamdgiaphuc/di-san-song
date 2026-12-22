@@ -12,6 +12,7 @@ import {
 import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
 import { QrCameraScannerButton } from './QrCameraScannerButton';
 import { SessionCheckInPanel } from './SessionCheckInPanel';
+import { FilterTabs, ScrollableArea } from '../ui/DesignSystem';
 
 type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending' | 'closed';
 
@@ -84,13 +85,25 @@ export function ProviderBookingsTab({
   const tourMap = new Map(tours.map((t) => [t.id, t]));
   const slotMap = new Map(slots.map((s) => [s.id, s]));
 
-  const filterPills: Array<{ id: StatusFilter; label: string }> = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'confirmed', label: 'Chờ Check-in' },
-    { id: 'checked_in', label: 'Đang tại xưởng' },
-    { id: 'completed', label: 'Hoàn tất' },
-    { id: 'pending', label: 'Chờ thanh toán' },
-    { id: 'closed', label: 'Đã đóng / Hủy' },
+  const statusCounts = useMemo(() => {
+    const closedStatuses = new Set(['cancelled', 'expired', 'refunded', 'no_show']);
+    return {
+      all: bookings.length,
+      confirmed: bookings.filter((b) => b.status === 'confirmed').length,
+      checked_in: bookings.filter((b) => b.status === 'checked_in').length,
+      completed: bookings.filter((b) => b.status === 'completed').length,
+      pending: bookings.filter((b) => b.status === 'pending').length,
+      closed: bookings.filter((b) => closedStatuses.has(b.status)).length,
+    };
+  }, [bookings]);
+
+  const filterPills: Array<{ id: StatusFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: statusCounts.all },
+    { id: 'confirmed', label: 'Chờ Check-in', count: statusCounts.confirmed },
+    { id: 'checked_in', label: 'Đang tại xưởng', count: statusCounts.checked_in },
+    { id: 'completed', label: 'Hoàn tất', count: statusCounts.completed },
+    { id: 'pending', label: 'Chờ thanh toán', count: statusCounts.pending },
+    { id: 'closed', label: 'Đã đóng / Hủy', count: statusCounts.closed },
   ];
 
   return (
@@ -206,29 +219,21 @@ export function ProviderBookingsTab({
       {/* Workshop Bookings Directory */}
       <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1 space-y-2">
             <h3 className="font-display font-bold text-lg text-ink">
               Danh sách đơn đặt của xưởng ({filtered.length})
             </h3>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {filterPills.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setStatusFilter(p.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                    statusFilter === p.id
-                      ? 'bg-accent text-white'
-                      : 'bg-surface-muted text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            <FilterTabs<StatusFilter>
+              items={filterPills}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              variant="crimson"
+              tone="surface"
+              ariaLabel="Lọc đơn đặt của xưởng theo trạng thái"
+            />
           </div>
 
-          <div className="relative w-full lg:w-72">
+          <div className="relative w-full lg:w-72 shrink-0">
             <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -245,7 +250,12 @@ export function ProviderBookingsTab({
             Không có đơn đặt nào khớp với bộ lọc hiện tại.
           </div>
         ) : (
-          <div className="space-y-3">
+          <ScrollableArea
+            maxHeightClass="max-h-[540px]"
+            tone="surface"
+            ariaLabel="Danh sách đơn đặt của xưởng"
+            contentClassName="space-y-3"
+          >
             {filtered.map((bk) => {
               const tour = tourMap.get(bk.tourId);
               const slot = slotMap.get(bk.slotId);
@@ -367,7 +377,7 @@ export function ProviderBookingsTab({
                 </div>
               );
             })}
-          </div>
+          </ScrollableArea>
         )}
       </div>
 

@@ -8,6 +8,7 @@ import { parseTourHighlights } from '../../utils/tourHelpers';
 import { getVnDateString } from '../../utils/workflow';
 import { CraftImage } from '../HeritageVisuals';
 import { RecurringSlotForm } from './RecurringSlotForm';
+import { ScrollableArea } from '../ui/DesignSystem';
 
 const TOUR_STATUS_BADGE: Record<Tour['status'], { label: string; cls: string }> = {
   draft: { label: 'Bản nháp', cls: 'bg-parchment text-ink-muted' },
@@ -676,8 +677,15 @@ export function ProviderToursTab({
       )}
 
       {/* Tours Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {tours.map((t) => {
+      <ScrollableArea
+        framed
+        tone="cream"
+        maxHeightClass="max-h-[540px]"
+        ariaLabel="Danh mục trải nghiệm tại xưởng"
+        contentClassName="p-0.5"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {tours.map((t) => {
           const badge = TOUR_STATUS_BADGE[t.status];
           return (
             <div
@@ -777,7 +785,8 @@ export function ProviderToursTab({
             </div>
           );
         })}
-      </div>
+        </div>
+      </ScrollableArea>
 
       {/* Slots Schedule Management */}
       <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-soft)]">
@@ -905,8 +914,13 @@ export function ProviderToursTab({
           </p>
         )}
 
-        <div className="divide-y divide-border-warm/70 text-xs">
-          {slots.map((s) => {
+        <ScrollableArea
+          maxHeightClass="max-h-[440px]"
+          tone="surface"
+          ariaLabel="Danh sách lịch mở xưởng"
+        >
+          <div className="divide-y divide-border-warm/70 text-xs">
+            {slots.map((s) => {
             const tour = tours.find((t) => t.id === s.tourId);
             const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
             return (
@@ -979,7 +993,8 @@ export function ProviderToursTab({
               </div>
             );
           })}
-        </div>
+          </div>
+        </ScrollableArea>
       </div>
     </div>
   );

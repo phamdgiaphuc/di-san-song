@@ -3,6 +3,7 @@ import { MessageSquare, Send, Sparkles, Star } from 'lucide-react';
 import { aiReviewReply } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import type { Review, Tour } from '../../types/domain';
+import { ScrollableArea } from '../ui/DesignSystem';
 
 export function ProviderReviewsTab({
   reviews,
@@ -78,7 +79,13 @@ export function ProviderReviewsTab({
           Chưa có đánh giá nào cho các trải nghiệm của xưởng.
         </div>
       ) : (
-        <div className="space-y-4">
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[600px]"
+          ariaLabel="Danh sách đánh giá từ du khách"
+          contentClassName="space-y-4 p-0.5"
+        >
           {reviews.map((rev) => (
             <article
               key={rev.id}
@@ -215,7 +222,7 @@ export function ProviderReviewsTab({
               )}
             </article>
           ))}
-        </div>
+        </ScrollableArea>
       )}
     </div>
   );

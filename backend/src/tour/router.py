@@ -19,10 +19,11 @@ from vercel.oidc.aio import get_vercel_oidc_token
 
 from src.auth.deps import AuthPrincipal, require_provider, require_provider_profile
 from src.auth.models import User
-from src.common.cache import apply_public_cache_headers
+from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cache_store
 from src.common.config import get_settings
-from src.common.db import get_db
+from src.common.db import get_db, get_read_db
 from src.common.errors import AppError
+from src.common.telemetry import mark_cache_status
 
 from .deletion import purge_expired_rejected_tours
 from .models import Provider, Tour, TourRevision, TourSession
@@ -83,16 +84,31 @@ def _is_public_tour(db: Session, tour: Tour, provider: Provider | None) -> bool:
     )
 
 
+def _cached_public_catalog(db: Session, *, q: str, craft: str | None, fresh: bool):
+    if q.strip():
+        mark_cache_status("BYPASS")
+        return list_public_catalog(db, q=q, craft=craft)
+    ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
+    subkey = f"catalog:{craft or '*'}"
+    return cache_store.get_or_load(
+        PUBLIC_CATALOG_NS,
+        subkey,
+        ttl,
+        lambda: list_public_catalog(db, q="", craft=craft),
+        bypass=fresh,
+    )
+
+
 @router.get("/api/v1/catalog")
 def get_catalog(
     response: Response,
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
     fresh: bool = Query(default=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
-    return list_public_catalog(db, q=q, craft=craft)
+    return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
 
 @router.get("/api/v1/tours")
@@ -101,14 +117,14 @@ def list_tours(
     q: str = Query(default=""),
     craft: str | None = Query(default=None),
     fresh: bool = Query(default=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
 ):
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
-    return list_public_catalog(db, q=q, craft=craft)
+    return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
 
 @router.get("/api/v1/tours/{tour_id}")
-def get_tour_detail(tour_id: str, db: Session = Depends(get_db)):
+def get_tour_detail(tour_id: str, db: Session = Depends(get_read_db)):
     tour = db.query(Tour).filter(Tour.id == tour_id).first()
     provider = db.query(Provider).filter(Provider.id == tour.provider_id).first() if tour else None
     if not tour or not _is_public_tour(db, tour, provider):
@@ -127,7 +143,7 @@ def get_tour_detail(tour_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/api/v1/providers/{provider_id}")
-def get_provider_public(provider_id: str, db: Session = Depends(get_db)):
+def get_provider_public(provider_id: str, db: Session = Depends(get_read_db)):
     provider = db.query(Provider).filter(Provider.id == provider_id).first()
     if not _is_provider_public(db, provider):
         raise AppError(404, "NOT_FOUND", "Không tìm thấy làng nghề.")
@@ -148,7 +164,9 @@ def get_my_provider_dashboard_data(
     db: Session = Depends(get_db),
 ):
     _, provider = ctx
-    purge_expired_rejected_tours(db)
+    settings = get_settings()
+    if getattr(settings, "sync_housekeeping_on_read", not getattr(settings, "SERVERLESS", False)):
+        purge_expired_rejected_tours(db)
     tours = (
         db.query(Tour)
         .filter(Tour.provider_id == provider.id, Tour.status != "deleted")

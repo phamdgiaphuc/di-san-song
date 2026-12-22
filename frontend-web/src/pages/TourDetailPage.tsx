@@ -40,7 +40,7 @@ function SlotPreview({ slots, now }: { slots: TourSlot[]; now: Date }) {
         <Calendar className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
         <span>Lịch suất sắp tới (Giờ Việt Nam UTC+7)</span>
       </p>
-      <ul className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+      <ul className="max-h-44 overflow-y-auto heritage-scroll space-y-1.5 pr-1">
         {slots.map((s) => {
           const rem = getSlotRemaining(s);
           const closed = s.isLocked || (s.status && s.status !== 'open') || rem <= 0;

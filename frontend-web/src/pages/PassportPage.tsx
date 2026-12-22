@@ -16,7 +16,11 @@ import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
 import { formatVND } from '../utils/business';
 import { CraftGlyph, HeritageStampSeal, LotusLogoIcon } from '../components/HeritageVisuals';
-import { StatusBadge } from '../components/ui/DesignSystem';
+import {
+  HorizontalScrollArea,
+  ScrollableArea,
+  StatusBadge,
+} from '../components/ui/DesignSystem';
 
 const ROTATIONS = ['-rotate-3', 'rotate-2', '-rotate-2', 'rotate-3', '-rotate-1', 'rotate-1'];
 
@@ -293,7 +297,12 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <HorizontalScrollArea
+          variant="carousel"
+          tone="canvas"
+          ariaLabel="Huy hiệu và mã ưu đãi đã mở khóa"
+          contentClassName="flex items-stretch gap-5 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+        >
           {badges.map((b) => {
             const pct = Math.min(
               100,
@@ -302,7 +311,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
             return (
               <div
                 key={b.id}
-                className={`rounded-2xl border p-5 flex flex-col justify-between shadow-[var(--shadow-soft)] transition-all ${
+                className={`w-[275px] sm:w-[300px] md:flex-1 md:min-w-[270px] shrink-0 snap-start rounded-2xl border p-5 flex flex-col justify-between shadow-[var(--shadow-soft)] transition-all ${
                   b.unlocked
                     ? 'border-moss-border bg-surface'
                     : 'border-border-warm bg-cream/70'
@@ -377,7 +386,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
               </div>
             );
           })}
-        </div>
+        </HorizontalScrollArea>
       </section>
 
       {/* Passport Visa Stamp Booklet Pages */}
@@ -422,33 +431,41 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
             </button>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {stamps.map((s, idx) => (
-              <div
-                key={s.id}
-                className="relative rounded-2xl border border-border bg-canvas/95 p-5 shadow-[var(--shadow-soft)] flex items-center gap-4"
-              >
-                <span className="absolute top-3 right-3.5 font-mono text-[10px] font-bold text-ink-muted/70 tabular-nums">
-                  VISA #{String(idx + 1).padStart(2, '0')}
-                </span>
-                <div className={ROTATIONS[idx % ROTATIONS.length]}>
-                  <HeritageStampSeal title={s.title} location={s.craft} size="sm" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
-                    <CraftGlyph craft={s.craft} className="w-3 h-3" />
-                    {s.craft}
+          <ScrollableArea
+            maxHeightClass="max-h-[480px]"
+            tone="surface"
+            ariaLabel="Bộ sưu tập ấn triện"
+            className="mt-6"
+            contentClassName="p-0.5"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {stamps.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="relative rounded-2xl border border-border bg-canvas/95 p-5 shadow-[var(--shadow-soft)] flex items-center gap-4"
+                >
+                  <span className="absolute top-3 right-3.5 font-mono text-[10px] font-bold text-ink-muted/70 tabular-nums">
+                    VISA #{String(idx + 1).padStart(2, '0')}
                   </span>
-                  <h3 className="mt-0.5 font-display font-bold text-base text-ink truncate">
-                    {s.village}
-                  </h3>
-                  <p className="text-xs text-ink-muted mt-1 font-mono tabular-nums">
-                    Đóng dấu: {new Date(s.stampedAt).toLocaleDateString('vi-VN')}
-                  </p>
+                  <div className={ROTATIONS[idx % ROTATIONS.length]}>
+                    <HeritageStampSeal title={s.title} location={s.craft} size="sm" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
+                      <CraftGlyph craft={s.craft} className="w-3 h-3" />
+                      {s.craft}
+                    </span>
+                    <h3 className="mt-0.5 font-display font-bold text-base text-ink truncate">
+                      {s.village}
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-1 font-mono tabular-nums">
+                      Đóng dấu: {new Date(s.stampedAt).toLocaleDateString('vi-VN')}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </ScrollableArea>
         )}
 
         {/* Uncollected Crafts Discovery Prompts */}
@@ -463,19 +480,25 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 Chạm vào nghề để tìm xưởng đang mở
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <HorizontalScrollArea
+              variant="strip"
+              tone="surface"
+              wheelToHorizontal
+              ariaLabel="Các nghề chưa sưu tầm"
+              contentClassName="flex items-center gap-2 py-1 px-0.5"
+            >
               {uncollectedCrafts.map((craft) => (
                 <button
                   key={craft}
                   type="button"
                   onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-border bg-canvas/80 hover:border-moss hover:border-solid hover:text-moss text-xs text-ink-muted transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-border bg-canvas/80 hover:border-moss hover:border-solid hover:text-moss text-xs text-ink-muted whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3 opacity-70" />
                   <span>{craft}</span>
                 </button>
               ))}
-            </div>
+            </HorizontalScrollArea>
           </div>
         )}
       </section>
@@ -491,27 +514,34 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
           <p className="text-xs text-ink-muted">
             Dựa trên các con dấu làng nghề bạn đã trải nghiệm (không tốn lượt AI).
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <HorizontalScrollArea
+            variant="carousel"
+            tone="surface"
+            ariaLabel="Gợi ý trải nghiệm tiếp theo"
+            contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+          >
             {recommendedTours.map((tour) => (
               <button
                 key={tour.id}
                 type="button"
                 onClick={() => onNavigate(`/tours/${tour.id}`)}
-                className="text-left rounded-2xl border border-border-warm bg-canvas hover:border-accent p-4 transition-colors cursor-pointer space-y-2"
+                className="w-[220px] sm:w-[235px] shrink-0 snap-start text-left rounded-2xl border border-border-warm bg-canvas hover:border-accent p-4 transition-colors cursor-pointer flex flex-col justify-between gap-2"
               >
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
-                  <CraftGlyph craft={tour.craft} className="w-3 h-3" />
-                  <span>{tour.craft}</span>
-                </span>
-                <p className="font-display font-bold text-sm text-ink line-clamp-2">
-                  {tour.title}
-                </p>
+                <div className="space-y-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
+                    <CraftGlyph craft={tour.craft} className="w-3 h-3" />
+                    <span>{tour.craft}</span>
+                  </span>
+                  <p className="font-display font-bold text-sm text-ink line-clamp-2">
+                    {tour.title}
+                  </p>
+                </div>
                 <p className="font-mono text-xs font-semibold text-accent tabular-nums">
                   {formatVND(tour.pricePerPerson)}
                 </p>
               </button>
             ))}
-          </div>
+          </HorizontalScrollArea>
         </section>
       )}
     </div>

@@ -13,6 +13,11 @@ os.environ.update(
     SERVERLESS="false",
     AI_ENABLED="false",
     DATABASE_URL="sqlite:///./.pytest_unused.db",
+    DATABASE_READ_URL="",
+    DATABASE_ADMIN_URL="",
+    REDIS_URL="",
+    UPSTASH_REDIS_REST_URL="",
+    UPSTASH_REDIS_REST_TOKEN="",
 )
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
@@ -22,6 +27,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from src.common import db as db_mod  # noqa: E402
+from src.common.cache import reset_cache  # noqa: E402
 from src.common.db import create_db_engine, init_db  # noqa: E402
 from src import main_admin, main_api  # noqa: E402
 from src.main_admin import create_admin_app  # noqa: E402
@@ -43,18 +49,19 @@ def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
 
     monkeypatch.setattr(db_mod, "engine", eng)
+    monkeypatch.setattr(db_mod, "read_engine", None)
+    monkeypatch.setattr(db_mod, "admin_engine", None)
     monkeypatch.setattr(db_mod, "SessionLocal", TestingSession)
+    monkeypatch.setattr(db_mod, "ReadSessionLocal", None)
+    monkeypatch.setattr(db_mod, "AdminSessionLocal", None)
     # The app lifespans and the scheduler loop import SessionLocal by name: patch those too,
     # otherwise running the suite writes into the developer's real disansong.db.
     monkeypatch.setattr(main_api, "SessionLocal", TestingSession)
     monkeypatch.setattr(main_admin, "SessionLocal", TestingSession)
+    reset_cache()
 
     def override_get_db():
-        s = TestingSession()
-        try:
-            yield s
-        finally:
-            s.close()
+        yield from db_mod.get_db()
 
     init_db(eng)
     with TestingSession() as s:

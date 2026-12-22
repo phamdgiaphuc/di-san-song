@@ -18,6 +18,7 @@ import {
   FormField,
   Modal,
   PageHeader,
+  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -322,7 +323,13 @@ export function RefundsManagementTab() {
           }
         />
       ) : (
-        <div className="space-y-3.5">
+        <ScrollableArea
+          framed
+          tone="cream"
+          maxHeightClass="max-h-[62vh]"
+          ariaLabel="Danh sách yêu cầu hoàn tiền"
+          contentClassName="space-y-3.5 p-0.5"
+        >
           {filteredRefunds.map((r) => {
             const dry = dryRuns[r.id];
             const needsDryRun = Boolean(r.requires_dry_run ?? r.requires_dual_approval);
@@ -458,7 +465,7 @@ export function RefundsManagementTab() {
               </div>
             );
           })}
-        </div>
+        </ScrollableArea>
       )}
 
       {/* Reconcile Modal */}
