@@ -115,6 +115,12 @@ export interface AppContextValue {
   demoPayBooking: (
     bookingId: string
   ) => Promise<{ ok: true; outcome: string; booking?: Booking } | { ok: false; error: string }>;
+  retryBookingPayment: (
+    bookingId: string
+  ) => Promise<
+    | { ok: true; created: boolean; orderRef?: string; paymentUrl?: string; booking?: Booking }
+    | { ok: false; error: string }
+  >;
   checkInBooking: (params: {
     token?: string;
     code?: string;

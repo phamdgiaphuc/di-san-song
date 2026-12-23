@@ -41,7 +41,7 @@ class PassportStamp(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     village: Mapped[str] = mapped_column(String(255), nullable=False)
     craft: Mapped[str] = mapped_column(String(100), nullable=False)
-    geo_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    geo_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     stamped_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

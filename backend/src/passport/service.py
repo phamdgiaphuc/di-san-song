@@ -58,7 +58,7 @@ def handle_booking_completed_event(db: Session, payload: dict[str, Any]) -> None
             title=provider.stamp_title or provider.business_name,
             village=provider.business_name,
             craft=tour.craft,
-            geo_verified=True,
+            geo_verified=False,
             stamped_at=utc_now(),
         )
     )

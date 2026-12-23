@@ -234,6 +234,34 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
         )
         no_show_cnt = int(claim.rowcount or 0)
 
+        # A provider who forgets to press "complete" must not leave the guest without a stamp.
+        cutoff = now - timedelta(hours=24)
+        overdue_ids = [s.id for s in eligible_sessions if ensure_utc(s.end_at) < cutoff]
+        if overdue_ids:
+            for booking in (
+                db.query(Booking)
+                .filter(Booking.session_id.in_(overdue_ids), Booking.status == "checked_in")
+                .all()
+            ):
+                claimed = db.execute(
+                    update(Booking)
+                    .where(Booking.id == booking.id, Booking.status == "checked_in")
+                    .values(status="completed", completed_at=now, updated_at=now)
+                    .execution_options(synchronize_session="fetch")
+                )
+                if claimed.rowcount == 1:
+                    enqueue_event(
+                        db,
+                        topic="booking.completed",
+                        payload={
+                            "booking_id": booking.id,
+                            "booking_code": booking.code,
+                            "user_id": booking.user_id,
+                            "provider_id": booking.provider_id,
+                            "tour_id": booking.tour_id,
+                        },
+                    )
+
         closed_eligible = [sess for sess in eligible_sessions if sess.status == "closed"]
         if closed_eligible:
             closed_ids = [sess.id for sess in closed_eligible]

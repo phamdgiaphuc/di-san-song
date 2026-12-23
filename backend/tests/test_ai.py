@@ -1096,3 +1096,132 @@ def test_semantic_search_falls_back_to_keyword_on_embedding_400(test_env, monkey
     body = res.json()
     assert body["mode"] == "keyword"
     assert len(body["results"]) > 0
+
+
+def test_chat_strips_leaked_tour_card_xml_in_sync_sse_stream_and_history(test_env, monkeypatch):
+    from src.ai.chat_service import strip_leaked_markup
+
+    _enable_ai(monkeypatch)
+    pub = test_env["public"]
+
+    # Unit check: strips <tour_card> XML & fenced card JSON while keeping comparisons like "< 24 giờ"
+    sample = (
+        "Bạn có thể xem tại thẻ dưới đây (hủy < 24 giờ không hoàn tiền, <24h = 0%):\n\n"
+        "<tour_card>\n"
+        "  <tour_id>99147b84-679e-4040-a784-faf1051db65e</tour_id>\n"
+        "  <title>Thiết kế nón lá</title>\n"
+        "  <price>200,000 VND</price>\n"
+        "</tour_card>\n"
+    )
+    cleaned = strip_leaked_markup(sample)
+    assert "<tour_card" not in cleaned
+    assert "<tour_id" not in cleaned
+    assert "99147b84-679e-4040-a784-faf1051db65e" not in cleaned
+    assert "< 24 giờ" in cleaned
+    assert "<24h = 0%" in cleaned
+
+    # Cross-fence safety: a harmless code fence + Vietnamese text before a leaked fence stays intact
+    multi_fence = (
+        "Ví dụ mã đơn:\n```\nDSS-123456\n```\n"
+        "Bạn có thể xem lịch còn trống ở thẻ bên dưới.\n"
+        "```json\n{\"tour_id\": \"99147b84-679e-4040-a784-faf1051db65e\"}\n```"
+    )
+    cleaned_multi = strip_leaked_markup(multi_fence)
+    assert "DSS-123456" in cleaned_multi
+    assert "Bạn có thể xem lịch còn trống ở thẻ bên dưới." in cleaned_multi
+    assert "tour_id" not in cleaned_multi
+
+    # SSE streaming mode (tool-loop capped -> stream=True with XML split across chunks)
+    captured_history: list[dict] = []
+
+    def fake_create(step: int, **kwargs):
+        if step == 1:
+            captured_history.extend(kwargs["messages"])
+        if kwargs.get("stream"):
+            pieces = [
+                "Bạn xem thông tin (hủy < 24 giờ hoàn 0%) tại thẻ dưới đây:\n\n<to",
+                "ur_card>\n  <tour_id>99147b84-679e-4040-a784-faf1051db65e</tour_id>\n",
+                "  <title>Thiết kế nón lá</title>\n</tour_",
+                "card>\nChúc bạn có trải nghiệm vui vẻ!",
+            ]
+            chunks = [
+                SimpleNamespace(
+                    model="openai/gpt-5-nano",
+                    usage=None,
+                    choices=[SimpleNamespace(delta=SimpleNamespace(content=p))],
+                )
+                for p in pieces
+            ]
+            chunks.append(
+                SimpleNamespace(
+                    model="openai/gpt-5-nano",
+                    usage=_make_usage(40, 20),
+                    choices=[],
+                )
+            )
+            return iter(chunks)
+        tc = SimpleNamespace(
+            id=f"tc-{step}",
+            function=SimpleNamespace(name="search_tours", arguments=json.dumps({"query": "nón lá"})),
+        )
+        return SimpleNamespace(
+            model="openai/gpt-5-nano",
+            usage=_make_usage(40, 10),
+            choices=[SimpleNamespace(message=SimpleNamespace(content="", tool_calls=[tc]))],
+        )
+
+    fake_client = FakeOpenAIClient(create_fn=fake_create)
+    monkeypatch.setattr(ai_client_mod, "get_ai_client", lambda: fake_client)
+    cust_tok = login_public(pub, "minhanh@example.vn", "password123")["access_token"]
+
+    res = pub.post(
+        "/api/v1/ai/chat",
+        json={
+            "messages": [
+                {"role": "user", "content": "Tìm tour nón lá"},
+                {
+                    "role": "assistant",
+                    "content": "Gợi ý:\n<tour_card><tour_id>old-uuid</tour_id></tour_card>",
+                },
+                {"role": "user", "content": "Xem chi tiết"},
+            ]
+        },
+        headers=_auth_header(cust_tok),
+    )
+    assert res.status_code == 200, res.text
+    events = _parse_sse(res.text)
+    streamed_text = "".join(p["text"] for ev, p in events if ev == "token")
+    assert "<tour_card" not in streamed_text
+    assert "<tour_id" not in streamed_text
+    assert "99147b84-679e-4040-a784-faf1051db65e" not in streamed_text
+    assert "< 24 giờ" in streamed_text
+    assert "Chúc bạn có trải nghiệm vui vẻ!" in streamed_text
+    # Polluted assistant history must have been sanitized before sending to LLM
+    hist_assistant = [m["content"] for m in captured_history if m.get("role") == "assistant"]
+    assert hist_assistant and "<tour_card" not in hist_assistant[0] and "old-uuid" not in hist_assistant[0]
+
+    # Sync mode when model emits ONLY leaked <tour_card> -> falls back to friendly message
+    def fake_only_xml(_step: int, **_kwargs):
+        return SimpleNamespace(
+            model="openai/gpt-5-nano",
+            usage=_make_usage(30, 15),
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content="<tour_card><tour_id>99147b84-679e-4040-a784-faf1051db65e</tour_id></tour_card>",
+                        tool_calls=[],
+                    )
+                )
+            ],
+        )
+
+    monkeypatch.setattr(ai_client_mod, "get_ai_client", lambda: FakeOpenAIClient(create_fn=fake_only_xml))
+    res_sync = pub.post(
+        "/api/v1/ai/chat?stream=false",
+        json={"messages": [{"role": "user", "content": "Gợi ý tour"}]},
+        headers=_auth_header(cust_tok),
+    )
+    assert res_sync.status_code == 200, res_sync.text
+    reply = res_sync.json()["reply"]
+    assert "<tour_card" not in reply
+    assert len(reply.strip()) > 0

@@ -442,6 +442,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadForUser, refreshUserDataOnly]
   );
 
+  const retryBookingPayment = useCallback(
+    async (bookingId: string) => {
+      try {
+        const res = await apiFetch(
+          `/api/v1/bookings/${encodeURIComponent(bookingId)}/retry-payment`,
+          { method: 'POST' }
+        );
+        await refreshUserDataOnly(currentUserRef.current);
+        return {
+          ok: true as const,
+          created: Boolean(res.created),
+          orderRef: res.order_ref ? String(res.order_ref) : undefined,
+          paymentUrl: res.payment_url ? String(res.payment_url) : undefined,
+          booking: res.booking ? mapBooking(res.booking) : undefined,
+        };
+      } catch (err) {
+        return {
+          ok: false as const,
+          error:
+            err instanceof ApiError ? err.message : 'Không thể tạo giao dịch thanh toán lại.',
+        };
+      }
+    },
+    [refreshUserDataOnly]
+  );
+
   const checkInBooking = useCallback(
     async (params: { token?: string; code?: string }) => {
       const user = currentUserRef.current;
@@ -728,6 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelBookingByUser,
       rescheduleBooking,
       demoPayBooking,
+      retryBookingPayment,
       checkInBooking,
       stampBookingComplete,
       updateBookingCraftStatus,
@@ -758,6 +785,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelBookingByUser,
       rescheduleBooking,
       demoPayBooking,
+      retryBookingPayment,
       checkInBooking,
       stampBookingComplete,
       updateBookingCraftStatus,

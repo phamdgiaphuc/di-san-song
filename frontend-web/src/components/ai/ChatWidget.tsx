@@ -3,6 +3,7 @@ import { Calendar, MessageCircle, Send, Sparkles, Trash2, X } from 'lucide-react
 import { aiChatStream, type AiChatCard, type AiChatMessage } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { formatSlotDate, formatVND } from '../../utils/business';
+import { sanitizeAssistantText } from '../../utils/chatFormat';
 
 const STORAGE_KEY = 'disansong_ai_chat_v1';
 
@@ -34,6 +35,12 @@ function loadSavedMessages(): UiMessage[] {
           typeof m.content === 'string' &&
           m.content.trim().length > 0
       )
+      .map((m) =>
+        m.role === 'assistant' && !m.error
+          ? { ...m, content: sanitizeAssistantText(m.content) }
+          : m
+      )
+      .filter((m) => m.content.trim().length > 0 || (m.cards && m.cards.length > 0))
       .slice(-20);
   } catch {
     return [];
@@ -41,7 +48,8 @@ function loadSavedMessages(): UiMessage[] {
 }
 
 function renderFormattedText(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const sanitized = sanitizeAssistantText(text);
+  const parts = sanitized.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
@@ -113,9 +121,15 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
     const assistantId = `a-${Date.now() + 1}`;
     const nextHistory: AiChatMessage[] = [
       ...messages
-        .filter((m) => !m.error && m.content.trim().length > 0)
-        .slice(-9)
-        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 1000) })),
+        .filter((m) => !m.error)
+        .map((m) => ({
+          role: m.role,
+          content: (m.role === 'assistant' ? sanitizeAssistantText(m.content) : m.content)
+            .trim()
+            .slice(0, 1000),
+        }))
+        .filter((m) => m.content.length > 0)
+        .slice(-9),
       { role: 'user', content: text },
     ];
 
@@ -265,7 +279,7 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
                 </div>
               </div>
             ) : (
-              messages.map((m) => (
+              messages.map((m, idx) => (
                 <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                   <div
                     className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
@@ -276,13 +290,19 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
                           : 'bg-surface text-ink-body border border-border-warm rounded-bl-sm'
                     }`}
                   >
-                    {m.content
-                      ? m.role === 'assistant' && !m.error
-                        ? renderFormattedText(m.content)
-                        : m.content
-                      : sending
-                        ? 'Đang tra cứu thông tin...'
-                        : ''}
+                    {(() => {
+                      const isLast = idx === messages.length - 1;
+                      if (m.role === 'assistant' && !m.error) {
+                        const display = sanitizeAssistantText(m.content);
+                        if (display) return renderFormattedText(display);
+                        if (m.cards && m.cards.length > 0) {
+                          return 'Mình đã tìm thấy các trải nghiệm phù hợp ở thẻ bên dưới. Bạn bấm vào thẻ để xem chi tiết và đặt chỗ nhé!';
+                        }
+                        if (sending && isLast) return 'Đang tra cứu thông tin...';
+                        return '';
+                      }
+                      return m.content || (sending && isLast ? 'Đang tra cứu thông tin...' : '');
+                    })()}
                   </div>
                   {m.cards && m.cards.length > 0 && (
                     <div className="mt-2 w-[88%] space-y-1.5">

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from collections.abc import Iterator
 from typing import Any, Literal
@@ -30,6 +31,198 @@ MAX_ASSISTANT_HISTORY_CHARS = 4000
 CHAT_MAX_TOKENS = 1200
 MAX_CHAT_DEADLINE_SECONDS = 45.0
 MAX_TOUR_CARDS = 4
+
+_LEAKED_BLOCK_TAGS: tuple[str, ...] = (
+    "tour_card",
+    "tour-card",
+    "tour_cards",
+    "tour_id",
+    "slot_id",
+    "card",
+    "cards",
+    "data",
+    "tool_call",
+    "tool_code",
+    "function_call",
+    "function_calls",
+    "thought",
+    "thinking",
+    "reasoning",
+)
+_LEAKED_TAGS_ALT = "|".join(re.escape(tag) for tag in _LEAKED_BLOCK_TAGS)
+_LEAKED_FENCE_RE = re.compile(
+    r"```(?:xml|html|json)?\s*(?:(?!```)[\s\S])*?"
+    r"(?:<(?:" + _LEAKED_TAGS_ALT + r")\b|\"(?:tour_id|slot_id)\")"
+    r"(?:(?!```)[\s\S])*?```",
+    re.IGNORECASE,
+)
+_LEAKED_BLOCK_RE = re.compile(
+    rf"<({_LEAKED_TAGS_ALT})\b[^>]*>[\s\S]*?</\1\s*>",
+    re.IGNORECASE,
+)
+_LEAKED_UNCLOSED_BLOCK_RE = re.compile(
+    rf"<(?:{_LEAKED_TAGS_ALT})\b[^>]*>[\s\S]*$",
+    re.IGNORECASE,
+)
+_LEAKED_ORPHAN_TAG_RE = re.compile(
+    rf"</?(?:{_LEAKED_TAGS_ALT})\b[^>]*>",
+    re.IGNORECASE,
+)
+_TAG_PREFIX_RE = re.compile(r"^</?([a-zA-Z][a-zA-Z0-9_-]*)")
+
+
+def strip_leaked_markup(text: str) -> str:
+    """Remove pseudo-XML/HTML/JSON tour-card or internal tool markup leaked by LLMs."""
+    if not text:
+        return ""
+    cleaned = _LEAKED_FENCE_RE.sub("", text)
+    # Loop to cleanly strip nested leaked blocks (e.g. <tour_card><tour_id>...</tour_id></tour_card>).
+    prev = None
+    while prev != cleaned:
+        prev = cleaned
+        cleaned = _LEAKED_BLOCK_RE.sub("", cleaned)
+    cleaned = _LEAKED_UNCLOSED_BLOCK_RE.sub("", cleaned)
+    cleaned = _LEAKED_ORPHAN_TAG_RE.sub("", cleaned)
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def _is_leaked_tag_prefix(prefix: str) -> bool:
+    low = prefix.lower()
+    return any(tag.startswith(low) for tag in _LEAKED_BLOCK_TAGS)
+
+
+class _StreamMarkupFilter:
+    """Incremental filter that strips leaked XML blocks & leaked code fences during SSE streaming."""
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._in_tag: str | None = None
+        self._in_fence = False
+
+    def feed(self, piece: str) -> str:
+        if not piece:
+            return ""
+        self._buf += piece
+        return self._drain(final=False)
+
+    def flush(self) -> str:
+        return self._drain(final=True)
+
+    def _drain(self, *, final: bool) -> str:
+        out: list[str] = []
+        while self._buf:
+            if self._in_tag is not None:
+                close_re = re.compile(rf"</{re.escape(self._in_tag)}\s*>", re.IGNORECASE)
+                m_close = close_re.search(self._buf)
+                if m_close:
+                    self._buf = self._buf[m_close.end() :]
+                    self._in_tag = None
+                    continue
+                if final:
+                    # Drop truncated/unclosed leaked tag block at end of stream.
+                    self._buf = ""
+                    self._in_tag = None
+                break
+
+            if self._in_fence:
+                end_idx = self._buf.find("```", 3)
+                if end_idx != -1:
+                    block = self._buf[: end_idx + 3]
+                    self._buf = self._buf[end_idx + 3 :]
+                    self._in_fence = False
+                    if not _LEAKED_FENCE_RE.fullmatch(block):
+                        out.append(strip_leaked_markup(block) if "<" in block else block)
+                    continue
+                if final:
+                    # Unclosed fence at EOF: drop if it contains leaked markup, else emit.
+                    block = self._buf
+                    self._buf = ""
+                    self._in_fence = False
+                    if not re.search(
+                        rf"<(?:{_LEAKED_TAGS_ALT})\b|\"(?:tour_id|slot_id)\"",
+                        block,
+                        re.IGNORECASE,
+                    ):
+                        out.append(block)
+                break
+
+            lt_idx = self._buf.find("<")
+            fence_idx = self._buf.find("```")
+            candidates = [i for i in (lt_idx, fence_idx) if i != -1]
+
+            if not candidates:
+                if not final and self._buf.endswith(("`", "``")):
+                    hold = 2 if self._buf.endswith("``") else 1
+                    if len(self._buf) > hold:
+                        out.append(self._buf[:-hold])
+                        self._buf = self._buf[-hold:]
+                    break
+                out.append(self._buf)
+                self._buf = ""
+                break
+
+            next_idx = min(candidates)
+            if next_idx > 0:
+                out.append(self._buf[:next_idx])
+                self._buf = self._buf[next_idx:]
+
+            if self._buf.startswith("```"):
+                self._in_fence = True
+                continue
+
+            # Now self._buf starts with '<'
+            if len(self._buf) == 1:
+                if final:
+                    out.append(self._buf)
+                    self._buf = ""
+                break
+
+            second = self._buf[1]
+            if not (second.isalpha() or second == "/"):
+                # Safe comparison text such as "< 24 giờ" or "<24h"
+                out.append("<")
+                self._buf = self._buf[1:]
+                continue
+
+            if self._buf == "</":
+                if final:
+                    out.append(self._buf)
+                    self._buf = ""
+                break
+
+            m_prefix = _TAG_PREFIX_RE.match(self._buf)
+            if not m_prefix:
+                out.append("<")
+                self._buf = self._buf[1:]
+                continue
+
+            tag_name = m_prefix.group(1).lower()
+            gt_idx = self._buf.find(">")
+            if gt_idx == -1:
+                if not final and len(self._buf) < 64 and _is_leaked_tag_prefix(tag_name):
+                    # Wait for more characters to determine whether this is a leaked tag.
+                    break
+                if final and tag_name in _LEAKED_BLOCK_TAGS:
+                    self._buf = ""
+                    break
+                out.append("<")
+                self._buf = self._buf[1:]
+                continue
+
+            if tag_name in _LEAKED_BLOCK_TAGS:
+                full_tag = self._buf[: gt_idx + 1]
+                self._buf = self._buf[gt_idx + 1 :]
+                if not full_tag.startswith("</") and not full_tag.rstrip().endswith("/>"):
+                    self._in_tag = tag_name
+                continue
+
+            # Legitimate non-leaked angle bracket text
+            out.append("<")
+            self._buf = self._buf[1:]
+
+        return "".join(out)
 
 
 class ChatMessage(BaseModel):
@@ -275,9 +468,10 @@ def _build_messages(req: ChatRequest) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [{"role": "system", "content": CUSTOMER_CHAT_SYSTEM}]
     for m in trimmed:
         if m.role == "assistant":
-            if not m.content.strip():
+            cleaned_assistant = strip_leaked_markup(m.content)
+            if not cleaned_assistant:
                 continue
-            out.append({"role": "assistant", "content": scrub(clip(m.content, 1500))})
+            out.append({"role": "assistant", "content": scrub(clip(cleaned_assistant, 1500))})
         else:
             out.append({"role": "user", "content": scrub(clip(m.content, MAX_MESSAGE_CHARS))})
     return out
@@ -440,6 +634,7 @@ def run_chat_sync(
             stream=False,
         )
         final_text = (getattr(resp.choices[0].message, "content", None) or "").strip()
+    final_text = strip_leaked_markup(final_text)
     if not final_text:
         final_text = _empty_reply_fallback(cards_map)
     return {
@@ -461,8 +656,9 @@ def stream_chat_sse(
         if final_text is not None:
             # Release DB connection before yielding SSE frames to the client.
             db.close()
-            if final_text:
-                yield _sse("token", {"text": final_text})
+            cleaned_final = strip_leaked_markup(final_text)
+            if cleaned_final:
+                yield _sse("token", {"text": cleaned_final})
                 emitted_text = True
         else:
             s = get_settings()
@@ -481,6 +677,7 @@ def stream_chat_sse(
             )
             usage_obj = None
             used_model = s.AI_CHAT_MODEL
+            markup_filter = _StreamMarkupFilter()
             try:
                 for chunk in stream_resp:
                     if getattr(chunk, "model", None):
@@ -493,7 +690,15 @@ def stream_chat_sse(
                     delta = getattr(choices[0], "delta", None)
                     text_piece = getattr(delta, "content", None) if delta else None
                     if text_piece:
-                        yield _sse("token", {"text": text_piece})
+                        safe_piece = markup_filter.feed(text_piece)
+                        if safe_piece:
+                            yield _sse("token", {"text": safe_piece})
+                            if safe_piece.strip():
+                                emitted_text = True
+                tail_piece = markup_filter.flush()
+                if tail_piece:
+                    yield _sse("token", {"text": tail_piece})
+                    if tail_piece.strip():
                         emitted_text = True
             finally:
                 if usage_obj is not None:

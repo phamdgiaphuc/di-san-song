@@ -6,12 +6,14 @@ from sqlalchemy.orm import Session
 
 from src.auth.deps import (
     AuthPrincipal,
+    extract_client_ip,
     require_customer,
     require_provider,
 )
 from src.common.config import get_settings
 from src.common.db import get_db
 from src.common.errors import AppError
+from src.common.rate_limit import rate_limiter
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import relay_pending_events
 from src.payment.adapter import get_payment_adapter
@@ -36,6 +38,7 @@ from .service import (
     cancel_booking_by_user,
     create_booking,
     reschedule_booking_by_user,
+    retry_booking_payment,
     serialize_booking,
     serialize_bookings_batch,
 )
@@ -151,6 +154,29 @@ def post_reschedule_booking(
         user_id=principal.user.id,
         new_slot_id=body.new_slot_id,
     )
+
+
+@router.post("/api/v1/bookings/{booking_id}/retry-payment", status_code=201)
+def post_retry_booking_payment(
+    booking_id: str,
+    response: Response,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    booking_out, created = retry_booking_payment(
+        db,
+        booking_id=booking_id,
+        user_id=principal.user.id,
+    )
+    if not created:
+        response.status_code = 200
+    return {
+        "ok": True,
+        "created": created,
+        "order_ref": booking_out["order_ref"],
+        "payment_url": booking_out["payment_url"],
+        "booking": booking_out,
+    }
 
 
 @router.post("/api/v1/bookings/{booking_id}/demo-pay")
@@ -312,18 +338,68 @@ def provider_craft_status(
     )
 
 
+MAX_WEBHOOK_BODY_BYTES = 64 * 1024
+WEBHOOK_RATE_LIMIT = 120
+WEBHOOK_INVALID_SIG_LIMIT = 30
+WEBHOOK_RATE_WINDOW_SECONDS = 60
+
+
 @router.post("/api/v1/payments/webhook")
 async def payment_webhook(
     request: Request,
     x_webhook_signature: str | None = Header(default=None, alias="X-Webhook-Signature"),
     db: Session = Depends(get_db),
 ):
-    raw_body = await request.body()
-    return handle_payment_webhook(
-        db,
-        signature=x_webhook_signature,
-        raw_body=raw_body,
+    client_ip = extract_client_ip(request)
+    invalid_key = f"webhook_invalid_sig:{client_ip}"
+    rate_limiter.check(
+        invalid_key,
+        limit=WEBHOOK_INVALID_SIG_LIMIT,
+        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu webhook sai chữ ký. Vui lòng thử lại sau.",
     )
+    rate_limiter.hit(
+        f"webhook_ip:{client_ip}",
+        limit=WEBHOOK_RATE_LIMIT,
+        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.",
+    )
+
+    content_len_hdr = request.headers.get("content-length")
+    if content_len_hdr:
+        try:
+            if int(content_len_hdr) > MAX_WEBHOOK_BODY_BYTES:
+                raise AppError(
+                    413,
+                    "PAYLOAD_TOO_LARGE",
+                    "Nội dung webhook vượt quá giới hạn cho phép.",
+                )
+        except ValueError:
+            pass
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > MAX_WEBHOOK_BODY_BYTES:
+            raise AppError(
+                413,
+                "PAYLOAD_TOO_LARGE",
+                "Nội dung webhook vượt quá giới hạn cho phép.",
+            )
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
+
+    try:
+        return handle_payment_webhook(
+            db,
+            signature=x_webhook_signature,
+            raw_body=raw_body,
+        )
+    except AppError as exc:
+        if exc.status_code == 401:
+            rate_limiter.record(invalid_key, window_seconds=WEBHOOK_RATE_WINDOW_SECONDS)
+        raise
 
 
 @dev_router.get("/api/v1/dev/mock-gateway/{order_ref}")

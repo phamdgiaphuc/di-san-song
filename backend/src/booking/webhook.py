@@ -1,5 +1,4 @@
-import json
-import uuid
+import logging
 from typing import Any
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -11,9 +10,11 @@ from src.outbox.service import enqueue_event, relay_pending_events
 from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment, PaymentWebhookEvent, Refund
 from src.tour.models import Provider, Tour
-from src.tour.service import release_seats
+from src.tour.service import release_seats, tour_honors_holds
 from .models import Booking
 from src.booking.service import confirm_booking_in_txn
+
+logger = logging.getLogger(__name__)
 
 
 def handle_payment_webhook(
@@ -27,25 +28,7 @@ def handle_payment_webhook(
     adapter = get_payment_adapter()
     verified = adapter.verify_webhook(signature, raw_body)
     if verified is None:
-        # Store rejected webhook audit record for forensics
-        try:
-            raw_json = json.loads(raw_body.decode("utf-8"))
-        except Exception:
-            raw_json = {"raw": raw_body.decode("utf-8", errors="replace")}
-        # Forensic record only. It must NOT reuse the claimed (transaction_code, event_type): that key
-        # is the dedupe key of the genuine webhook, and the claimed values are attacker-controlled
-        # (and may exceed the column widths).
-        db.add(
-            PaymentWebhookEvent(
-                gateway=adapter.gateway_name,
-                transaction_code=f"REJECTED-{uuid.uuid4().hex}",
-                event_type="payment.rejected",
-                signature_valid=False,
-                payload=raw_json,
-                outcome="rejected",
-            )
-        )
-        db.commit()
+        logger.warning("Rejected payment webhook: invalid signature (%d bytes)", len(raw_body))
         raise AppError(401, "UNAUTHORIZED", "Chữ ký webhook thanh toán không hợp lệ.")
 
     # Dedupe webhook event
@@ -119,15 +102,55 @@ def handle_payment_webhook(
         return {"ok": True, "outcome": "rejected", "booking_id": booking.id}
 
     now = utc_now()
-    if booking.status in ("confirmed", "checked_in", "completed", "no_show", "refunded") or payment.status in (
-        "paid",
-        "refunded",
-        "partially_refunded",
-    ):
+    if payment.status in ("paid", "refunded", "partially_refunded"):
         wh_event.outcome = "duplicate"
         wh_event.processed_at = now
         db.commit()
         return {"ok": True, "outcome": "duplicate", "booking_id": booking.id}
+
+    if booking.status in ("confirmed", "checked_in", "completed", "no_show", "refunded"):
+        other_paid = (
+            db.query(Payment.id)
+            .filter(
+                Payment.booking_id == booking.id,
+                Payment.id != payment.id,
+                Payment.status.in_(["paid", "refunded", "partially_refunded"]),
+            )
+            .first()
+            is not None
+        )
+        if not other_paid:
+            wh_event.outcome = "duplicate"
+            wh_event.processed_at = now
+            db.commit()
+            return {"ok": True, "outcome": "duplicate", "booking_id": booking.id}
+
+        # Superseded attempt settled after another payment already confirmed the booking:
+        # record the captured funds and queue a refund for this duplicate charge without altering booking status.
+        payment.status = "paid"
+        payment.transaction_code = verified.transaction_code
+        payment.paid_at = now
+        payment.gateway_response = verified.raw_data
+        existing_pay_refund = (
+            db.query(Refund)
+            .filter(Refund.payment_id == payment.id, Refund.status != "rejected")
+            .first()
+        )
+        if not existing_pay_refund:
+            db.add(
+                Refund(
+                    booking_id=booking.id,
+                    payment_id=payment.id,
+                    amount=verified.amount,
+                    reason="late_payment",
+                    status="pending",
+                    notes="Thanh toán trùng từ giao dịch trước đó sau khi đơn đã được xác nhận bằng giao dịch khác.",
+                )
+            )
+        wh_event.outcome = "late_payment"
+        wh_event.processed_at = now
+        db.commit()
+        return {"ok": True, "outcome": "late_payment", "booking_id": booking.id}
 
     hold_valid = ensure_utc(booking.hold_expires_at) >= now and not simulate_late
 
@@ -143,7 +166,7 @@ def handle_payment_webhook(
         and customer.status == "active"
         and customer.deleted_at is None
         and tour is not None
-        and tour.status == "published"
+        and tour_honors_holds(db, tour)
         and tour.is_active
         and provider is not None
         and provider.verification_status == "approved"
@@ -217,12 +240,15 @@ def handle_payment_webhook(
         .first()
     )
     if not existing_refund:
-        refund_reason = "late_payment" if not hold_valid else "provider_cancel"
-        refund_notes = (
-            "Thanh toán đến sau khi hết thời gian giữ chỗ 15 phút."
-            if not hold_valid
-            else "Tour hoặc tài khoản đã ngưng hoạt động trong lúc thanh toán đang xử lý."
-        )
+        if not hold_valid:
+            refund_reason = "late_payment"
+            refund_notes = "Thanh toán đến sau khi hết thời gian giữ chỗ 15 phút."
+        elif booking.status == "cancelled" and booking.cancelled_reason == "customer":
+            refund_reason = "customer"
+            refund_notes = "Khách đã hủy đơn trước khi kết quả thanh toán được gửi về."
+        else:
+            refund_reason = "provider_cancel"
+            refund_notes = "Tour hoặc tài khoản đã ngưng hoạt động trong lúc thanh toán đang xử lý."
         booking.refund_amount = verified.amount
         db.add(
             Refund(

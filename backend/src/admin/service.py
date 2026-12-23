@@ -24,6 +24,7 @@ from src.tour.service import (
     serialize_provider,
     serialize_revision,
     serialize_tour,
+    tour_honors_holds,
 )
 
 REJECTED_TOUR_AUTO_DELETE_SECONDS = 10
@@ -438,6 +439,14 @@ def admin_user_action(
         user.email_verified = False
         user.phone_verified = False
 
+        # Past bookings keep their money trail but no longer identify the visitor.
+        for bk in db.query(Booking).filter(Booking.user_id == user.id).all():
+            bk.visitor_name = "Đã xóa"
+            bk.visitor_cccd = ""
+            bk.visitor_phone = ""
+            bk.visitor_email = None
+            bk.companions = []
+
         revoked_sessions = revoke_user_sessions(db, user.id, now=now)
         db.query(UserRole).filter(UserRole.user_id == user.id).delete()
         db.query(Wishlist).filter(Wishlist.user_id == user.id).delete()
@@ -720,7 +729,7 @@ def admin_confirm_booking_payment(
     ):
         raise AppError(409, "BAD_STATE", "Làng nghề đã bị khóa hoặc xóa nên không thể xác nhận đơn.")
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
-    if not tour or tour.status != "published" or not tour.is_active:
+    if not tour or not tour_honors_holds(db, tour) or not tour.is_active:
         raise AppError(409, "BAD_STATE", "Tour không còn hoạt động nên không thể xác nhận đơn.")
     slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     if not slot or slot.status == "cancelled" or ensure_utc(slot.end_at) <= now:

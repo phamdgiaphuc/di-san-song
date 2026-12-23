@@ -35,9 +35,10 @@ export function ActiveBookingCard({
   onNavigate,
   setActiveBookingId,
 }: ActiveBookingCardProps) {
-  const { data, demoPayBooking } = useApp();
+  const { data, demoPayBooking, retryBookingPayment } = useApp();
   const [copied, setCopied] = useState(false);
   const [demoPaying, setDemoPaying] = useState(false);
+  const [retryingPayment, setRetryingPayment] = useState(false);
   const [demoMsg, setDemoMsg] = useState<string | null>(null);
   const [holdExpired, setHoldExpired] = useState(
     () =>
@@ -228,6 +229,31 @@ export function ActiveBookingCard({
               className="w-full"
             >
               Mở Cổng thanh toán xác thực
+            </Button>
+          ) : activeBooking.canRetryPayment ? (
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<RotateCcw className="w-4 h-4" aria-hidden="true" />}
+              disabled={retryingPayment}
+              onClick={async () => {
+                setRetryingPayment(true);
+                setDemoMsg(null);
+                const res = await retryBookingPayment(activeBooking.id);
+                setRetryingPayment(false);
+                if ('error' in res) {
+                  setDemoMsg(res.error);
+                  return;
+                }
+                if (res.orderRef && (!res.paymentUrl || res.paymentUrl.includes('/dev/mock-pay'))) {
+                  onNavigate(`/dev/mock-pay?order_ref=${encodeURIComponent(res.orderRef)}`);
+                } else if (res.paymentUrl && /^https?:\/\//i.test(res.paymentUrl)) {
+                  window.location.assign(res.paymentUrl);
+                }
+              }}
+              className="w-full"
+            >
+              {retryingPayment ? 'Đang tạo giao dịch mới...' : 'Thanh toán lại'}
             </Button>
           ) : (
             <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-xl px-3 py-2.5">

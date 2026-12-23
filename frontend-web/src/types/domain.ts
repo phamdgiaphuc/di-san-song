@@ -166,6 +166,7 @@ export interface Booking {
   slotEndAt?: string;
   orderRef?: string;
   paymentUrl?: string;
+  canRetryPayment?: boolean;
   checkinToken?: string;
   createdAt: string;
   holdExpiresAt: string;

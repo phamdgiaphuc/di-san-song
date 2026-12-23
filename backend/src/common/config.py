@@ -20,7 +20,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_ENV: Literal["dev", "staging", "production", "test"] = "dev"
+    APP_ENV: Literal["dev", "staging", "production", "test"] = "production"
     DATABASE_URL: str = f"sqlite:///{(BACKEND_ROOT / 'disansong.db').as_posix()}"
     # Stage 1 & 2: Optional Read Replica & dedicated Admin DB role URLs.
     # Leave empty to fall back cleanly to DATABASE_URL (with isolated Postgres pools).

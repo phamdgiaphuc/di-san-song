@@ -27,6 +27,7 @@ import {
   getVisibleNavTags,
   isSlotBookableNow,
 } from './workflow';
+import { sanitizeAssistantText } from './chatFormat';
 import type { Booking, PassportStamp, Review, Tour, TourSlot } from '../types/domain';
 
 test('auth normalization & validation helpers work for VN phones, emails, and 12-digit CCCD', () => {
@@ -555,4 +556,67 @@ test('isSlotBookableNow filters started/locked/full/closed slots and calculateBo
     voucherDiscountPercent: 50,
   });
   assert.equal(tiny.finalTotal, 1000);
+});
+
+test('sanitizeAssistantText strips leaked tour_card XML/fences, formats bullets, and preserves comparisons', () => {
+  const raw = [
+    '* **Giá:** 200.000 VNĐ/khách.',
+    '* **Thời lượng:** 120 phút (hủy < 24 giờ hoàn 0%).',
+    '',
+    'Bạn có thể xem thông tin chi tiết và đặt chỗ tại thẻ dưới đây:',
+    '',
+    '<tour_card>',
+    '  <tour_id>99147b84-679e-4040-a784-faf1051db65e</tour_id>',
+    '  <title>Thiết kế nón lá theo phong cách cá nhân</title>',
+    '  <price>200,000 VND</price>',
+    '</tour_card>',
+  ].join('\n');
+
+  const cleaned = sanitizeAssistantText(raw);
+  assert.ok(!cleaned.includes('<tour_card'), 'Must remove <tour_card>');
+  assert.ok(!cleaned.includes('<tour_id'), 'Must remove <tour_id>');
+  assert.ok(!cleaned.includes('99147b84-679e-4040-a784-faf1051db65e'), 'Must remove raw UUID inside card');
+  assert.ok(cleaned.includes('• **Giá:** 200.000 VNĐ/khách.'), 'Must convert * bullet to • without breaking **bold**');
+  assert.ok(cleaned.includes('hủy < 24 giờ hoàn 0%'), 'Must keep legitimate < comparison text');
+
+  // Unclosed streaming tag at tail is suppressed cleanly
+  const streaming = 'Mời bạn bấm thẻ bên dưới:\n\n<tour_card>\n  <tour_id>abc-123';
+  assert.equal(sanitizeAssistantText(streaming), 'Mời bạn bấm thẻ bên dưới:');
+
+  // Fenced JSON/XML tour_card block is stripped
+  const fenced = 'Gợi ý:\n```xml\n<tour_card><tour_id>123</tour_id></tour_card>\n```';
+  assert.equal(sanitizeAssistantText(fenced), 'Gợi ý:');
+
+  // Cross-fence safety: normal code block + Vietnamese prose before a leaked closed/unclosed fence stays intact
+  const crossFence = [
+    'Mã mẫu:',
+    '```',
+    'DSS-123456',
+    '```',
+    'Nội dung tiếng Việt quan trọng cần giữ lại.',
+    '```json',
+    '{"tour_id": "abc-123"}',
+    '```',
+  ].join('\n');
+  const cleanedCross = sanitizeAssistantText(crossFence);
+  assert.ok(cleanedCross.includes('DSS-123456'), 'Must preserve earlier harmless fence');
+  assert.ok(
+    cleanedCross.includes('Nội dung tiếng Việt quan trọng cần giữ lại.'),
+    'Must preserve prose between fences'
+  );
+  assert.ok(!cleanedCross.includes('tour_id'), 'Must still strip leaked json fence');
+
+  const crossUnclosed = [
+    'Mã mẫu:',
+    '```',
+    'DSS-999999',
+    '```',
+    'Vẫn giữ nguyên dòng này.',
+    '```json',
+    '{"tour_id": "abc-123"',
+  ].join('\n');
+  const cleanedUnclosed = sanitizeAssistantText(crossUnclosed);
+  assert.ok(cleanedUnclosed.includes('DSS-999999'), 'Must preserve earlier harmless fence when tail is unclosed');
+  assert.ok(cleanedUnclosed.includes('Vẫn giữ nguyên dòng này.'), 'Must preserve prose before unclosed leaked fence');
+  assert.ok(!cleanedUnclosed.includes('tour_id'), 'Must strip unclosed leaked tail fence');
 });

@@ -280,6 +280,7 @@ export function JourneyPage({
     cancelBookingByUser,
     rescheduleBooking,
     demoPayBooking,
+    retryBookingPayment,
     submitReview,
   } = useApp();
 
@@ -294,6 +295,7 @@ export function JourneyPage({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [zoomQrBooking, setZoomQrBooking] = useState<Booking | null>(null);
   const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
+  const [retryingPaymentId, setRetryingPaymentId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const busyBookingRef = useRef(false);
@@ -917,6 +919,37 @@ export function JourneyPage({
                         <CreditCard className="w-3.5 h-3.5" />
                         <span>Thanh toán ngay</span>
                         <ExternalLink className="w-3 h-3" />
+                      </button>
+                    )}
+
+                    {bk.status === 'pending' && !holdExpired && !bk.paymentUrl && bk.canRetryPayment && (
+                      <button
+                        type="button"
+                        disabled={retryingPaymentId === bk.id}
+                        onClick={async () => {
+                          setRetryingPaymentId(bk.id);
+                          setFeedback(null);
+                          const res = await retryBookingPayment(bk.id);
+                          setRetryingPaymentId((cur) => (cur === bk.id ? null : cur));
+                          if ('error' in res) {
+                            setFeedback({ ok: false, text: res.error });
+                            return;
+                          }
+                          if (
+                            res.orderRef &&
+                            (!res.paymentUrl || res.paymentUrl.includes('/dev/mock-pay'))
+                          ) {
+                            onNavigate(`/dev/mock-pay?order_ref=${encodeURIComponent(res.orderRef)}`);
+                          } else if (res.paymentUrl && /^https?:\/\//i.test(res.paymentUrl)) {
+                            window.location.assign(res.paymentUrl);
+                          }
+                        }}
+                        className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>
+                          {retryingPaymentId === bk.id ? 'Đang tạo giao dịch...' : 'Thanh toán lại'}
+                        </span>
                       </button>
                     )}
 

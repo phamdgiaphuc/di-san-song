@@ -19,6 +19,7 @@ from src.common.errors import AppError
 from src.common.models import get_config_value
 from src.common.telemetry import trace_span
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
+from src.notification.service import sync_booking_reminder
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import Review
 from src.passport.service import validate_voucher_for_user
@@ -28,7 +29,7 @@ from src.payment.service import get_refund_percent_for_hours
 from src.security.checkin_qr import sign_checkin_token
 from src.security.pii import mask_cccd, mask_email, mask_phone
 from src.tour.models import Provider, Tour, TourSession
-from src.tour.service import release_seats, reserve_seats
+from src.tour.service import release_seats, reserve_seats, tour_honors_holds
 
 from .models import Booking
 from .state_machine import (
@@ -39,6 +40,7 @@ from .state_machine import (
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 MAX_RESCHEDULES_PER_BOOKING = 2
+MAX_PAYMENT_ATTEMPTS_PER_BOOKING = 5
 
 
 def _generate_unique_booking_code(db: Session) -> str:
@@ -155,6 +157,13 @@ def _build_booking_dict(
     ):
         payment_url = latest_payment.payment_url
 
+    can_retry_payment = bool(
+        include_payment_url
+        and b.status == "pending"
+        and ensure_utc(b.hold_expires_at) > now
+        and (latest_payment is None or latest_payment.status == "failed")
+    )
+
     visitor_cccd = b.visitor_cccd
     visitor_phone = b.visitor_phone
     visitor_email = b.visitor_email
@@ -206,6 +215,7 @@ def _build_booking_dict(
         "slot_end_at": to_utc_iso(session.end_at) if session else None,
         "order_ref": latest_payment.order_ref if latest_payment else None,
         "payment_url": payment_url,
+        "can_retry_payment": can_retry_payment,
         "checkin_token": checkin_token,
         "hold_expires_at": to_utc_iso(b.hold_expires_at),
         "paid_at": to_utc_iso(b.paid_at),
@@ -796,7 +806,7 @@ def cancel_booking_by_user(
     if refund_amount > 0:
         msg = f"Đã hủy đơn {booking.code} và tạo yêu cầu hoàn {refund_amount:,} đ ({refund_percent}%)."
     elif old_status == "confirmed":
-        msg = f"Đã hủy đơn {booking.code}. Do hủy dưới 24 giờ trước giờ học nên không hoàn tiền (0%) theo chính sách; đã trả lại {booking.guest_count} chỗ trống."
+        msg = f"Đã hủy đơn {booking.code}. Theo chính sách hủy, đơn này không được hoàn tiền (0%); đã trả lại {booking.guest_count} chỗ trống."
     else:
         msg = f"Đã hủy đơn chờ thanh toán {booking.code} và trả lại {booking.guest_count} chỗ trống."
     return {
@@ -834,7 +844,7 @@ def reschedule_booking_by_user(
     if ensure_utc(new_slot.start_at) <= now:
         raise AppError(409, "SLOT_UNAVAILABLE", "Suất mới đã bắt đầu hoặc đã qua.")
     new_tour = db.query(Tour).filter(Tour.id == new_slot.tour_id).first()
-    if not new_tour or new_tour.status != "published" or not new_tour.is_active:
+    if not new_tour or not tour_honors_holds(db, new_tour) or not new_tour.is_active:
         raise AppError(409, "BAD_STATE", "Trải nghiệm hiện không mở đặt chỗ.")
     provider = db.query(Provider).filter(Provider.id == new_tour.provider_id).first()
     prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
@@ -904,6 +914,14 @@ def reschedule_booking_by_user(
             "Đơn đặt suất vừa thay đổi trạng thái, vui lòng tải lại và thử lại.",
         )
     release_seats(db, old_slot_id, booking.guest_count)
+    if old_status == "confirmed":
+        sync_booking_reminder(
+            db,
+            booking_id=booking.id,
+            user_id=booking.user_id,
+            booking_code=booking.code,
+            new_start_at=new_slot.start_at,
+        )
     write_audit_log(
         db,
         actor_id=user_id,
@@ -926,5 +944,140 @@ def reschedule_booking_by_user(
         "message": f"Đã đổi lịch đơn {booking.code} sang {new_slot.start_time} · {new_slot.date}.",
         "booking": serialize_booking(db, booking, include_checkin_token=True, include_payment_url=True),
     }
+
+
+def retry_booking_payment(
+    db: Session, *, booking_id: str, user_id: str
+) -> tuple[dict[str, Any], bool]:
+    """Create a fresh Payment attempt for a pending booking whose previous attempt failed."""
+    from src.scheduler.jobs import expire_booking_if_past_hold
+
+    booking = db.query(Booking).filter(Booking.id == booking_id).first()
+    if not booking:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
+    if booking.user_id != user_id:
+        raise AppError(403, "NOT_OWNER", "Bạn không có quyền thanh toán đơn của người khác.")
+
+    if expire_booking_if_past_hold(db, booking):
+        relay_pending_events(db)
+        db.commit()
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã quá hạn giữ chỗ và đã bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và đặt mới.",
+        )
+
+    now = utc_now()
+    if booking.status == "expired" or (
+        booking.status == "pending" and ensure_utc(booking.hold_expires_at) <= now
+    ):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Đơn đặt suất đã hết hạn giữ chỗ và đã bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và đặt mới.",
+        )
+    if booking.status != "pending":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Chỉ có thể thanh toán lại cho đơn đang chờ thanh toán (trạng thái hiện tại: {booking.status}).",
+        )
+
+    tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
+    if not tour or not tour_honors_holds(db, tour) or not tour.is_active:
+        raise AppError(409, "BAD_STATE", "Trải nghiệm không còn hoạt động để thanh toán.")
+
+    provider = db.query(Provider).filter(Provider.id == booking.provider_id).first()
+    prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if (
+        not provider
+        or provider.verification_status != "approved"
+        or not provider.is_active
+        or not prov_owner
+        or prov_owner.status != "active"
+        or prov_owner.deleted_at is not None
+    ):
+        raise AppError(409, "BAD_STATE", "Làng nghề đã ngừng hoạt động nên không thể thanh toán.")
+
+    slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
+    if not slot or slot.status == "cancelled" or ensure_utc(slot.start_at) <= now:
+        raise AppError(409, "SLOT_UNAVAILABLE", "Suất trải nghiệm đã bắt đầu hoặc đã bị hủy.")
+
+    payments = (
+        db.query(Payment)
+        .filter(Payment.booking_id == booking.id)
+        .order_by(Payment.created_at.desc())
+        .all()
+    )
+    if any(p.status in ("paid", "refunded", "partially_refunded") for p in payments):
+        raise AppError(409, "BAD_STATE", "Đơn đặt suất này đã được thanh toán.")
+    if any(p.status == "pending" for p in payments):
+        return serialize_booking(db, booking, include_payment_url=True), False
+    if len(payments) >= MAX_PAYMENT_ATTEMPTS_PER_BOOKING:
+        raise AppError(
+            429,
+            "RATE_LIMITED",
+            f"Bạn đã thử thanh toán lại quá {MAX_PAYMENT_ATTEMPTS_PER_BOOKING} lần cho đơn này.",
+        )
+
+    order_ref = f"ORD-{uuid.uuid4().hex[:16].upper()}"
+    adapter = get_payment_adapter()
+    try:
+        pay_res = adapter.create_payment(
+            order_ref=order_ref,
+            amount=booking.total_price,
+            currency=booking.currency or "VND",
+            return_url="/bookings/return",
+            expires_at=ensure_utc(booking.hold_expires_at),
+        )
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(502, "PAYMENT_FAILED", "Không thể khởi tạo giao dịch thanh toán lại.") from exc
+
+    # Re-validate booking & existing attempts (locking booking row on Postgres to serialize retries).
+    bk_q = db.query(Booking).filter(Booking.id == booking.id)
+    if db.get_bind().dialect.name == "postgresql":
+        bk_q = bk_q.with_for_update()
+    locked_booking = bk_q.first()
+    now_after = utc_now()
+    if (
+        not locked_booking
+        or locked_booking.status != "pending"
+        or ensure_utc(locked_booking.hold_expires_at) <= now_after
+    ):
+        raise AppError(409, "BAD_STATE", "Đơn đặt suất không còn ở trạng thái chờ thanh toán.")
+
+    current_payments = (
+        db.query(Payment)
+        .filter(Payment.booking_id == locked_booking.id)
+        .order_by(Payment.created_at.desc())
+        .all()
+    )
+    if any(p.status in ("paid", "refunded", "partially_refunded") for p in current_payments):
+        raise AppError(409, "BAD_STATE", "Đơn đặt suất này đã được thanh toán.")
+    if any(p.status == "pending" for p in current_payments):
+        return serialize_booking(db, locked_booking, include_payment_url=True), False
+
+    pay_created_at = now_after
+    if current_payments:
+        latest_ts = ensure_utc(current_payments[0].created_at)
+        if pay_created_at <= latest_ts:
+            pay_created_at = latest_ts + timedelta(milliseconds=1)
+
+    new_payment = Payment(
+        booking_id=locked_booking.id,
+        gateway=adapter.gateway_name,
+        order_ref=order_ref,
+        amount=locked_booking.total_price,
+        currency=locked_booking.currency or "VND",
+        status="pending",
+        payment_url=pay_res.payment_url,
+        created_at=pay_created_at,
+    )
+    db.add(new_payment)
+    db.commit()
+    db.refresh(locked_booking)
+    return serialize_booking(db, locked_booking, include_payment_url=True), True
 
 

@@ -121,6 +121,7 @@ export function mapBooking(raw: any): Booking {
     slotEndAt: raw.slot_end_at || undefined,
     orderRef: raw.order_ref || undefined,
     paymentUrl: raw.payment_url || undefined,
+    canRetryPayment: Boolean(raw.can_retry_payment),
     checkinToken: raw.checkin_token || undefined,
     createdAt: raw.created_at,
     holdExpiresAt: raw.hold_expires_at,
@@ -180,7 +181,7 @@ export function mapPassportSummary(raw: any): PassportSummary {
       title: s.title,
       village: s.village,
       craft: s.craft,
-      geoVerified: Boolean(s.geo_verified ?? true),
+      geoVerified: Boolean(s.geo_verified ?? false),
       stampedAt: s.stamped_at,
     })),
   };

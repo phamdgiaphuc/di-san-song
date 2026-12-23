@@ -75,7 +75,7 @@ export function MockPayPage({
   orderRef: string;
   onNavigate: (to: string) => void;
 }) {
-  const { refreshAll } = useApp();
+  const { currentUser, refreshAll, retryBookingPayment } = useApp();
   const [info, setInfo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +89,11 @@ export function MockPayPage({
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError(null);
+    setResultMsg(null);
+    setResultOutcome(null);
+    setHoldExpired(false);
     (async () => {
       try {
         const res = await apiFetch(`/api/v1/dev/mock-gateway/${encodeURIComponent(orderRef)}`, {
@@ -137,6 +142,12 @@ export function MockPayPage({
         Boolean(info.hold_expires_at) &&
         new Date(info.hold_expires_at).getTime() <= Date.now()));
   const isAlreadyConfirmed = info?.booking_status === 'confirmed';
+  const isPaymentFailed =
+    Boolean(info) &&
+    !isAlreadyConfirmed &&
+    !isLockedExpired &&
+    info.booking_status === 'pending' &&
+    info.payment_status === 'failed';
   const isClosedUnpayable =
     Boolean(info) &&
     !isAlreadyConfirmed &&
@@ -151,7 +162,7 @@ export function MockPayPage({
       : null;
 
   const triggerOutcome = async (status: 'PAID' | 'FAILED', simulateLate = false) => {
-    if (busyRef.current || isClosedUnpayable || isAlreadyConfirmed) return;
+    if (busyRef.current || isClosedUnpayable || isAlreadyConfirmed || isPaymentFailed) return;
     if (
       info?.hold_expires_at &&
       new Date(info.hold_expires_at).getTime() <= Date.now()
@@ -190,8 +201,34 @@ export function MockPayPage({
     }
   };
 
+  const handleRetryPayment = async () => {
+    if (busyRef.current || !info?.booking_id) return;
+    if (!currentUser) {
+      onNavigate('/journey');
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await retryBookingPayment(info.booking_id);
+      if ('error' in res) {
+        setError(res.error);
+        return;
+      }
+      if (res.orderRef && (!res.paymentUrl || res.paymentUrl.includes('/dev/mock-pay'))) {
+        onNavigate(`/dev/mock-pay?order_ref=${encodeURIComponent(res.orderRef)}`);
+      } else if (res.paymentUrl && /^https?:\/\//i.test(res.paymentUrl)) {
+        window.location.assign(res.paymentUrl);
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
   const qrTripleClick = useTripleClick(() => {
-    if (!busy && !resultMsg && !isClosedUnpayable && !isAlreadyConfirmed) {
+    if (!busy && !resultMsg && !isClosedUnpayable && !isAlreadyConfirmed && !isPaymentFailed) {
       void triggerOutcome('PAID', false);
     }
   });
@@ -351,13 +388,11 @@ export function MockPayPage({
                     <div className="flex flex-col sm:flex-row gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setResultMsg(null);
-                          setResultOutcome(null);
-                        }}
-                        className="flex-1 min-h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                        disabled={busy}
+                        onClick={() => void handleRetryPayment()}
+                        className="flex-1 min-h-11 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                       >
-                        Thử thanh toán lại
+                        {busy ? 'Đang tạo giao dịch mới...' : 'Tạo giao dịch mới & Thanh toán lại'}
                       </button>
                       <button
                         type="button"
@@ -384,6 +419,40 @@ export function MockPayPage({
                   >
                     Xem vé QR trong Hành trình của tôi →
                   </button>
+                </div>
+              ) : isPaymentFailed ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-danger-border bg-danger-soft/90 p-5 text-sm space-y-4"
+                >
+                  <div className="flex items-start gap-2.5 text-danger">
+                    <XCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-bold">Giao dịch này đã thất bại</p>
+                      <p className="text-xs text-ink-body leading-relaxed">
+                        Đơn đặt chỗ vẫn đang được giữ chỗ trong thời hạn. Hãy tạo giao dịch mới để
+                        thanh toán lại (liên kết cũ không thể tái sử dụng).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRetryPayment()}
+                      className="flex-1 min-h-11 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>{busy ? 'Đang tạo giao dịch mới...' : 'Thanh toán lại'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/journey')}
+                      className="min-h-11 px-4 rounded-xl border border-border bg-surface hover:border-accent text-ink text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Về Hành trình
+                    </button>
+                  </div>
                 </div>
               ) : isClosedUnpayable ? (
                 <div

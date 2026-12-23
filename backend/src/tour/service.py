@@ -499,6 +499,24 @@ def apply_tour_changes(db: Session, tour: Tour, changes: dict[str, Any]) -> None
 REVISION_GATED_STATUSES = ("published", "suspended")
 
 
+def tour_honors_holds(db: Session, tour: Tour) -> bool:
+    """True for published tours, including ones hidden only while an edit awaits Admin review."""
+    if tour.status == "published":
+        return True
+    if tour.status != "pending_review":
+        return False
+    return (
+        db.query(TourRevision.id)
+        .filter(
+            TourRevision.tour_id == tour.id,
+            TourRevision.status == "pending",
+            TourRevision.previous_status == "published",
+        )
+        .first()
+        is not None
+    )
+
+
 def update_provider_tour(
     db: Session, provider: Provider, tour_id: str, body: Any
 ) -> dict[str, Any]:
