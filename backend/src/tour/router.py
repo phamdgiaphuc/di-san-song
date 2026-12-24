@@ -28,6 +28,7 @@ from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cach
 from src.common.config import get_settings
 from src.common.db import get_db, get_read_db
 from src.common.errors import AppError
+from src.common.rate_limit import rate_limiter
 from src.common.telemetry import mark_cache_status
 
 from .deletion import purge_expired_rejected_tours
@@ -417,6 +418,13 @@ async def upload_image(
 
     Serverless: Vercel Blob (filesystem is ephemeral). Local dev: disk under UPLOADS_DIR.
     """
+    principal, _provider = _ctx
+    rate_limiter.hit(
+        f"upload_img:{principal.user.id}",
+        limit=30,
+        window_seconds=600,
+        message="Bạn tải ảnh lên quá nhanh. Vui lòng thử lại sau ít phút.",
+    )
     ext = Path(file.filename or "upload.jpg").suffix.lower()
     if ext not in ALLOWED_IMAGE_EXTS:
         raise AppError(422, "VALIDATION_ERROR", "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.")

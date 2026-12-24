@@ -120,11 +120,19 @@ def test_extract_client_ip_serverless_edge_headers_and_non_serverless_spoof_guar
     )
     assert auth_deps.extract_client_ip(req_vercel) == "203.0.113.42"
 
+    # x-real-ip is NOT trusted by default in serverless mode (prevents spoofing outside Vercel)
     req_real_ip = _make_request(
         peer_ip="10.0.0.99",
         headers={"x-real-ip": "198.51.100.7"},
     )
-    assert auth_deps.extract_client_ip(req_real_ip) == "198.51.100.7"
+    assert auth_deps.extract_client_ip(req_real_ip) == "10.0.0.99"
+
+    # Empty SERVERLESS_TRUSTED_IP_HEADERS fails closed to TCP peer IP
+    closed_settings = Settings(
+        _env_file=None, APP_ENV="dev", SERVERLESS=True, SERVERLESS_TRUSTED_IP_HEADERS=""
+    )
+    monkeypatch.setattr(auth_deps, "get_settings", lambda: closed_settings)
+    assert auth_deps.extract_client_ip(req_vercel) == "10.0.0.99"
 
     # When SERVERLESS=False, untrusted peer cannot spoof via x-vercel-forwarded-for
     local_settings = Settings(_env_file=None, APP_ENV="dev", SERVERLESS=False)
@@ -555,10 +563,10 @@ def test_checkin_qr_rejects_non_ec_key_with_type_error():
 
 def test_admin_app_mounts_uploads_static_files(test_env):
     adm = test_env["admin"]
-    # StaticFiles returns 404 (not 405/routing error) for nonexistent file under /uploads
+    # Hardened /uploads/{filename} route returns 404 for nonexistent image and enforces IP gate
     res = adm.get("/uploads/nonexistent-check.jpg")
     assert res.status_code == 404
-    assert any(getattr(r, "path", None) == "/uploads" for r in adm.app.routes)
+    assert any(getattr(r, "path", None) == "/uploads/{filename}" for r in adm.app.routes)
 
 
 def test_submit_review_maps_integrity_error_to_409(test_env, monkeypatch):

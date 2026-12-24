@@ -48,44 +48,97 @@ export function clearAdminSession() {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+export type AdminFetchOptions = RequestInit & {
+  skipAuth?: boolean;
+  /** Request timeout in milliseconds; pass `null` to disable. */
+  timeoutMs?: number | null;
+};
+
+function buildTimeoutSignal(
+  existing?: AbortSignal | null,
+  timeoutMs: number | null | undefined = DEFAULT_REQUEST_TIMEOUT_MS
+): { signal?: AbortSignal; cleanup: () => void } {
+  if (timeoutMs === null || timeoutMs <= 0) {
+    return { signal: existing ?? undefined, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(existing?.reason);
+  if (existing) {
+    if (existing.aborted) {
+      controller.abort(existing.reason);
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    existing.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (existing) existing.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
 export async function adminFetch<T = any>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {}
+  options: AdminFetchOptions = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type') && options.body) {
+  const { skipAuth, timeoutMs, signal: externalSignal, ...restOptions } = options;
+  const headers = new Headers(restOptions.headers || {});
+  if (!headers.has('Content-Type') && restOptions.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (!options.skipAuth) {
+  if (!skipAuth) {
     const { token } = getAdminSession();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
   }
-  const res = await fetch(path, { ...options, headers });
-  if (!res.ok) {
-    let body: any = {};
+  const { signal, cleanup } = buildTimeoutSignal(externalSignal, timeoutMs);
+  try {
+    const res = await fetch(path, { ...restOptions, headers, signal });
+    if (!res.ok) {
+      let body: any = {};
+      try {
+        body = await res.json();
+      } catch {
+        body = {};
+      }
+      if (res.status === 401 && !skipAuth) {
+        clearAdminSession();
+        onAdminUnauthorized?.();
+      }
+      throw new AdminApiError(
+        res.status,
+        body.code || 'INTERNAL_ERROR',
+        body.message || `Admin API lỗi (${res.status}).`,
+        body.details || {}
+      );
+    }
+    if (res.status === 204) {
+      return {} as T;
+    }
+    const ct = res.headers.get('Content-Type') || '';
+    if (ct.includes('text/csv')) {
+      return (await res.text()) as unknown as T;
+    }
     try {
-      body = await res.json();
+      return (await res.json()) as T;
     } catch {
-      body = {};
+      throw new AdminApiError(
+        res.status,
+        'INVALID_RESPONSE',
+        'Phản hồi Admin API không đúng định dạng JSON.'
+      );
     }
-    if (res.status === 401 && !options.skipAuth) {
-      clearAdminSession();
-      onAdminUnauthorized?.();
-    }
-    throw new AdminApiError(
-      res.status,
-      body.code || 'INTERNAL_ERROR',
-      body.message || `Admin API lỗi (${res.status}).`,
-      body.details || {}
-    );
+  } finally {
+    cleanup();
   }
-  const ct = res.headers.get('Content-Type') || '';
-  if (ct.includes('text/csv')) {
-    return (await res.text()) as unknown as T;
-  }
-  return res.json() as Promise<T>;
 }
 
 export function formatVND(amount: number): string {

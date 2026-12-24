@@ -146,8 +146,9 @@ def admin_list_refunds(
     status: str | None = Query(default=None),
     limit: int | None = Query(default=None, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_read_db),
+    audit_db: Session = Depends(get_admin_db),
 ):
     q = db.query(Refund)
     if status:
@@ -184,6 +185,17 @@ def admin_list_refunds(
         item["booking_code"] = b_info[0] if b_info else ""
         item["visitor_name"] = b_info[1] if b_info else ""
         out.append(item)
+    write_audit_log(
+        audit_db,
+        actor_id=principal.user.id,
+        action="READ_PII",
+        entity_type="refund_list",
+        is_pii_read=True,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+        metadata_json={"count": len(out), "status": status, "limit": limit, "offset": offset},
+    )
+    audit_db.commit()
     return {"data": out, "total": total, "large_threshold_vnd": threshold}
 
 

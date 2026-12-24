@@ -4,6 +4,7 @@ import time
 from collections import deque
 
 from src.common.cache import cache_store
+from src.common.config import get_settings
 from src.common.errors import AppError
 
 logger = logging.getLogger("disansong.rate_limit")
@@ -56,7 +57,13 @@ class SlidingWindowRateLimiter:
             except AppError:
                 raise
             except Exception as exc:
-                logger.debug("distributed rate_limit.check fallback: %s", exc)
+                logger.warning("distributed rate_limit.check fallback: %s", exc)
+                if get_settings().rate_limit_fail_closed:
+                    raise AppError(
+                        503,
+                        "SERVICE_UNAVAILABLE",
+                        "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
+                    ) from exc
 
         now = time.monotonic()
         cutoff = now - window_seconds
@@ -76,7 +83,7 @@ class SlidingWindowRateLimiter:
                 cache_store.rate_incr(self._window_key(key, window_seconds), window_seconds)
                 return
             except Exception as exc:
-                logger.debug("distributed rate_limit.record fallback: %s", exc)
+                logger.warning("distributed rate_limit.record fallback: %s", exc)
 
         now = time.monotonic()
         cutoff = now - window_seconds
@@ -98,7 +105,13 @@ class SlidingWindowRateLimiter:
             except AppError:
                 raise
             except Exception as exc:
-                logger.debug("distributed rate_limit.hit fallback: %s", exc)
+                logger.warning("distributed rate_limit.hit fallback: %s", exc)
+                if get_settings().rate_limit_fail_closed:
+                    raise AppError(
+                        503,
+                        "SERVICE_UNAVAILABLE",
+                        "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
+                    ) from exc
 
         now = time.monotonic()
         cutoff = now - window_seconds
@@ -117,7 +130,7 @@ class SlidingWindowRateLimiter:
             try:
                 cache_store.rate_delete(self._window_key(key, window_seconds))
             except Exception as exc:
-                logger.debug("distributed rate_limit.clear fallback: %s", exc)
+                logger.warning("distributed rate_limit.clear fallback: %s", exc)
         with self._lock:
             self._buckets.pop(key, None)
             self._bucket_expiry.pop(key, None)

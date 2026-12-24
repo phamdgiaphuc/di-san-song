@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -40,7 +40,14 @@ function getClientSubTier(level?: string, totalStamps = 0): 'Đồng' | 'Bạc' 
 export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, aiStatus } = useApp();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const stampsCount = data.passport?.stamps?.length || 0;
   useEffect(() => {
@@ -89,7 +96,11 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
   const copyVoucher = (code: string) => {
     navigator.clipboard?.writeText(code).catch(() => undefined);
     setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedCode(null);
+    }, 1800);
   };
 
   const scrollToMissions = () => {

@@ -73,7 +73,7 @@ def verify_checkin_token(token: str) -> dict[str, Any]:
     try:
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
-        if kid and kid != settings.CHECKIN_KEY_ID:
+        if not kid or kid != settings.CHECKIN_KEY_ID:
             raise AppError(400, "VALIDATION_ERROR", "Khóa ký mã QR không hợp lệ.")
         pub_pem = _get_public_key_pem()
         payload = jwt.decode(token, pub_pem, algorithms=["ES256"])

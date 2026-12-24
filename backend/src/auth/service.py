@@ -494,12 +494,29 @@ def refresh_public_session(
         .filter(
             AuthSession.refresh_hash == r_hash,
             AuthSession.kind == "user",
-            AuthSession.revoked_at.is_(None),
         )
         .first()
     )
     if not session:
         raise AppError(401, "UNAUTHORIZED", "Refresh token không hợp lệ hoặc đã bị thu hồi.")
+    if session.revoked_at is not None:
+        # Refresh-token replay detected: revoke the entire session family for this user.
+        revoke_user_sessions(db, session.user_id)
+        write_audit_log(
+            db,
+            actor_id=session.user_id,
+            action="REFRESH_TOKEN_REPLAY",
+            entity_type="auth_session",
+            entity_id=session.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
+        raise AppError(
+            401,
+            "UNAUTHORIZED",
+            "Phát hiện dùng lại refresh token đã thu hồi. Toàn bộ phiên đăng nhập đã bị khóa.",
+        )
     if ensure_utc(session.expires_at) < utc_now():
         raise AppError(401, "UNAUTHORIZED", "Refresh token đã hết hạn.")
 
@@ -514,16 +531,35 @@ def refresh_public_session(
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Tài khoản không khả dụng.")
 
-    # Rotate refresh token atomically so concurrent refresh calls cannot mint duplicate sessions
+    if get_settings().APP_ENV == "production" and not user.email_verified:
+        raise AppError(
+            403,
+            "NOT_VERIFIED",
+            "Vui lòng xác thực tài khoản qua mã OTP trước khi làm mới phiên đăng nhập.",
+        )
+
+    # Rotate refresh token atomically so concurrent refresh calls cannot mint duplicate sessions.
+    # Keep refresh_hash on the rotated row so subsequent replay can trigger family revocation.
     now = utc_now()
     claim = db.execute(
         update(AuthSession)
         .where(AuthSession.id == session.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=now, refresh_hash=None)
+        .values(revoked_at=now)
         .execution_options(synchronize_session=False)
     )
     if claim.rowcount != 1:
         db.rollback()
+        revoke_user_sessions(db, session.user_id)
+        write_audit_log(
+            db,
+            actor_id=session.user_id,
+            action="REFRESH_TOKEN_REPLAY",
+            entity_type="auth_session",
+            entity_id=session.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
         raise AppError(401, "UNAUTHORIZED", "Refresh token đã được sử dụng hoặc đã bị thu hồi.")
     tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
     db.commit()
@@ -595,6 +631,9 @@ def login_admin_user(
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")
+
+    if get_settings().APP_ENV == "production" and not user.email_verified:
+        raise AppError(403, "NOT_VERIFIED", "Tài khoản Admin chưa xác thực email.")
 
     roles = get_user_roles(db, user.id)
     if not any(r in ADMIN_ROLES for r in roles):

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -54,6 +55,8 @@ class Settings(BaseSettings):
     TIMING_HEADERS_ENABLED: bool = True
     SLOW_REQUEST_THRESHOLD_MS: int = 500
     SLOW_QUERY_COUNT_THRESHOLD: int = 25
+    # None -> auto: True in production (fail closed with 503 if distributed limiter fails), False elsewhere.
+    RATE_LIMIT_FAIL_CLOSED: bool | None = None
 
     PAYMENT_GATEWAY: Literal["mock", "momo", "zalopay", "vnpay"] = "mock"
     # None -> auto: allowed in dev/test/staging when PAYMENT_GATEWAY='mock'; always False in production.
@@ -78,6 +81,9 @@ class Settings(BaseSettings):
 
     ADMIN_ALLOWED_CIDRS: str = "127.0.0.1/32,::1/128"
     TRUSTED_PROXY_CIDRS: str = "127.0.0.1/32,::1/128"
+    # Comma-separated platform-sanitized IP headers trusted when SERVERLESS=true.
+    # Excludes spoofable x-real-ip by default; set empty to fail closed to peer IP.
+    SERVERLESS_TRUSTED_IP_HEADERS: str = "x-vercel-forwarded-for"
 
     PUBLIC_WEB_URL: str = "http://localhost:3000"
     ADMIN_WEB_URL: str = "http://localhost:3001"
@@ -107,6 +113,12 @@ class Settings(BaseSettings):
         return not self.SERVERLESS
 
     @property
+    def rate_limit_fail_closed(self) -> bool:
+        if self.RATE_LIMIT_FAIL_CLOSED is not None:
+            return bool(self.RATE_LIMIT_FAIL_CLOSED)
+        return self.APP_ENV == "production"
+
+    @property
     def demo_pay_allowed(self) -> bool:
         if self.APP_ENV == "production" or self.PAYMENT_GATEWAY != "mock":
             return False
@@ -126,6 +138,7 @@ class Settings(BaseSettings):
             raise ValueError("PAYMENT_GATEWAY='mock' is forbidden in production.")
         if self.APP_ENV in STRICT_ENVS:
             self._require_strong_secrets()
+            self._validate_cors_origins()
             if self.SERVERLESS and len(self.JOBS_SECRET) < MIN_SECRET_LENGTH:
                 raise ValueError(
                     f"JOBS_SECRET is required (>= {MIN_SECRET_LENGTH} chars) when SERVERLESS=true in {self.APP_ENV}."
@@ -169,6 +182,32 @@ class Settings(BaseSettings):
             problems.append("ADMIN_JWT_SECRET_KEY must differ from JWT_SECRET_KEY")
         if problems:
             raise ValueError(f"Unsafe secrets for APP_ENV={self.APP_ENV}: " + "; ".join(problems))
+
+    def _validate_cors_origins(self) -> None:
+        """Reject wildcard, malformed, or non-HTTPS public origins in staging/production."""
+        problems: list[str] = []
+        localhost_hosts = {"localhost", "127.0.0.1", "::1"}
+        for name in ("PUBLIC_WEB_URL", "ADMIN_WEB_URL"):
+            raw = (getattr(self, name) or "").strip()
+            if not raw or "*" in raw:
+                problems.append(f"{name} must not be empty or contain wildcards")
+                continue
+            parsed = urlparse(raw)
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.netloc
+                or not parsed.hostname
+                or parsed.path
+                or parsed.params
+                or parsed.query
+                or parsed.fragment
+            ):
+                problems.append(f"{name} must be an exact origin (http(s)://host[:port])")
+                continue
+            if parsed.hostname not in localhost_hosts and parsed.scheme != "https":
+                problems.append(f"{name} must use https in APP_ENV={self.APP_ENV}")
+        if problems:
+            raise ValueError(f"Unsafe CORS origins for APP_ENV={self.APP_ENV}: " + "; ".join(problems))
 
 
 def _load_or_create_dev_ec_key() -> str:

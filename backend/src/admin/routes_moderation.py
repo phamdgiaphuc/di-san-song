@@ -43,6 +43,7 @@ def admin_list_providers(
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_read_db),
+    audit_db: Session = Depends(get_admin_db),
 ):
     q = (
         db.query(Provider, User)
@@ -65,6 +66,17 @@ def admin_list_providers(
         item = serialize_provider(p, include_private=True)
         item["user_status"] = u.status
         out.append(item)
+    write_audit_log(
+        audit_db,
+        actor_id=principal.user.id,
+        action="READ_PII",
+        entity_type="provider_list",
+        is_pii_read=True,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+        metadata_json={"count": len(out), "status": status, "limit": limit, "offset": offset},
+    )
+    audit_db.commit()
     return {"data": out, "total": total}
 
 

@@ -1,18 +1,18 @@
-# Optional infrastructure stack for production/staging parity.
+# Optional infrastructure stack for LOCAL development only (NOT for production exposure).
 # Local demo runs out-of-the-box using SQLite without Docker.
 services:
   postgres:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: disansong
-      POSTGRES_PASSWORD: disansong_dev_password
-      POSTGRES_DB: disansong
+      POSTGRES_USER: ${POSTGRES_USER:-disansong}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-disansong_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-disansong}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U disansong"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-disansong}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -20,23 +20,23 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin_dev
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_dev}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - miniodata:/data
 

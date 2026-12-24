@@ -131,7 +131,7 @@ function AppRouter() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const url = new URL(locationStr, 'http://localhost');
+  const url = new URL(locationStr, window.location.origin);
   const pathname = url.pathname;
   const searchParams = url.searchParams;
 

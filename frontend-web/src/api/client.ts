@@ -142,16 +142,53 @@ async function requestNewAccessToken(): Promise<string | null> {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+export type FetchWithAuthOptions = RequestInit & {
+  skipAuth?: boolean;
+  /** Request timeout in milliseconds; pass `null` to disable (e.g. SSE streams). */
+  timeoutMs?: number | null;
+};
+
+function buildTimeoutSignal(
+  existing?: AbortSignal | null,
+  timeoutMs: number | null | undefined = DEFAULT_REQUEST_TIMEOUT_MS
+): { signal?: AbortSignal; cleanup: () => void } {
+  if (timeoutMs === null || timeoutMs <= 0) {
+    return { signal: existing ?? undefined, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(existing?.reason);
+  if (existing) {
+    if (existing.aborted) {
+      controller.abort(existing.reason);
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    existing.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (existing) existing.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
 export async function fetchWithAuth(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {}
+  options: FetchWithAuthOptions = {}
 ): Promise<Response> {
-  const headers = new Headers(options.headers || {});
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  const { skipAuth, timeoutMs, signal: externalSignal, ...restOptions } = options;
+  const headers = new Headers(restOptions.headers || {});
+  if (!(restOptions.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   let hadAuthToken = false;
-  if (!options.skipAuth) {
+  if (!skipAuth) {
     const { accessToken, refreshToken } = getStoredTokens();
     if (accessToken) {
       hadAuthToken = true;
@@ -161,24 +198,29 @@ export async function fetchWithAuth(
     }
   }
 
-  let res = await fetch(path, { ...options, headers });
-  if (res.status === 401 && !options.skipAuth) {
-    const nextToken = await tryRefreshAccessToken();
-    if (nextToken) {
-      headers.set('Authorization', `Bearer ${nextToken}`);
-      res = await fetch(path, { ...options, headers });
+  const { signal, cleanup } = buildTimeoutSignal(externalSignal, timeoutMs);
+  try {
+    let res = await fetch(path, { ...restOptions, headers, signal });
+    if (res.status === 401 && !skipAuth) {
+      const nextToken = await tryRefreshAccessToken();
+      if (nextToken) {
+        headers.set('Authorization', `Bearer ${nextToken}`);
+        res = await fetch(path, { ...restOptions, headers, signal });
+      }
+      if (res.status === 401 && hadAuthToken) {
+        clearStoredTokens();
+        onAuthInvalidated?.();
+      }
     }
-    if (res.status === 401 && hadAuthToken) {
-      clearStoredTokens();
-      onAuthInvalidated?.();
-    }
+    return res;
+  } finally {
+    cleanup();
   }
-  return res;
 }
 
 export async function apiFetch<T = any>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {}
+  options: FetchWithAuthOptions = {}
 ): Promise<T> {
   const res = await fetchWithAuth(path, options);
 
@@ -207,7 +249,15 @@ export async function apiFetch<T = any>(
   if (res.status === 204) {
     return {} as T;
   }
-  return res.json() as Promise<T>;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiError(
+      res.status,
+      'INVALID_RESPONSE',
+      'Phản hồi từ máy chủ không đúng định dạng JSON.'
+    );
+  }
 }
 
 export interface AiStatus {
@@ -301,6 +351,7 @@ export async function aiChatStream(
     method: 'POST',
     body: JSON.stringify({ messages }),
     signal,
+    timeoutMs: null,
   });
 
   if (!res.ok) {

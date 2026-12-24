@@ -59,7 +59,7 @@ dev_router = APIRouter(tags=["Dev only"])
 
 @router.get("/api/v1/bookings/me")
 def list_my_bookings(
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_customer),
     db: Session = Depends(get_db),
@@ -72,9 +72,7 @@ def list_my_bookings(
     )
     if offset:
         q = q.offset(offset)
-    if limit is not None:
-        q = q.limit(limit)
-    rows = q.all()
+    rows = q.limit(limit).all()
     if expire_bookings_in_list(db, rows) > 0:
         relay_pending_events(db)
         db.commit()
@@ -288,7 +286,7 @@ def checkin_public_keys():
 
 @router.get("/api/v1/provider/bookings")
 def provider_list_bookings(
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
     db: Session = Depends(get_db),
@@ -302,9 +300,7 @@ def provider_list_bookings(
     )
     if offset:
         q = q.offset(offset)
-    if limit is not None:
-        q = q.limit(limit)
-    rows = q.all()
+    rows = q.limit(limit).all()
     if expire_bookings_in_list(db, rows) > 0:
         relay_pending_events(db)
         db.commit()

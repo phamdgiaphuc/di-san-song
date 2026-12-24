@@ -6,10 +6,10 @@ from sqlalchemy.orm import Session
 
 from src.auth.deps import (
     AuthPrincipal,
-    get_current_principal,
     guard_public_fresh_bypass,
     require_customer,
     require_provider,
+    require_verified_principal,
 )
 from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cache_store
 from src.common.config import get_settings
@@ -74,7 +74,7 @@ def get_leaderboard(
 @router.post("/api/v1/interactions", status_code=201)
 def create_interaction(
     body: InteractionRequest,
-    principal: AuthPrincipal = Depends(get_current_principal),
+    principal: AuthPrincipal = Depends(require_verified_principal),
     db: Session = Depends(get_db),
 ):
     return record_provider_interaction(

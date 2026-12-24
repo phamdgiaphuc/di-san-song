@@ -60,20 +60,21 @@ def _sanitize_validation_errors(errors: list[Any]) -> tuple[list[dict[str, Any]]
     sanitized: list[dict[str, Any]] = []
     first_label: str | None = None
     for err in errors:
-        item = dict(err)
-        ctx = item.get("ctx")
-        if isinstance(ctx, dict):
-            item["ctx"] = {
-                k: str(v) if isinstance(v, BaseException) else v
-                for k, v in ctx.items()
-            }
-        loc = item.get("loc")
+        loc = err.get("loc")
         if first_label is None and isinstance(loc, (list, tuple)):
             for part in reversed(loc):
                 if isinstance(part, str) and part != "body":
                     first_label = FIELD_LABELS_VI.get(part, part)
                     break
-        sanitized.append(item)
+        # Strictly allowlist safe keys so raw submitted values (`input`), `ctx`, `url`, `doc_url`
+        # (passwords, CCCD, phone numbers, etc.) are never echoed back to clients or logs.
+        sanitized.append(
+            {
+                "loc": list(loc) if isinstance(loc, (list, tuple)) else loc,
+                "msg": str(err.get("msg", "")),
+                "type": str(err.get("type", "")),
+            }
+        )
     return sanitized, first_label
 
 

@@ -6,7 +6,6 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -24,12 +23,13 @@ from src.common.cache import (
     cache_store,
     reset_cache,
 )
-from src.common.config import get_settings
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import SessionLocal, get_db, get_db_topology_info, get_read_db, init_db
 from src.common.errors import register_exception_handlers
 from src.common.rate_limit import reset_rate_limiter
 from src.common.telemetry import register_timing_middleware, trace_span
 from src.common.time_utils import get_current_week_start_vn
+from src.common.uploads import register_uploads_route
 
 logger = logging.getLogger(__name__)
 from src.passport.models import WeeklyRanking
@@ -81,10 +81,14 @@ def create_public_app() -> FastAPI:
     reset_rate_limiter()
     reset_cache()
     settings = get_settings()
+    is_strict = settings.APP_ENV in STRICT_ENVS
     app = FastAPI(
         title="Di Sản Sống — Public API",
         version="1.0.0",
         description="Public API (:8000) for Customer, Provider, Webhooks, Check-in, Passport & Rankings",
+        docs_url=None if is_strict else "/docs",
+        redoc_url=None if is_strict else "/redoc",
+        openapi_url=None if is_strict else "/openapi.json",
         lifespan=lifespan,
     )
     allow_origins = [settings.PUBLIC_WEB_URL]
@@ -104,9 +108,7 @@ def create_public_app() -> FastAPI:
     register_exception_handlers(app)
 
     if not settings.SERVERLESS:
-        uploads_dir = Path(settings.UPLOADS_DIR)
-        uploads_dir.mkdir(parents=True, exist_ok=True)
-        app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+        register_uploads_route(app, Path(settings.UPLOADS_DIR))
 
     app.include_router(auth_router)
     app.include_router(tour_router)
@@ -244,20 +246,25 @@ def create_public_app() -> FastAPI:
 
     @app.get("/")
     def root():
-        return {
+        payload = {
             "status": "ok",
             "service": "public-api",
             "health": "/health",
-            "docs": "/docs",
         }
+        if get_settings().APP_ENV not in STRICT_ENVS:
+            payload["docs"] = "/docs"
+        return payload
 
     @app.get("/health")
     def health():
+        s = get_settings()
+        if s.APP_ENV in STRICT_ENVS:
+            return {"status": "ok", "service": "public-api"}
         return {
             "status": "ok",
             "service": "public-api",
             "port": 8000,
-            "serverless": get_settings().SERVERLESS,
+            "serverless": s.SERVERLESS,
             "topology": get_db_topology_info(),
         }
 

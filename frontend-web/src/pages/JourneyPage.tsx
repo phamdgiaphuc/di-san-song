@@ -302,6 +302,7 @@ export function JourneyPage({
   const [hiddenRescheduleSlots, setHiddenRescheduleSlots] = useState<Record<string, TourSlot[]>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const busyBookingRef = useRef(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
   const qrContainersRef = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const zoomQrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -465,10 +466,20 @@ export function JourneyPage({
     return null;
   }
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const copyCode = (code: string) => {
     navigator.clipboard?.writeText(code).catch(() => undefined);
     setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 1800);
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedCode(null);
+    }, 1800);
   };
 
   const handleCancel = async (bookingId: string, policyNote: string) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -37,6 +37,7 @@ export function ActiveBookingCard({
 }: ActiveBookingCardProps) {
   const { data, demoPayBooking, retryBookingPayment } = useApp();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [demoPaying, setDemoPaying] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
   const [demoMsg, setDemoMsg] = useState<string | null>(null);
@@ -89,10 +90,20 @@ export function ActiveBookingCard({
     void handleQrBypass();
   });
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const copyCode = () => {
     navigator.clipboard?.writeText(activeBooking.code).catch(() => undefined);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1800);
   };
 
   const badgeTone =

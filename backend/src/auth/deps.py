@@ -43,9 +43,14 @@ def _parse_cidrs(
 def extract_client_ip(request: Request) -> str:
     settings = get_settings()
     if settings.SERVERLESS:
-        # On Vercel Serverless, the platform edge overwrites x-vercel-forwarded-for / x-real-ip
-        # with the true connecting client IP (TCP peer inside the lambda is an internal proxy).
-        for hdr in ("x-vercel-forwarded-for", "x-real-ip"):
+        # Trust only explicitly configured platform-sanitized headers (default: x-vercel-forwarded-for).
+        # If empty or absent, fall through to peer_ip / TRUSTED_PROXY_CIDRS (fail closed).
+        trusted_headers = [
+            h.strip().lower()
+            for h in settings.SERVERLESS_TRUSTED_IP_HEADERS.split(",")
+            if h.strip()
+        ]
+        for hdr in trusted_headers:
             raw = (request.headers.get(hdr) or "").strip()
             if raw:
                 candidate = raw.split(",")[0].strip()
@@ -167,6 +172,18 @@ def get_optional_principal(
     if not creds or not creds.credentials:
         return None
     return get_current_principal(request, creds, db)
+
+
+def require_verified_principal(
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> AuthPrincipal:
+    if get_settings().APP_ENV == "production" and not principal.user.email_verified:
+        raise AppError(
+            403,
+            "NOT_VERIFIED",
+            "Vui lòng xác thực tài khoản qua mã OTP trước khi thực hiện thao tác này.",
+        )
+    return principal
 
 
 def require_customer(principal: AuthPrincipal = Depends(get_current_principal)) -> AuthPrincipal:

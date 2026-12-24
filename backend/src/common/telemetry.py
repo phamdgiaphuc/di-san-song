@@ -158,7 +158,7 @@ class ServerTimingMiddleware:
             if message.get("type") == "http.response.start":
                 status_code = int(message.get("status", 0))
                 settings = get_settings()
-                if settings.TIMING_HEADERS_ENABLED:
+                if settings.TIMING_HEADERS_ENABLED and settings.APP_ENV in ("dev", "test"):
                     total_ms = (time.perf_counter() - metrics.started_at) * 1000.0
                     headers = list(message.get("headers") or [])
                     headers.append(

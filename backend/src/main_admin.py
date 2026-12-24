@@ -1,17 +1,18 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from src.admin.router import router as admin_router
+from src.auth.deps import check_admin_source_ip
 from src.common.cache import reset_cache
-from src.common.config import get_settings
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import SessionLocal, get_db_topology_info, init_db
 from src.common.errors import register_exception_handlers
 from src.common.rate_limit import reset_rate_limiter
 from src.common.telemetry import register_timing_middleware
+from src.common.uploads import register_uploads_route
 from src.seed import seed_if_dev
 
 
@@ -27,10 +28,14 @@ def create_admin_app() -> FastAPI:
     reset_rate_limiter()
     reset_cache()
     settings = get_settings()
+    is_strict = settings.APP_ENV in STRICT_ENVS
     app = FastAPI(
         title="Di Sản Sống — Admin API",
         version="1.0.0",
         description="Isolated Admin Application Layer (:8001) with IP allowlist and single active session, integrated Super Admin + Analyst. Runs only on the owner's machine.",
+        docs_url=None if is_strict else "/docs",
+        redoc_url=None if is_strict else "/redoc",
+        openapi_url=None if is_strict else "/openapi.json",
         lifespan=lifespan,
     )
     allow_origins = [settings.ADMIN_WEB_URL]
@@ -50,14 +55,19 @@ def create_admin_app() -> FastAPI:
     register_exception_handlers(app)
 
     if not settings.SERVERLESS:
-        uploads_dir = Path(settings.UPLOADS_DIR)
-        uploads_dir.mkdir(parents=True, exist_ok=True)
-        app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+        register_uploads_route(
+            app,
+            Path(settings.UPLOADS_DIR),
+            dependencies=[Depends(check_admin_source_ip)],
+        )
 
     app.include_router(admin_router)
 
     @app.get("/health")
     def health():
+        s = get_settings()
+        if s.APP_ENV in STRICT_ENVS:
+            return {"status": "ok", "service": "admin-api"}
         return {
             "status": "ok",
             "service": "admin-api",

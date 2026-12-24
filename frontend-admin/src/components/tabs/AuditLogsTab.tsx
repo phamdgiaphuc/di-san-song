@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -110,6 +110,13 @@ export function AuditLogsTab() {
   const [onlyPii, setOnlyPii] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,7 +205,11 @@ export function AuditLogsTab() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedHash(text);
-      window.setTimeout(() => setCopiedHash((prev) => (prev === text ? null : prev)), 1800);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedHash((prev) => (prev === text ? null : prev));
+      }, 1800);
     } catch {
       // ignore clipboard errors
     }
