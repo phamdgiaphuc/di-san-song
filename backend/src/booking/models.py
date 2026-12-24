@@ -86,7 +86,12 @@ def ensure_booking_schema(eng) -> bool:
                                 conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_end_at TIMESTAMPTZ"))
                         conn.execute(backfill_sql)
         except Exception as exc:
-            logger.warning("Failed to ensure booking schema on Postgres: %s", exc)
+            logger.error(
+                "Failed to ensure booking schema on Postgres (%s). "
+                "If using least-privilege DB role (e.g. oltp_app), run "
+                "backend/scripts/migrate_booking_slot_snapshot.sql once as the table owner (neondb_owner).",
+                exc,
+            )
             raise
     elif eng.dialect.name == "sqlite":
         with eng.begin() as conn:
