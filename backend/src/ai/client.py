@@ -225,5 +225,9 @@ def call_embeddings(
         getattr(resp, "usage", None),
     )
 
-    items = sorted(resp.data, key=lambda d: getattr(d, "index", 0))
+    data_items = list(resp.data or [])
+    if all(isinstance(getattr(d, "index", None), int) for d in data_items):
+        items = sorted(data_items, key=lambda d: int(d.index))
+    else:
+        items = data_items
     return [[float(x) for x in item.embedding] for item in items]

@@ -42,11 +42,17 @@ from src.tour.router import router as tour_router
 from src.tour.service import serialize_provider, serialize_session, serialize_tour
 
 
+def _run_scheduler_tick() -> None:
+    with SessionLocal() as db:
+        run_all_jobs(db)
+
+
 async def _scheduler_loop() -> None:
+    # Let Uvicorn finish binding and serving /health before running the first background tick.
+    await asyncio.sleep(2)
     while True:
         try:
-            with SessionLocal() as db:
-                run_all_jobs(db)
+            await asyncio.to_thread(_run_scheduler_tick)
         except Exception:
             logger.exception("scheduler loop failed")
         await asyncio.sleep(30)

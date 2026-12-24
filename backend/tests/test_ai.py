@@ -1225,3 +1225,38 @@ def test_chat_strips_leaked_tour_card_xml_in_sync_sse_stream_and_history(test_en
     reply = res_sync.json()["reply"]
     assert "<tour_card" not in reply
     assert len(reply.strip()) > 0
+
+
+def test_call_embeddings_handles_null_index_items(test_env, monkeypatch):
+    """Gemini OpenAI-compatible embedding API may return index=None; sorting must preserve order instead of raising TypeError."""
+    _enable_ai(monkeypatch)
+
+    class _NullIndexEmbeddings:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                model="gemini-embedding-001",
+                usage=_make_usage(12, 0),
+                data=[
+                    SimpleNamespace(index=None, embedding=[0.1, 0.2]),
+                    SimpleNamespace(index=0, embedding=[0.3, 0.4]),
+                    SimpleNamespace(index=None, embedding=[0.5, 0.6]),
+                ],
+            )
+
+    monkeypatch.setattr(
+        ai_client_mod,
+        "get_ai_client",
+        lambda: SimpleNamespace(embeddings=_NullIndexEmbeddings()),
+    )
+
+    with test_env["SessionLocal"]() as db:
+        vectors = ai_client_mod.call_embeddings(
+            db,
+            feature="tour_embeddings",
+            user_id=None,
+            inputs=["a", "b", "c"],
+        )
+    assert len(vectors) == 3
+    assert vectors[0] == [0.1, 0.2]
+    assert vectors[1] == [0.3, 0.4]
+    assert vectors[2] == [0.5, 0.6]
