@@ -18,6 +18,11 @@ import {
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
+  PROVIDER_REJECT_LOCKED_REASON,
+  canRejectProviderVerification,
+  getProviderApproveLabel,
+} from '../../utils/moderation';
+import {
   AlertNotice,
   Button,
   Card,
@@ -186,6 +191,10 @@ export function ProvidersModerationTab() {
 
   const handleVerify = async (p: any, action: 'approve' | 'reject') => {
     if (busyRef.current || busyId) return;
+    if (action === 'reject' && !canRejectProviderVerification(p.verification_status)) {
+      setMsg({ ok: false, text: PROVIDER_REJECT_LOCKED_REASON });
+      return;
+    }
     const notes = (notesInputs[p.id] || '').trim();
     if (action === 'reject' && !notes) {
       setMsg({
@@ -226,7 +235,10 @@ export function ProvidersModerationTab() {
       });
       setMsg({
         ok: true,
-        text: `Đã ${action === 'approve' ? 'phê duyệt' : 'từ chối'} hồ sơ "${p.business_name}".`,
+        text:
+          action === 'approve' && p.verification_status === 'approved'
+            ? `Đã cập nhật chiết khấu (${parsedRate}%) cho "${p.business_name}".`
+            : `Đã ${action === 'approve' ? 'phê duyệt' : 'từ chối'} hồ sơ "${p.business_name}".`,
       });
       if (detailOpen && detailProvider?.id === p.id) {
         setDetailOpen(false);
@@ -443,8 +455,13 @@ export function ProvidersModerationTab() {
                         variant="danger"
                         size="sm"
                         className="h-10"
-                        disabled={isBusy}
+                        disabled={isBusy || !canRejectProviderVerification(p.verification_status)}
                         loading={isBusy}
+                        title={
+                          canRejectProviderVerification(p.verification_status)
+                            ? 'Từ chối hồ sơ làng nghề'
+                            : PROVIDER_REJECT_LOCKED_REASON
+                        }
                         onClick={() => void handleVerify(p, 'reject')}
                         leftIcon={<XCircle className="w-3.5 h-3.5" />}
                       >
@@ -460,7 +477,7 @@ export function ProvidersModerationTab() {
                         onClick={() => void handleVerify(p, 'approve')}
                         leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                       >
-                        Duyệt
+                        {getProviderApproveLabel(p.verification_status, false)}
                       </Button>
                     </div>
                   </div>
@@ -496,7 +513,15 @@ export function ProvidersModerationTab() {
               <Button
                 variant="danger"
                 size="sm"
-                disabled={busyId === detailProvider.id}
+                disabled={
+                  busyId === detailProvider.id ||
+                  !canRejectProviderVerification(detailProvider.verification_status)
+                }
+                title={
+                  canRejectProviderVerification(detailProvider.verification_status)
+                    ? 'Từ chối hồ sơ làng nghề'
+                    : PROVIDER_REJECT_LOCKED_REASON
+                }
                 onClick={() => void handleVerify(detailProvider, 'reject')}
                 leftIcon={<XCircle className="w-3.5 h-3.5" />}
               >
@@ -509,7 +534,7 @@ export function ProvidersModerationTab() {
                 onClick={() => void handleVerify(detailProvider, 'approve')}
                 leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
               >
-                Duyệt hồ sơ
+                {getProviderApproveLabel(detailProvider.verification_status, true)}
               </Button>
             </>
           )

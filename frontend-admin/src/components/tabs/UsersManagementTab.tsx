@@ -178,16 +178,20 @@ export function UsersManagementTab() {
     setBusyId(actionTarget.id);
     setMsg(null);
     try {
-      await adminFetch(`/api/v1/admin/users/${actionTarget.id}/action`, {
+      const res = await adminFetch(`/api/v1/admin/users/${actionTarget.id}/action`, {
         method: 'POST',
         body: JSON.stringify({
           action: selectedAction,
           reason: reasonNote.trim() || `Admin action: ${selectedAction}`,
         }),
       });
+      const cancelled = Number(res?.cancelled_bookings || 0);
       setMsg({
         ok: true,
-        text: `Đã thực hiện "${actionLabel}" cho tài khoản ${actionTarget.email}.`,
+        text:
+          cancelled > 0
+            ? `Đã thực hiện "${actionLabel}" cho tài khoản ${actionTarget.email} (tự động hủy & tạo hoàn tiền cho ${cancelled} đơn liên quan).`
+            : `Đã thực hiện "${actionLabel}" cho tài khoản ${actionTarget.email}.`,
       });
       setActionTarget(null);
       setReasonNote('');
@@ -545,7 +549,9 @@ export function UsersManagementTab() {
                   <div>
                     <p className="font-semibold">Khóa tài khoản</p>
                     <p className="text-[11px] opacity-85 mt-0.5">
-                      Tạm chặn đăng nhập; có thể mở khóa lại sau.
+                      {(actionTarget.roles || []).includes('provider')
+                        ? 'Chặn đăng nhập, tự hủy & tạo yêu cầu hoàn tiền 100% toàn bộ đơn tương lai; có thể mở khóa lại sau.'
+                        : 'Tạm chặn đăng nhập; có thể mở khóa lại sau.'}
                     </p>
                   </div>
                 </button>
@@ -589,6 +595,16 @@ export function UsersManagementTab() {
                 </div>
               </button>
             </div>
+
+            {selectedAction === 'lock' && (actionTarget.roles || []).includes('provider') && (
+              <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-3 flex items-start gap-2 text-warning-strong">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  Khóa tài khoản làng nghề sẽ tự động hủy toàn bộ đơn giữ chỗ và đơn đã xác nhận
+                  tương lai của xưởng, đồng thời tạo lệnh hoàn tiền 100% chờ Super Admin duyệt.
+                </p>
+              </div>
+            )}
 
             {selectedAction === 'delete' && (
               <div className="rounded-xl border border-danger-border bg-danger-soft/75 p-3 flex items-start gap-2 text-danger">

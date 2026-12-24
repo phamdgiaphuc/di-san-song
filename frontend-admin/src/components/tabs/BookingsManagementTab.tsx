@@ -31,6 +31,7 @@ const CANCEL_REASON_LABEL: Record<string, string> = {
   tour_deleted: 'Xóa tour',
   tour_archived: 'Lưu trữ tour',
   tour_suspended: 'Tạm đình chỉ tour',
+  provider_locked: 'Khóa tài khoản làng nghề',
   provider_cancel: 'Hủy từ làng nghề',
   user_deleted: 'Xóa tài khoản',
 };

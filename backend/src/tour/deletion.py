@@ -1,5 +1,6 @@
 """Safe tour deletion cascade and auto-purge helper for rejected tours."""
 
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 from src.ai.models import TourEmbedding
 from src.audit.service import write_audit_log
 from src.booking.models import Booking
+from src.common.models import get_config_value
 from src.common.time_utils import ensure_utc, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import PassportStamp, Review
@@ -16,31 +18,22 @@ from .models import Tour, TourRevision, TourSession, Wishlist, ensure_tour_schem
 from .service import release_seats
 
 
-def cancel_tour_active_bookings(
+def _cancel_active_bookings_for_sessions(
     db: Session,
-    tour: Tour,
+    active_bookings: list[Booking],
+    sessions: list[TourSession],
     *,
     actor_id: str | None,
-    reason: str,
+    refund_notes: str,
     cancelled_reason: str,
     include_confirmed: bool = True,
     lock_sessions: bool = False,
 ) -> int:
-    """Cancel active bookings on a deactivated tour, refunding future confirmed bookings when enabled."""
     now = utc_now()
+    checkin_grace = timedelta(minutes=int(get_config_value(db, "checkin_grace_minutes", 60)))
     cancelled_bookings = 0
-    sessions = db.query(TourSession).filter(TourSession.tour_id == tour.id).all()
     session_map = {s.id: s for s in sessions}
 
-    statuses = ["pending", "confirmed"] if include_confirmed else ["pending"]
-    active_bookings = (
-        db.query(Booking)
-        .filter(
-            Booking.tour_id == tour.id,
-            Booking.status.in_(statuses),
-        )
-        .all()
-    )
     for bk in active_bookings:
         sess = session_map.get(bk.session_id)
         if bk.status == "pending":
@@ -60,7 +53,7 @@ def cancel_tour_active_bookings(
         elif (
             include_confirmed
             and bk.status == "confirmed"
-            and (sess is None or ensure_utc(sess.end_at) > now)
+            and (sess is None or ensure_utc(sess.end_at) + checkin_grace >= now)
         ):
             bk.status = "cancelled"
             bk.cancelled_reason = cancelled_reason
@@ -87,7 +80,7 @@ def cancel_tour_active_bookings(
                         reason="provider_cancel",
                         status="pending",
                         requested_by=None,
-                        notes=f"Tour '{tour.title}': {reason}",
+                        notes=refund_notes,
                     )
                 )
             enqueue_event(
@@ -112,6 +105,75 @@ def cancel_tour_active_bookings(
         relay_pending_events(db)
     db.flush()
     return cancelled_bookings
+
+
+def cancel_tour_active_bookings(
+    db: Session,
+    tour: Tour,
+    *,
+    actor_id: str | None,
+    reason: str,
+    cancelled_reason: str,
+    include_confirmed: bool = True,
+    lock_sessions: bool = False,
+) -> int:
+    """Cancel active bookings on a deactivated tour, refunding future/in-grace confirmed bookings when enabled."""
+    sessions = db.query(TourSession).filter(TourSession.tour_id == tour.id).all()
+    statuses = ["pending", "confirmed"] if include_confirmed else ["pending"]
+    active_bookings = (
+        db.query(Booking)
+        .filter(
+            Booking.tour_id == tour.id,
+            Booking.status.in_(statuses),
+        )
+        .all()
+    )
+    return _cancel_active_bookings_for_sessions(
+        db,
+        active_bookings,
+        sessions,
+        actor_id=actor_id,
+        refund_notes=f"Tour '{tour.title}': {reason}",
+        cancelled_reason=cancelled_reason,
+        include_confirmed=include_confirmed,
+        lock_sessions=lock_sessions,
+    )
+
+
+def cancel_provider_active_bookings(
+    db: Session,
+    provider_id: str,
+    *,
+    actor_id: str | None,
+    reason: str,
+    cancelled_reason: str,
+    lock_sessions: bool = False,
+) -> int:
+    """Cancel all pending and future/in-grace confirmed bookings for a locked/deleted provider with 100% refunds."""
+    sessions = (
+        db.query(TourSession)
+        .join(Tour, Tour.id == TourSession.tour_id)
+        .filter(Tour.provider_id == provider_id)
+        .all()
+    )
+    active_bookings = (
+        db.query(Booking)
+        .filter(
+            Booking.provider_id == provider_id,
+            Booking.status.in_(["pending", "confirmed"]),
+        )
+        .all()
+    )
+    return _cancel_active_bookings_for_sessions(
+        db,
+        active_bookings,
+        sessions,
+        actor_id=actor_id,
+        refund_notes=reason,
+        cancelled_reason=cancelled_reason,
+        include_confirmed=True,
+        lock_sessions=lock_sessions,
+    )
 
 
 def delete_tour_cascade(

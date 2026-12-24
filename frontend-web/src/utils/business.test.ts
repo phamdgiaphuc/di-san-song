@@ -15,7 +15,11 @@ import {
   formatVND,
 } from './business';
 import {
+  CANCEL_REASON_META,
+  PROVIDER_OPEN_SLOT_POLICY_NOTICE,
   calculateBookingTotal,
+  canProviderEditExpiredSlot,
+  canProviderToggleSlotLock,
   canUserRescheduleOrCancel,
   computePassportRewards,
   computeProviderCashflow,
@@ -23,9 +27,13 @@ import {
   generateRecurringSlots,
   getBookableTourSlots,
   getBrandIdentityForRole,
+  getDefaultRescheduleSlotDateTime,
   getSlotRefundTier,
   getVisibleNavTags,
   isSlotBookableNow,
+  isSlotExpired,
+  resolveBookingSlotSnapshot,
+  validateProviderSlotReschedule,
 } from './workflow';
 import { sanitizeAssistantText } from './chatFormat';
 import type { Booking, PassportStamp, Review, Tour, TourSlot } from '../types/domain';
@@ -619,4 +627,148 @@ test('sanitizeAssistantText strips leaked tour_card XML/fences, formats bullets,
   assert.ok(cleanedUnclosed.includes('DSS-999999'), 'Must preserve earlier harmless fence when tail is unclosed');
   assert.ok(cleanedUnclosed.includes('Vẫn giữ nguyên dòng này.'), 'Must preserve prose before unclosed leaked fence');
   assert.ok(!cleanedUnclosed.includes('tour_id'), 'Must strip unclosed leaked tail fence');
+});
+
+test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editable & reschedulable >= +1 day', () => {
+  assert.equal(
+    PROVIDER_OPEN_SLOT_POLICY_NOTICE,
+    'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa được thông tin của suất này nếu suất hết hạn và không có người đặt suất này!'
+  );
+
+  // Matches screenshot scenario: now is 2026-12-23 22:02 VN (+07:00)
+  const now = new Date('2026-12-23T22:02:00+07:00');
+
+  const expiredUnbooked: TourSlot = {
+    id: 'slot-exp-0',
+    tourId: 't-1',
+    date: '2026-12-23',
+    startTime: '21:30',
+    capacity: 8,
+    bookedSeats: 0,
+    status: 'closed',
+  };
+  const upcomingBooked: TourSlot = {
+    id: 'slot-up-2',
+    tourId: 't-1',
+    date: '2026-12-24',
+    startTime: '09:00',
+    capacity: 12,
+    bookedSeats: 2,
+    status: 'open',
+  };
+  const upcomingEmpty: TourSlot = {
+    id: 'slot-up-0',
+    tourId: 't-1',
+    date: '2026-12-25',
+    startTime: '09:00',
+    capacity: 12,
+    bookedSeats: 0,
+    status: 'open',
+  };
+  const expiredBooked: TourSlot = {
+    id: 'slot-exp-2',
+    tourId: 't-1',
+    date: '2026-12-23',
+    startTime: '14:00',
+    capacity: 10,
+    bookedSeats: 2,
+    status: 'closed',
+  };
+  const cancelledExpired: TourSlot = {
+    ...expiredUnbooked,
+    id: 'slot-cancel',
+    status: 'cancelled',
+  };
+
+  // Expired + 0 bookings => editable & reschedulable, not lockable
+  assert.equal(isSlotExpired(expiredUnbooked, now), true);
+  assert.equal(canProviderEditExpiredSlot(expiredUnbooked, now), true);
+  assert.equal(canProviderToggleSlotLock(expiredUnbooked, now), false);
+
+  // Upcoming (whether booked or empty) => lock-only, NOT editable
+  assert.equal(canProviderEditExpiredSlot(upcomingBooked, now), false);
+  assert.equal(canProviderToggleSlotLock(upcomingBooked, now), true);
+  assert.equal(canProviderEditExpiredSlot(upcomingEmpty, now), false);
+  assert.equal(canProviderToggleSlotLock(upcomingEmpty, now), true);
+
+  // Expired + booked OR cancelled => neither editable nor lockable
+  assert.equal(canProviderEditExpiredSlot(expiredBooked, now), false);
+  assert.equal(canProviderToggleSlotLock(expiredBooked, now), false);
+  assert.equal(canProviderEditExpiredSlot(cancelledExpired, now), false);
+  assert.equal(canProviderToggleSlotLock(cancelledExpired, now), false);
+
+  // Reschedule +1 day (24h) validation relative to 2026-12-23 21:30
+  assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-12-24', '09:00', now).valid, false);
+  assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-12-24', '21:29', now).valid, false);
+  assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-12-24', '21:30', now).valid, true);
+  assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-12-25', '09:00', now).valid, true);
+  assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-02-31', '09:00', now).valid, false);
+  assert.equal(validateProviderSlotReschedule(upcomingEmpty, '2026-12-27', '09:00', now).valid, false);
+  assert.equal(validateProviderSlotReschedule(expiredBooked, '2026-12-25', '09:00', now).valid, false);
+
+  // Default reschedule prefill: recently expired => +1 day same time; old expired => tomorrow same time
+  assert.deepEqual(getDefaultRescheduleSlotDateTime(expiredUnbooked, now), {
+    date: '2026-12-24',
+    startTime: '21:30',
+  });
+  const oldExpired: TourSlot = {
+    ...expiredUnbooked,
+    date: '2026-12-18',
+    startTime: '09:00',
+  };
+  assert.equal(validateProviderSlotReschedule(oldExpired, '2026-12-19', '09:00', now).valid, false);
+  assert.deepEqual(getDefaultRescheduleSlotDateTime(oldExpired, now), {
+    date: '2026-12-24',
+    startTime: '09:00',
+  });
+});
+
+test('workflow intersections: booking snapshot overrides rescheduled live slot & provider_locked cancel reason exists', () => {
+  assert.ok(CANCEL_REASON_META.provider_locked);
+
+  const historicalBooking: Booking = {
+    id: 'bk-hist-1',
+    code: 'DSS-HIST01',
+    tourId: 't-1',
+    slotId: 'slot-reused',
+    providerId: 'p-1',
+    visitorId: 'u-1',
+    visitorName: 'Minh Anh',
+    visitorCccd: '001201012345',
+    visitorPhone: '0901234567',
+    guests: 2,
+    totalAmount: 500000,
+    status: 'cancelled',
+    paymentStatus: 'unpaid',
+    createdAt: '2026-12-20T00:00:00Z',
+    holdExpiresAt: '2026-12-20T00:15:00Z',
+    slotDate: '2026-12-21',
+    slotStartTime: '09:00',
+    slotStartAt: '2026-12-21T02:00:00+00:00',
+    slotEndAt: '2026-12-21T04:00:00+00:00',
+  };
+
+  // Same slot_id has since been rescheduled by provider to a future date in catalog
+  const rescheduledLiveSlot: TourSlot = {
+    id: 'slot-reused',
+    tourId: 't-1',
+    date: '2026-12-28',
+    startTime: '15:00',
+    startAt: '2026-12-28T08:00:00+00:00',
+    endAt: '2026-12-28T10:00:00+00:00',
+    capacity: 10,
+    bookedSeats: 0,
+    status: 'open',
+  };
+
+  const resolved = resolveBookingSlotSnapshot(historicalBooking, rescheduledLiveSlot);
+  assert.ok(resolved);
+  assert.equal(resolved.date, '2026-12-21');
+  assert.equal(resolved.startTime, '09:00');
+  assert.equal(resolved.startAt, '2026-12-21T02:00:00+00:00');
+
+  // Legacy booking without snapshot fields falls back to liveSlot
+  const legacy = { ...historicalBooking, slotDate: undefined, slotStartTime: undefined, slotStartAt: undefined, slotEndAt: undefined };
+  const resolvedLegacy = resolveBookingSlotSnapshot(legacy, rescheduledLiveSlot);
+  assert.equal(resolvedLegacy?.date, '2026-12-28');
 });

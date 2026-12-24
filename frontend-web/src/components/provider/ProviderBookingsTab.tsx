@@ -8,6 +8,7 @@ import {
   CANCEL_REASON_META,
   CRAFT_DELIVERY_LABELS,
   PAYMENT_STATUS_META,
+  resolveBookingSlotSnapshot,
 } from '../../utils/workflow';
 import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
 import { QrCameraScannerButton } from './QrCameraScannerButton';
@@ -267,11 +268,10 @@ export function ProviderBookingsTab({
                 bk.status === 'refunded' ||
                 bk.status === 'no_show';
               const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
-              const displaySlotText = slot
-                ? `${formatSlotDate(slot.date)} ${slot.startTime}`
-                : bk.slotDate && bk.slotStartTime
-                  ? `${formatSlotDate(bk.slotDate)} ${bk.slotStartTime}`
-                  : '';
+              const resolvedSlot = resolveBookingSlotSnapshot(bk, slot);
+              const displaySlotText = resolvedSlot
+                ? `${formatSlotDate(resolvedSlot.date)} ${resolvedSlot.startTime}`
+                : '';
               return (
                 <div
                   key={bk.id}

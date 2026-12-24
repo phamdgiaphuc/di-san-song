@@ -26,7 +26,7 @@ from src.scheduler.jobs import (
 from src.security.checkin_qr import get_public_checkin_keys
 from src.tour.models import Provider, TourSession
 
-from .models import Booking
+from .models import Booking, ensure_booking_schema
 from .schemas import (
     CheckInRequest,
     CompleteBookingRequest,
@@ -37,6 +37,7 @@ from .schemas import (
 from .service import (
     cancel_booking_by_user,
     create_booking,
+    list_booking_reschedule_slots,
     reschedule_booking_by_user,
     retry_booking_payment,
     serialize_booking,
@@ -63,6 +64,7 @@ def list_my_bookings(
     principal: AuthPrincipal = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    ensure_booking_schema(db.get_bind())
     q = (
         db.query(Booking)
         .filter(Booking.user_id == principal.user.id)
@@ -93,6 +95,7 @@ def get_booking_detail(
     principal: AuthPrincipal = Depends(require_customer),
     db: Session = Depends(get_db),
 ):
+    ensure_booking_schema(db.get_bind())
     booking = db.query(Booking).filter(Booking.id == booking_id).first()
     if not booking:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
@@ -120,6 +123,7 @@ def post_booking(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ):
+    ensure_booking_schema(db.get_bind())
     idem = (idempotency_key or "").strip() or f"auto-{uuid.uuid4().hex}"
     booking_out, is_replay = create_booking(
         db,
@@ -139,6 +143,21 @@ def post_cancel_booking(
     db: Session = Depends(get_db),
 ):
     return cancel_booking_by_user(db, booking_id=booking_id, user_id=principal.user.id)
+
+
+@router.get("/api/v1/bookings/{booking_id}/reschedule-slots")
+def get_booking_reschedule_slots(
+    booking_id: str,
+    principal: AuthPrincipal = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    return {
+        "slots": list_booking_reschedule_slots(
+            db,
+            booking_id=booking_id,
+            user_id=principal.user.id,
+        )
+    }
 
 
 @router.post("/api/v1/bookings/{booking_id}/reschedule")
@@ -274,6 +293,7 @@ def provider_list_bookings(
     ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
     db: Session = Depends(get_db),
 ):
+    ensure_booking_schema(db.get_bind())
     _, provider = ctx
     q = (
         db.query(Booking)
@@ -436,9 +456,17 @@ def get_mock_gateway_order(order_ref: str, db: Session = Depends(get_db)):
         "booking_code": booking.code if booking else None,
         "booking_status": booking.status if booking else None,
         "tour_id": booking.tour_id if booking else None,
-        "slot_date": session.date if session else None,
-        "slot_start_time": session.start_time if session else None,
-        "slot_start_at": to_utc_iso(session.start_at) if session else None,
+        "slot_date": (booking.slot_date if booking and booking.slot_date else (session.date if session else None)),
+        "slot_start_time": (
+            booking.slot_start_time
+            if booking and booking.slot_start_time
+            else (session.start_time if session else None)
+        ),
+        "slot_start_at": to_utc_iso(
+            booking.slot_start_at
+            if booking and booking.slot_start_at
+            else (session.start_at if session else None)
+        ),
         "is_expired": is_expired,
         "hold_expires_at": to_utc_iso(booking.hold_expires_at) if booking else None,
     }

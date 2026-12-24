@@ -36,6 +36,7 @@ from .schemas import (
     CreateRecurringSlotsRequest,
     CreateSlotRequest,
     CreateTourRequest,
+    RescheduleSlotRequest,
     UpdateSlotCapacityRequest,
     UpdateTourRequest,
 )
@@ -52,6 +53,7 @@ from .service import (
 from .slots import (
     create_provider_slot,
     create_recurring_slots,
+    reschedule_provider_slot,
     toggle_slot_locked,
     update_slot_capacity,
 )
@@ -317,6 +319,26 @@ def provider_update_slot_capacity(
 ):
     _, provider = ctx
     return {"slot": update_slot_capacity(db, provider, slot_id, body.delta)}
+
+
+@router.patch("/api/v1/provider/slots/{slot_id}/reschedule")
+def provider_reschedule_slot(
+    slot_id: str,
+    body: RescheduleSlotRequest,
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider),
+    db: Session = Depends(get_db),
+):
+    _, provider = ctx
+    return {
+        "slot": reschedule_provider_slot(
+            db,
+            provider,
+            slot_id,
+            date_str=body.date,
+            start_time=body.start_time,
+            capacity=body.capacity,
+        )
+    }
 
 
 async def _put_blob(

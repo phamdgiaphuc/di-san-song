@@ -86,6 +86,13 @@ export interface CreateRecurringSlotsInput {
   capacity: number;
 }
 
+export interface RescheduleSlotInput {
+  slotId: string;
+  date: string;
+  startTime: string;
+  capacity?: number;
+}
+
 export interface AppContextValue {
   data: AppDataset;
   loading: boolean;
@@ -112,6 +119,7 @@ export interface AppContextValue {
     bookingId: string,
     newSlotId: string
   ) => Promise<{ ok: boolean; message: string }>;
+  fetchBookingRescheduleSlots: (bookingId: string) => Promise<TourSlot[]>;
   demoPayBooking: (
     bookingId: string
   ) => Promise<{ ok: true; outcome: string; booking?: Booking } | { ok: false; error: string }>;
@@ -152,4 +160,5 @@ export interface AppContextValue {
   createRecurringProviderSlots: (input: CreateRecurringSlotsInput) => Promise<TourSlot[]>;
   toggleSlotLocked: (slotId: string) => Promise<void>;
   updateSlotCapacity: (slotId: string, delta: number) => Promise<void>;
+  rescheduleProviderSlot: (input: RescheduleSlotInput) => Promise<TourSlot>;
 }

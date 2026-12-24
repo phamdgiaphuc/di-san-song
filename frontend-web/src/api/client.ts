@@ -1,5 +1,7 @@
 const ACCESS_TOKEN_KEY = 'disansong_access_token_v4';
 const REFRESH_TOKEN_KEY = 'disansong_refresh_token_v4';
+const SESSION_ACCESS_TOKEN_KEY = 'disansong_session_access_token_v1';
+const SESSION_REFRESH_TOKEN_KEY = 'disansong_session_refresh_token_v1';
 
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
@@ -7,6 +9,37 @@ let onAuthInvalidated: (() => void) | null = null;
 
 export function setOnAuthInvalidated(handler: (() => void) | null) {
   onAuthInvalidated = handler;
+}
+
+function readSessionToken(key: string): string | null {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      return sessionStorage.getItem(key);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeSessionToken(key: string, value: string) {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function removeSessionToken(key: string) {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
 }
 
 function clearLegacyPersistedTokens() {
@@ -44,6 +77,12 @@ export function getStoredTokens(): {
   accessToken: string | null;
   refreshToken: string | null;
 } {
+  if (!memoryAccessToken) {
+    memoryAccessToken = readSessionToken(SESSION_ACCESS_TOKEN_KEY);
+  }
+  if (!memoryRefreshToken) {
+    memoryRefreshToken = readSessionToken(SESSION_REFRESH_TOKEN_KEY);
+  }
   return {
     accessToken: memoryAccessToken,
     refreshToken: memoryRefreshToken,
@@ -52,14 +91,18 @@ export function getStoredTokens(): {
 
 export function storeTokens(accessToken: string, refreshToken?: string | null) {
   memoryAccessToken = accessToken;
+  writeSessionToken(SESSION_ACCESS_TOKEN_KEY, accessToken);
   if (refreshToken) {
     memoryRefreshToken = refreshToken;
+    writeSessionToken(SESSION_REFRESH_TOKEN_KEY, refreshToken);
   }
 }
 
 export function clearStoredTokens() {
   memoryAccessToken = null;
   memoryRefreshToken = null;
+  removeSessionToken(SESSION_ACCESS_TOKEN_KEY);
+  removeSessionToken(SESSION_REFRESH_TOKEN_KEY);
   clearLegacyPersistedTokens();
 }
 
@@ -109,10 +152,12 @@ export async function fetchWithAuth(
   }
   let hadAuthToken = false;
   if (!options.skipAuth) {
-    const { accessToken } = getStoredTokens();
+    const { accessToken, refreshToken } = getStoredTokens();
     if (accessToken) {
       hadAuthToken = true;
       headers.set('Authorization', `Bearer ${accessToken}`);
+    } else if (refreshToken) {
+      hadAuthToken = true;
     }
   }
 

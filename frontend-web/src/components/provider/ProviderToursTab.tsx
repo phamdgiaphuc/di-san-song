@@ -1,14 +1,54 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Eye, EyeOff, Info, Lock, Pencil, Plus, Send, Sparkles, Unlock, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  Calendar,
+  CalendarClock,
+  Eye,
+  EyeOff,
+  Info,
+  Lock,
+  Pencil,
+  Plus,
+  Send,
+  Sparkles,
+  Unlock,
+  Upload,
+} from 'lucide-react';
 import { aiTourDraft } from '../../api/client';
 import { useApp } from '../../context/AppContext';
+import type { CreateRecurringSlotsInput, CreateSlotInput } from '../../context/appTypes';
 import { CRAFT_CATEGORIES, type CraftCategory, type Tour, type TourSlot } from '../../types/domain';
 import { formatDuration, formatSlotDate, formatVND } from '../../utils/business';
 import { parseTourHighlights } from '../../utils/tourHelpers';
-import { getVnDateString } from '../../utils/workflow';
+import {
+  PROVIDER_OPEN_SLOT_POLICY_NOTICE,
+  canProviderEditExpiredSlot,
+  canProviderToggleSlotLock,
+  formatVnDateTimeParts,
+  getDefaultRescheduleSlotDateTime,
+  getMinRescheduleSlotDate,
+  getVnDateString,
+  isSlotExpired,
+  parseSlotStartDate,
+  validateProviderSlotReschedule,
+} from '../../utils/workflow';
 import { CraftImage } from '../HeritageVisuals';
 import { RecurringSlotForm } from './RecurringSlotForm';
-import { ScrollableArea } from '../ui/DesignSystem';
+import { Modal, ScrollableArea } from '../ui/DesignSystem';
+
+const WEEKDAY_SHORT: Record<number, string> = {
+  0: 'CN',
+  1: 'T2',
+  2: 'T3',
+  3: 'T4',
+  4: 'T5',
+  5: 'T6',
+  6: 'T7',
+};
+
+type PendingOpenSlot =
+  | { kind: 'single'; tourTitle: string; payload: CreateSlotInput }
+  | { kind: 'recurring'; tourTitle: string; payload: CreateRecurringSlotsInput };
 
 const TOUR_STATUS_BADGE: Record<Tour['status'], { label: string; cls: string }> = {
   draft: { label: 'Bản nháp', cls: 'bg-parchment text-ink-muted' },
@@ -39,6 +79,7 @@ export function ProviderToursTab({
     createRecurringProviderSlots,
     toggleSlotLocked,
     updateSlotCapacity,
+    rescheduleProviderSlot,
   } = useApp();
 
   const [showTourForm, setShowTourForm] = useState(false);
@@ -81,10 +122,23 @@ export function ProviderToursTab({
   const [creatingSlot, setCreatingSlot] = useState(false);
   const [creatingRecurring, setCreatingRecurring] = useState(false);
   const [slotError, setSlotError] = useState<string | null>(null);
+  const [pendingOpenSlot, setPendingOpenSlot] = useState<PendingOpenSlot | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [rescheduleTarget, setRescheduleTarget] = useState<TourSlot | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleCapacity, setRescheduleCapacity] = useState('');
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [reschedulingSlot, setReschedulingSlot] = useState(false);
 
   const savingTourRef = useRef(false);
   const creatingSlotRef = useRef(false);
   const tourCreateIdemRef = useRef<{ sig: string; key: string } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const selectedSlotTour =
     slotEligibleTours.find((t) => t.id === slotTourId) || slotEligibleTours[0];
@@ -337,7 +391,7 @@ export function ProviderToursTab({
     }
   };
 
-  const handleCreateSlot = async (e: React.FormEvent) => {
+  const handleCreateSlot = (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingSlotRef.current) return;
     const targetTour = selectedSlotTour;
@@ -352,6 +406,15 @@ export function ProviderToursTab({
       setSlotError('Vui lòng chọn giờ bắt đầu.');
       return;
     }
+    const plannedStart = parseSlotStartDate({ date: slotDate, startTime: slotTime });
+    if (Number.isNaN(plannedStart.getTime())) {
+      setSlotError('Ngày hoặc giờ của suất không hợp lệ.');
+      return;
+    }
+    if (plannedStart.getTime() <= Date.now()) {
+      setSlotError('Không thể tạo suất trong quá khứ.');
+      return;
+    }
     const rawCap = slotCapacity.trim();
     const parsedCap = Number(rawCap);
     const maxCap = targetTour.maxCapacity || 100;
@@ -359,24 +422,123 @@ export function ProviderToursTab({
       setSlotError(`Số chỗ mỗi suất phải là số nguyên từ 1 đến ${maxCap}.`);
       return;
     }
-    creatingSlotRef.current = true;
-    setCreatingSlot(true);
-    try {
-      await createProviderSlot({
+    setPendingOpenSlot({
+      kind: 'single',
+      tourTitle: targetTour.title,
+      payload: {
         tourId: targetTour.id,
         date: slotDate,
         startTime: slotTime,
         capacity: parsedCap,
-      });
+      },
+    });
+  };
+
+  const handleConfirmOpenSlot = async () => {
+    if (!pendingOpenSlot || creatingSlotRef.current) return;
+    creatingSlotRef.current = true;
+    setSlotError(null);
+    setActionMsg(null);
+    if (pendingOpenSlot.kind === 'single') {
+      setCreatingSlot(true);
+      try {
+        const { date, startTime, capacity: cap } = pendingOpenSlot.payload;
+        await createProviderSlot(pendingOpenSlot.payload);
+        setPendingOpenSlot(null);
+        setActionMsg({
+          ok: true,
+          text: `Đã mở suất mới (${formatSlotDate(date)} · ${startTime}, ${cap} chỗ).`,
+        });
+      } catch (err) {
+        setPendingOpenSlot(null);
+        setSlotError(err instanceof Error ? err.message : 'Không thể mở suất.');
+      } finally {
+        creatingSlotRef.current = false;
+        setCreatingSlot(false);
+      }
+      return;
+    }
+
+    setCreatingRecurring(true);
+    try {
+      const created = await createRecurringProviderSlots(pendingOpenSlot.payload);
+      setPendingOpenSlot(null);
+      if (created.length === 0) {
+        setSlotError(
+          'Không có suất mới nào được tạo (các ngày đã chọn trùng lịch cũ, đã qua hoặc không rơi vào thứ đã chọn).'
+        );
+        return;
+      }
+      setShowRecurring(false);
       setActionMsg({
         ok: true,
-        text: `Đã mở suất mới (${slotDate} · ${slotTime}, ${parsedCap} chỗ).`,
+        text: `Đã tạo thành công ${created.length} suất trải nghiệm mới.`,
       });
     } catch (err) {
-      setSlotError(err instanceof Error ? err.message : 'Không thể mở suất.');
+      setPendingOpenSlot(null);
+      setSlotError(err instanceof Error ? err.message : 'Không thể tạo lịch suất.');
     } finally {
       creatingSlotRef.current = false;
-      setCreatingSlot(false);
+      setCreatingRecurring(false);
+    }
+  };
+
+  const openRescheduleModal = (slot: TourSlot) => {
+    const nowDate = new Date();
+    setNowMs(nowDate.getTime());
+    const defaults = getDefaultRescheduleSlotDateTime(slot, nowDate);
+    setRescheduleTarget(slot);
+    setRescheduleDate(defaults.date);
+    setRescheduleTime(defaults.startTime);
+    setRescheduleCapacity(String(slot.capacity));
+    setRescheduleError(null);
+  };
+
+  const handleConfirmReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleTarget || reschedulingSlot) return;
+    setRescheduleError(null);
+    setSlotError(null);
+    setActionMsg(null);
+
+    const nowDate = new Date();
+    const check = validateProviderSlotReschedule(
+      rescheduleTarget,
+      rescheduleDate.trim(),
+      rescheduleTime.trim(),
+      nowDate
+    );
+    if (!check.valid) {
+      setRescheduleError(check.error || 'Thời gian dời lịch không hợp lệ.');
+      return;
+    }
+
+    const targetTour = tours.find((t) => t.id === rescheduleTarget.tourId);
+    const maxCap = targetTour?.maxCapacity || 100;
+    const rawCap = rescheduleCapacity.trim();
+    const parsedCap = Number(rawCap);
+    if (!rawCap || !Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > maxCap) {
+      setRescheduleError(`Số chỗ mỗi suất phải là số nguyên từ 1 đến ${maxCap}.`);
+      return;
+    }
+
+    setReschedulingSlot(true);
+    try {
+      await rescheduleProviderSlot({
+        slotId: rescheduleTarget.id,
+        date: rescheduleDate.trim(),
+        startTime: rescheduleTime.trim(),
+        capacity: parsedCap,
+      });
+      setRescheduleTarget(null);
+      setActionMsg({
+        ok: true,
+        text: `Đã dời lịch suất sang ${formatSlotDate(rescheduleDate.trim())} · ${rescheduleTime.trim()} (${parsedCap} chỗ).`,
+      });
+    } catch (err) {
+      setRescheduleError(err instanceof Error ? err.message : 'Không thể dời lịch suất.');
+    } finally {
+      setReschedulingSlot(false);
     }
   };
 
@@ -877,29 +1039,16 @@ export function ProviderToursTab({
             tours={slotEligibleTours}
             initialTourId={selectedSlotTour?.id}
             submitting={creatingRecurring}
-            onGenerate={async (inp) => {
-              if (creatingRecurring) return;
-              setCreatingRecurring(true);
+            onGenerate={(inp) => {
+              if (creatingRecurring || creatingSlotRef.current) return;
+              const targetTour = slotEligibleTours.find((t) => t.id === inp.tourId);
               setSlotError(null);
               setActionMsg(null);
-              try {
-                const created = await createRecurringProviderSlots(inp);
-                if (created.length === 0) {
-                  setSlotError(
-                    'Không có suất mới nào được tạo (các ngày đã chọn trùng lịch cũ, đã qua hoặc không rơi vào thứ đã chọn).'
-                  );
-                  return;
-                }
-                setShowRecurring(false);
-                setActionMsg({
-                  ok: true,
-                  text: `Đã tạo thành công ${created.length} suất trải nghiệm mới.`,
-                });
-              } catch (err) {
-                setSlotError(err instanceof Error ? err.message : 'Không thể tạo lịch suất.');
-              } finally {
-                setCreatingRecurring(false);
-              }
+              setPendingOpenSlot({
+                kind: 'recurring',
+                tourTitle: targetTour?.title || 'Trải nghiệm tại xưởng',
+                payload: inp,
+              });
             }}
             onClose={() => setShowRecurring(false)}
           />
@@ -921,81 +1070,316 @@ export function ProviderToursTab({
         >
           <div className="divide-y divide-border-warm/70 text-xs">
             {slots.map((s) => {
-            const tour = tours.find((t) => t.id === s.tourId);
-            const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
-            return (
-              <div
-                key={s.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-ink">{tour?.title}</span>
-                    {s.isLocked && (
-                      <span className="px-2 py-0.2 rounded-full bg-warning-soft text-warning-strong text-[10px] font-bold">
-                        Tạm khóa
+              const nowDate = new Date(nowMs);
+              const tour = tours.find((t) => t.id === s.tourId);
+              const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
+              const expired = isSlotExpired(s, nowDate);
+              const tourAllowsSlotEdit =
+                !tour ||
+                (tour.status !== 'archived' &&
+                  tour.status !== 'suspended' &&
+                  tour.status !== 'rejected' &&
+                  tour.status !== 'deleted');
+              const canEditExpired = tourAllowsSlotEdit && canProviderEditExpiredSlot(s, nowDate);
+              const canLock = canProviderToggleSlotLock(s, nowDate);
+              return (
+                <div
+                  key={s.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-ink">{tour?.title}</span>
+                      {s.status === 'cancelled' ? (
+                        <span className="px-2 py-0.5 rounded-full bg-danger-soft text-danger text-[10px] font-bold">
+                          Đã hủy
+                        </span>
+                      ) : canEditExpired ? (
+                        <span className="px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border text-[10px] font-bold">
+                          Hết hạn · Chưa có khách
+                        </span>
+                      ) : expired ? (
+                        <span className="px-2 py-0.5 rounded-full bg-parchment text-ink-muted text-[10px] font-bold">
+                          Đã bắt đầu
+                        </span>
+                      ) : s.isLocked ? (
+                        <span className="px-2 py-0.5 rounded-full bg-warning-soft text-warning-strong text-[10px] font-bold">
+                          Tạm khóa
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-3 text-ink-muted">
+                      <span className="font-mono">
+                        {formatSlotDate(s.date)} · {s.startTime}
+                      </span>
+                      <span className="font-mono font-semibold text-ink">
+                        Đã đặt {s.bookedSeats}/{s.capacity}
+                      </span>
+                      <div className="w-20 h-1.5 rounded-full bg-surface-muted overflow-hidden hidden sm:block">
+                        <div
+                          className="h-full rounded-full bg-moss"
+                          style={{ width: `${fillPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {canEditExpired ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyActionId === `slot-${s.id}` || s.capacity <= 1}
+                          onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
+                          className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
+                        >
+                          -1 chỗ
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            busyActionId === `slot-${s.id}` ||
+                            s.capacity >= (tour ? tour.maxCapacity : 100)
+                          }
+                          onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
+                          className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
+                        >
+                          +1 chỗ
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyActionId === `slot-${s.id}`}
+                          onClick={() => openRescheduleModal(s)}
+                          className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-lg border border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          <span>Dời lịch</span>
+                        </button>
+                      </>
+                    ) : canLock ? (
+                      <button
+                        type="button"
+                        disabled={busyActionId === `slot-${s.id}`}
+                        onClick={() => void handleToggleSlotLocked(s.id)}
+                        className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium disabled:opacity-50 cursor-pointer ${
+                          s.isLocked
+                            ? 'border-success-border bg-success-soft text-success-strong'
+                            : 'border-border bg-canvas text-ink hover:border-accent'
+                        }`}
+                      >
+                        {s.isLocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                        <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
+                      </button>
+                    ) : (
+                      <span className="px-2.5 py-1.5 rounded-lg bg-canvas border border-border-warm text-[11px] font-medium text-ink-muted">
+                        {s.status === 'cancelled'
+                          ? 'Suất đã hủy'
+                          : !tourAllowsSlotEdit
+                            ? 'Tour không khả dụng'
+                            : 'Đã có khách · Không thể sửa'}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-ink-muted">
-                    <span className="font-mono">
-                      {formatSlotDate(s.date)} · {s.startTime}
-                    </span>
-                    <span className="font-mono font-semibold text-ink">
-                      Đã đặt {s.bookedSeats}/{s.capacity}
-                    </span>
-                    <div className="w-20 h-1.5 rounded-full bg-surface-muted overflow-hidden hidden sm:block">
-                      <div
-                        className="h-full rounded-full bg-moss"
-                        style={{ width: `${fillPct}%` }}
-                      />
-                    </div>
-                  </div>
                 </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={
-                      busyActionId === `slot-${s.id}` ||
-                      s.capacity <= Math.max(1, s.bookedSeats)
-                    }
-                    onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
-                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
-                  >
-                    -1 chỗ
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      busyActionId === `slot-${s.id}` ||
-                      s.capacity >= (tour ? tour.maxCapacity : 100)
-                    }
-                    onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
-                    className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
-                  >
-                    +1 chỗ
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyActionId === `slot-${s.id}`}
-                    onClick={() => void handleToggleSlotLocked(s.id)}
-                    className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium disabled:opacity-50 cursor-pointer ${
-                      s.isLocked
-                        ? 'border-success-border bg-success-soft text-success-strong'
-                        : 'border-border bg-canvas text-ink hover:border-accent'
-                    }`}
-                  >
-                    {s.isLocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                    <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
           </div>
         </ScrollableArea>
       </div>
+
+      {/* Confirmation Modal before opening single or recurring slots */}
+      <Modal
+        open={Boolean(pendingOpenSlot)}
+        onClose={() => {
+          if (!creatingSlot && !creatingRecurring) setPendingOpenSlot(null);
+        }}
+        title="Xác nhận mở suất trải nghiệm"
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creatingSlot || creatingRecurring}
+              onClick={() => setPendingOpenSlot(null)}
+              className="px-4 min-h-10 py-2 rounded-xl border border-border bg-surface text-xs font-medium text-ink hover:border-border-strong disabled:opacity-50 cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={creatingSlot || creatingRecurring}
+              onClick={() => void handleConfirmOpenSlot()}
+              className="px-5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+            >
+              {creatingSlot || creatingRecurring ? 'Đang mở suất...' : 'Tôi đồng ý'}
+            </button>
+          </>
+        }
+      >
+        {pendingOpenSlot && (
+          <div className="space-y-4 text-xs sm:text-sm">
+            <div
+              role="note"
+              className="rounded-2xl border border-warning-border bg-warning-soft p-4 flex items-start gap-3 text-warning-strong"
+            >
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed font-medium">{PROVIDER_OPEN_SLOT_POLICY_NOTICE}</p>
+            </div>
+
+            <div className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-1.5 text-xs">
+              <p className="font-semibold text-ink">{pendingOpenSlot.tourTitle}</p>
+              {pendingOpenSlot.kind === 'single' ? (
+                <p className="text-ink-muted font-mono">
+                  {formatSlotDate(pendingOpenSlot.payload.date)} · {pendingOpenSlot.payload.startTime} ·{' '}
+                  {pendingOpenSlot.payload.capacity} chỗ
+                </p>
+              ) : (
+                <div className="text-ink-muted space-y-1">
+                  <p className="font-mono">
+                    Từ {formatSlotDate(pendingOpenSlot.payload.startDate)} đến{' '}
+                    {formatSlotDate(pendingOpenSlot.payload.endDate)} · Giờ {pendingOpenSlot.payload.startTime}
+                  </p>
+                  <p>
+                    Các thứ:{' '}
+                    <strong className="text-ink">
+                      {pendingOpenSlot.payload.weekdays
+                        .map((d) => WEEKDAY_SHORT[d] ?? String(d))
+                        .join(', ')}
+                    </strong>{' '}
+                    · <span className="font-mono text-ink">{pendingOpenSlot.payload.capacity} chỗ/suất</span>
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Reschedule Modal for expired unbooked slots */}
+      <Modal
+        open={Boolean(rescheduleTarget)}
+        onClose={() => {
+          if (!reschedulingSlot) setRescheduleTarget(null);
+        }}
+        title="Dời lịch suất trải nghiệm"
+        description="Áp dụng cho suất đã tới thời gian bắt đầu và chưa có du khách đặt chỗ."
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={reschedulingSlot}
+              onClick={() => setRescheduleTarget(null)}
+              className="px-4 min-h-10 py-2 rounded-xl border border-border bg-surface text-xs font-medium text-ink hover:border-border-strong disabled:opacity-50 cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="provider-reschedule-slot-form"
+              disabled={reschedulingSlot}
+              className="px-5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+            >
+              {reschedulingSlot ? 'Đang cập nhật...' : 'Tôi đồng ý & Dời lịch'}
+            </button>
+          </>
+        }
+      >
+        {rescheduleTarget && (() => {
+          const targetTour = tours.find((t) => t.id === rescheduleTarget.tourId);
+          const minDateObj = getMinRescheduleSlotDate(rescheduleTarget, new Date(nowMs));
+          const minParts = formatVnDateTimeParts(minDateObj);
+          const maxCap = targetTour?.maxCapacity || 100;
+          return (
+            <form
+              id="provider-reschedule-slot-form"
+              onSubmit={handleConfirmReschedule}
+              className="space-y-4"
+            >
+              <div className="rounded-2xl border border-border-warm bg-canvas p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-ink">{targetTour?.title}</p>
+                <p className="text-ink-muted">
+                  Lịch cũ:{' '}
+                  <span className="font-mono text-ink">
+                    {formatSlotDate(rescheduleTarget.date)} · {rescheduleTarget.startTime}
+                  </span>{' '}
+                  · Đã đặt <span className="font-mono text-ink">0/{rescheduleTarget.capacity}</span>
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="reschedule-date" className="block text-xs font-semibold text-ink mb-1">
+                    Ngày mới *
+                  </label>
+                  <input
+                    id="reschedule-date"
+                    type="date"
+                    required
+                    min={minParts.date}
+                    value={rescheduleDate}
+                    onChange={(e) => setRescheduleDate(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reschedule-time" className="block text-xs font-semibold text-ink mb-1">
+                    Giờ bắt đầu *
+                  </label>
+                  <input
+                    id="reschedule-time"
+                    type="time"
+                    required
+                    value={rescheduleTime}
+                    onChange={(e) => setRescheduleTime(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reschedule-cap" className="block text-xs font-semibold text-ink mb-1">
+                    Số chỗ (tối đa {maxCap}) *
+                  </label>
+                  <input
+                    id="reschedule-cap"
+                    type="number"
+                    min={1}
+                    max={maxCap}
+                    required
+                    value={rescheduleCapacity}
+                    onChange={(e) => setRescheduleCapacity(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-canvas border border-border font-mono text-xs text-ink"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-ink-muted leading-relaxed">
+                Thời gian bắt đầu mới phải từ{' '}
+                <strong className="font-mono text-ink">
+                  {formatSlotDate(minParts.date)} · {minParts.startTime}
+                </strong>{' '}
+                trở đi (sau ít nhất 1 ngày so với suất hiện tại và ở trong tương lai).
+              </p>
+
+              <div
+                role="note"
+                className="rounded-2xl border border-warning-border bg-warning-soft p-3.5 flex items-start gap-2.5 text-xs text-warning-strong"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed">{PROVIDER_OPEN_SLOT_POLICY_NOTICE}</p>
+              </div>
+
+              {rescheduleError && (
+                <p
+                  role="alert"
+                  className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+                >
+                  {rescheduleError}
+                </p>
+              )}
+            </form>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

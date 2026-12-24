@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
@@ -19,6 +20,92 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.common.db import Base
 from src.common.time_utils import utc_now
+
+logger = logging.getLogger(__name__)
+_ensured_booking_engines: set[int] = set()
+
+
+def reset_booking_schema_cache() -> None:
+    _ensured_booking_engines.clear()
+
+
+def ensure_booking_schema(eng) -> bool:
+    """Idempotently ensure booking slot snapshot columns exist and backfill NULL rows."""
+    if eng is None:
+        return False
+    eid = id(eng)
+    if eid in _ensured_booking_engines:
+        return True
+
+    backfill_sql = text(
+        "UPDATE bookings "
+        "SET slot_date = COALESCE(slot_date, (SELECT date FROM tour_sessions WHERE tour_sessions.id = bookings.session_id)), "
+        "    slot_start_time = COALESCE(slot_start_time, (SELECT start_time FROM tour_sessions WHERE tour_sessions.id = bookings.session_id)), "
+        "    slot_start_at = COALESCE(slot_start_at, (SELECT start_at FROM tour_sessions WHERE tour_sessions.id = bookings.session_id)), "
+        "    slot_end_at = COALESCE(slot_end_at, (SELECT end_at FROM tour_sessions WHERE tour_sessions.id = bookings.session_id)) "
+        "WHERE slot_date IS NULL OR slot_start_time IS NULL OR slot_start_at IS NULL OR slot_end_at IS NULL"
+    )
+
+    if eng.dialect.name == "postgresql":
+        try:
+            with eng.connect() as conn:
+                bk_cols = {
+                    row[0]
+                    for row in conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'bookings'"
+                        )
+                    ).fetchall()
+                }
+            if bk_cols:
+                need_ddl = not ({"slot_date", "slot_start_time", "slot_start_at", "slot_end_at"} <= bk_cols)
+                need_backfill = need_ddl
+                if not need_ddl:
+                    with eng.connect() as conn:
+                        need_backfill = (
+                            conn.execute(
+                                text(
+                                    "SELECT 1 FROM bookings "
+                                    "WHERE slot_date IS NULL OR slot_start_time IS NULL "
+                                    "OR slot_start_at IS NULL OR slot_end_at IS NULL LIMIT 1"
+                                )
+                            ).first()
+                            is not None
+                        )
+                if need_ddl or need_backfill:
+                    with eng.begin() as conn:
+                        if need_ddl:
+                            if "slot_date" not in bk_cols:
+                                conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_date VARCHAR(10)"))
+                            if "slot_start_time" not in bk_cols:
+                                conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_start_time VARCHAR(5)"))
+                            if "slot_start_at" not in bk_cols:
+                                conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_start_at TIMESTAMPTZ"))
+                            if "slot_end_at" not in bk_cols:
+                                conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_end_at TIMESTAMPTZ"))
+                        conn.execute(backfill_sql)
+        except Exception as exc:
+            logger.warning("Failed to ensure booking schema on Postgres: %s", exc)
+            raise
+    elif eng.dialect.name == "sqlite":
+        with eng.begin() as conn:
+            bk_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(bookings)")).fetchall()
+            }
+            if bk_cols:
+                if "slot_date" not in bk_cols:
+                    conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_date VARCHAR(10)"))
+                if "slot_start_time" not in bk_cols:
+                    conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_start_time VARCHAR(5)"))
+                if "slot_start_at" not in bk_cols:
+                    conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_start_at DATETIME"))
+                if "slot_end_at" not in bk_cols:
+                    conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_end_at DATETIME"))
+                conn.execute(backfill_sql)
+
+    _ensured_booking_engines.add(eid)
+    return True
 
 
 VOUCHER_CONSUMING_STATUSES = ("pending", "confirmed", "checked_in", "completed", "no_show")
@@ -64,6 +151,11 @@ class Booking(Base):
     provider_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("providers.id"), nullable=False, index=True
     )
+
+    slot_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    slot_start_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    slot_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    slot_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     visitor_name: Mapped[str] = mapped_column(String(255), nullable=False)
     visitor_cccd: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -29,7 +29,7 @@ from src.payment.service import get_refund_percent_for_hours
 from src.security.checkin_qr import sign_checkin_token
 from src.security.pii import mask_cccd, mask_email, mask_phone
 from src.tour.models import Provider, Tour, TourSession
-from src.tour.service import release_seats, reserve_seats, tour_honors_holds
+from src.tour.service import release_seats, reserve_seats, serialize_session, tour_honors_holds
 
 from .models import Booking
 from .state_machine import (
@@ -64,11 +64,15 @@ def _compute_effective_cancel_refund_percent(
     session: TourSession | None,
     tour: Tour | None,
     now: Any,
+    provider: Provider | None = None,
 ) -> tuple[int, bool]:
     """Return (refund_percent, waived_by_tour_state)."""
     if booking.status != "confirmed":
         return 0, False
     if not tour or tour.status in ("suspended", "archived", "deleted"):
+        return 100, True
+    prov = provider or db.query(Provider).filter(Provider.id == booking.provider_id).first()
+    if not prov or not prov.is_active or prov.verification_status != "approved":
         return 100, True
     hours_until = (
         (ensure_utc(session.start_at) - now).total_seconds() / 3600.0
@@ -181,6 +185,11 @@ def _build_booking_dict(
                 for c in companions_out
             ]
 
+    snap_date = b.slot_date or (session.date if session else None)
+    snap_start_time = b.slot_start_time or (session.start_time if session else None)
+    snap_start_at = b.slot_start_at or (session.start_at if session else None)
+    snap_end_at = b.slot_end_at or (session.end_at if session else None)
+
     return {
         "id": b.id,
         "code": b.code,
@@ -209,10 +218,10 @@ def _build_booking_dict(
         "tour_title": tour_title,
         "tour_status": tour_status,
         "provider_name": provider_name,
-        "slot_date": session.date if session else None,
-        "slot_start_time": session.start_time if session else None,
-        "slot_start_at": to_utc_iso(session.start_at) if session else None,
-        "slot_end_at": to_utc_iso(session.end_at) if session else None,
+        "slot_date": snap_date,
+        "slot_start_time": snap_start_time,
+        "slot_start_at": to_utc_iso(snap_start_at) if snap_start_at else None,
+        "slot_end_at": to_utc_iso(snap_end_at) if snap_end_at else None,
         "order_ref": latest_payment.order_ref if latest_payment else None,
         "payment_url": payment_url,
         "can_retry_payment": can_retry_payment,
@@ -298,10 +307,15 @@ def serialize_bookings_batch(
             if tour_ids
             else {}
         )
-        providers_by_id: dict[str, str] = (
+        providers_by_id: dict[str, tuple[str, bool, str]] = (
             {
-                p_id: p_name
-                for p_id, p_name in db.query(Provider.id, Provider.business_name)
+                p_id: (p_name, bool(p_active), p_ver)
+                for p_id, p_name, p_active, p_ver in db.query(
+                    Provider.id,
+                    Provider.business_name,
+                    Provider.is_active,
+                    Provider.verification_status,
+                )
                 .filter(Provider.id.in_(provider_ids))
                 .all()
             }
@@ -317,8 +331,10 @@ def serialize_bookings_batch(
         for b in bookings:
             sess = sessions_by_id.get(b.session_id)
             tour_info = tours_by_id.get(b.tour_id)
+            prov_info = providers_by_id.get(b.provider_id)
+            provider_ok = bool(prov_info and prov_info[1] and prov_info[2] == "approved")
             if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
-                if tour_info and tour_info[1] not in ("suspended", "archived", "deleted"):
+                if tour_info and tour_info[1] not in ("suspended", "archived", "deleted") and provider_ok:
                     need_policy_bookings.append(b)
                     if b.reschedule_count > 0:
                         need_resched_ids.append(b.id)
@@ -365,11 +381,17 @@ def serialize_bookings_batch(
             tour_info = tours_by_id.get(b.tour_id)
             tour_title = tour_info[0] if tour_info else None
             tour_status = tour_info[1] if tour_info else None
-            provider_name = providers_by_id.get(b.provider_id)
+            prov_info = providers_by_id.get(b.provider_id)
+            provider_name = prov_info[0] if prov_info else None
+            provider_ok = bool(prov_info and prov_info[1] and prov_info[2] == "approved")
 
             effective_refund_percent: int | None = None
             if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
-                if not tour_info or tour_status in ("suspended", "archived", "deleted"):
+                if (
+                    not tour_info
+                    or tour_status in ("suspended", "archived", "deleted")
+                    or not provider_ok
+                ):
                     effective_refund_percent = 100
                 else:
                     hours_until = (
@@ -607,6 +629,10 @@ def create_booking(
         session_id=slot.id,
         tour_id=tour.id,
         provider_id=tour.provider_id,
+        slot_date=slot.date,
+        slot_start_time=slot.start_time,
+        slot_start_at=slot.start_at,
+        slot_end_at=slot.end_at,
         visitor_name=clean_name,
         visitor_cccd=clean_cccd,
         visitor_phone=clean_phone,
@@ -844,7 +870,7 @@ def reschedule_booking_by_user(
     if ensure_utc(new_slot.start_at) <= now:
         raise AppError(409, "SLOT_UNAVAILABLE", "Suất mới đã bắt đầu hoặc đã qua.")
     new_tour = db.query(Tour).filter(Tour.id == new_slot.tour_id).first()
-    if not new_tour or not tour_honors_holds(db, new_tour) or not new_tour.is_active:
+    if not new_tour or not tour_honors_holds(db, new_tour):
         raise AppError(409, "BAD_STATE", "Trải nghiệm hiện không mở đặt chỗ.")
     provider = db.query(Provider).filter(Provider.id == new_tour.provider_id).first()
     prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
@@ -888,6 +914,10 @@ def reschedule_booking_by_user(
     reserve_seats(db, new_slot.id, booking.guest_count)
     update_vals: dict[str, Any] = {
         "session_id": new_slot.id,
+        "slot_date": new_slot.date,
+        "slot_start_time": new_slot.start_time,
+        "slot_start_at": new_slot.start_at,
+        "slot_end_at": new_slot.end_at,
         "reschedule_count": old_reschedule_count + 1,
         "updated_at": now,
     }
@@ -946,6 +976,65 @@ def reschedule_booking_by_user(
     }
 
 
+def list_booking_reschedule_slots(
+    db: Session, *, booking_id: str, user_id: str
+) -> list[dict[str, Any]]:
+    """Return open future slots eligible for rescheduling an existing booking, even when tour is hidden."""
+    booking = db.query(Booking).filter(Booking.id == booking_id).first()
+    if not booking:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất.")
+    if booking.user_id != user_id:
+        raise AppError(403, "NOT_OWNER", "Bạn không có quyền xem lịch đổi cho đơn của người khác.")
+    if booking.status not in ("pending", "confirmed"):
+        return []
+    now = utc_now()
+    if booking.status == "pending" and ensure_utc(booking.hold_expires_at) <= now:
+        return []
+    if booking.reschedule_count >= MAX_RESCHEDULES_PER_BOOKING:
+        return []
+
+    old_slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
+    if old_slot and ensure_utc(old_slot.start_at) <= now:
+        return []
+    hours_until = (
+        (ensure_utc(old_slot.start_at) - now).total_seconds() / 3600.0
+        if old_slot
+        else 48.0
+    )
+    if booking.status == "confirmed" and hours_until < 24 and booking.reschedule_count >= 1:
+        return []
+
+    tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
+    if not tour or not tour_honors_holds(db, tour):
+        return []
+    provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
+    prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
+    if (
+        not provider
+        or provider.verification_status != "approved"
+        or not provider.is_active
+        or not prov_owner
+        or prov_owner.status != "active"
+        or prov_owner.deleted_at is not None
+    ):
+        return []
+
+    slots = (
+        db.query(TourSession)
+        .filter(
+            TourSession.tour_id == tour.id,
+            TourSession.id != booking.session_id,
+            TourSession.status == "open",
+            TourSession.is_locked.is_(False),
+            TourSession.start_at > now,
+            (TourSession.capacity - TourSession.booked_count) >= booking.guest_count,
+        )
+        .order_by(TourSession.date.asc(), TourSession.start_time.asc())
+        .all()
+    )
+    return [serialize_session(s) for s in slots]
+
+
 def retry_booking_payment(
     db: Session, *, booking_id: str, user_id: str
 ) -> tuple[dict[str, Any], bool]:
@@ -984,7 +1073,7 @@ def retry_booking_payment(
         )
 
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
-    if not tour or not tour_honors_holds(db, tour) or not tour.is_active:
+    if not tour or not tour_honors_holds(db, tour):
         raise AppError(409, "BAD_STATE", "Trải nghiệm không còn hoạt động để thanh toán.")
 
     provider = db.query(Provider).filter(Provider.id == booking.provider_id).first()

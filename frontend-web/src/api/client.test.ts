@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// Minimal browser stubs (client.ts uses localStorage + fetch).
-const store = new Map<string, string>();
+// Minimal browser stubs (client.ts uses sessionStorage + legacy localStorage cleanup + fetch).
+const localStore = new Map<string, string>();
+const sessionStore = new Map<string, string>();
 (globalThis as any).localStorage = {
-  getItem: (k: string) => store.get(k) ?? null,
-  setItem: (k: string, v: string) => void store.set(k, v),
-  removeItem: (k: string) => void store.delete(k),
+  getItem: (k: string) => localStore.get(k) ?? null,
+  setItem: (k: string, v: string) => void localStore.set(k, v),
+  removeItem: (k: string) => void localStore.delete(k),
+};
+(globalThis as any).sessionStorage = {
+  getItem: (k: string) => sessionStore.get(k) ?? null,
+  setItem: (k: string, v: string) => void sessionStore.set(k, v),
+  removeItem: (k: string) => void sessionStore.delete(k),
 };
 
 test('parallel 401s share ONE refresh (rotating refresh token must not be reused)', async () => {
@@ -34,11 +40,13 @@ test('parallel 401s share ONE refresh (rotating refresh token must not be reused
   assert.deepEqual(b, { ok: '/api/v1/passport' });
   assert.equal(refreshCalls, 1);
   assert.equal(getStoredTokens().refreshToken, 'refresh-2');
+  assert.equal(sessionStore.get('disansong_session_access_token_v1'), 'fresh-access');
+  assert.equal(sessionStore.get('disansong_session_refresh_token_v1'), 'refresh-2');
 });
 
-test('tokens stay in memory only and do not persist in localStorage across visits', async () => {
-  store.set('disansong_access_token_v4', 'stale-access');
-  store.set('disansong_refresh_token_v4', 'stale-refresh');
+test('tokens persist in sessionStorage across F5 reload and never persist in localStorage', async () => {
+  localStore.set('disansong_access_token_v4', 'stale-access');
+  localStore.set('disansong_refresh_token_v4', 'stale-refresh');
 
   const { storeTokens, getStoredTokens, clearStoredTokens } = await import('./client');
   clearStoredTokens();
@@ -48,8 +56,24 @@ test('tokens stay in memory only and do not persist in localStorage across visit
     accessToken: 'session-access',
     refreshToken: 'session-refresh',
   });
-  assert.equal(store.get('disansong_access_token_v4'), undefined);
-  assert.equal(store.get('disansong_refresh_token_v4'), undefined);
+  assert.equal(sessionStore.get('disansong_session_access_token_v1'), 'session-access');
+  assert.equal(sessionStore.get('disansong_session_refresh_token_v1'), 'session-refresh');
+  assert.equal(localStore.get('disansong_access_token_v4'), undefined);
+  assert.equal(localStore.get('disansong_refresh_token_v4'), undefined);
+
+  // Simulate F5 reload: memory cleared, sessionStorage retains active tab tokens
+  clearStoredTokens();
+  sessionStore.set('disansong_session_access_token_v1', 'reloaded-provider-access');
+  sessionStore.set('disansong_session_refresh_token_v1', 'reloaded-provider-refresh');
+
+  assert.deepEqual(getStoredTokens(), {
+    accessToken: 'reloaded-provider-access',
+    refreshToken: 'reloaded-provider-refresh',
+  });
+
+  clearStoredTokens();
+  assert.equal(sessionStore.get('disansong_session_access_token_v1'), undefined);
+  assert.equal(sessionStore.get('disansong_session_refresh_token_v1'), undefined);
 });
 
 test('failed refresh on 401 clears tokens and triggers auth invalidation callback', async () => {

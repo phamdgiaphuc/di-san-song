@@ -7,7 +7,7 @@ from src.common.models import get_config_value
 from src.common.time_utils import ensure_utc, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.security.checkin_qr import verify_checkin_token
-from src.tour.models import Provider, TourSession
+from src.tour.models import Provider, Tour, TourSession
 from .models import Booking
 from .state_machine import assert_booking_transition
 from src.booking.service import serialize_booking
@@ -59,6 +59,19 @@ def provider_checkin_booking(
         )
 
     assert_booking_transition(booking.status, "checked_in")
+    tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
+    if not tour or tour.status in ("suspended", "archived", "deleted"):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Tour đang bị tạm đình chỉ, lưu trữ hoặc đã xóa nên không thể check-in.",
+        )
+    if not provider.is_active or provider.verification_status != "approved":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Tài khoản làng nghề đang bị khóa hoặc chưa được duyệt nên không thể check-in.",
+        )
     now = utc_now()
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     if session:

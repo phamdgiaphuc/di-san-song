@@ -28,6 +28,7 @@ import type {
   UpdateTourInput,
   CreateSlotInput,
   CreateRecurringSlotsInput,
+  RescheduleSlotInput,
   AppContextValue,
 } from './appTypes';
 
@@ -177,15 +178,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try {
           const publicPromise = fetchPublicBootstrap(fresh);
           const aiStatusPromise = fetchAiStatus().catch(() => ({ enabled: false, features: [] }));
-          const { accessToken } = getStoredTokens();
-          const authPromise: Promise<User | null> = accessToken
-            ? apiFetch('/api/v1/auth/me')
-                .then((meRes) => mapUser(meRes.user))
-                .catch(() => {
-                  clearStoredTokens();
-                  return null;
-                })
-            : Promise.resolve(null);
+          const { accessToken, refreshToken } = getStoredTokens();
+          const authPromise: Promise<User | null> =
+            accessToken || refreshToken
+              ? apiFetch('/api/v1/auth/me')
+                  .then((meRes) => mapUser(meRes.user))
+                  .catch((err) => {
+                    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+                      clearStoredTokens();
+                      return null;
+                    }
+                    throw err;
+                  })
+              : Promise.resolve(null);
 
           const [user, prefetchedPublic, nextAiStatus] = await Promise.all([
             authPromise,
@@ -414,6 +419,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [loadForUser]
   );
+
+  const fetchBookingRescheduleSlots = useCallback(async (bookingId: string) => {
+    try {
+      const res = await apiFetch(
+        `/api/v1/bookings/${encodeURIComponent(bookingId)}/reschedule-slots`
+      );
+      return (res.slots || []).map(mapSlot);
+    } catch {
+      return [];
+    }
+  }, []);
 
   const demoPayBooking = useCallback(
     async (bookingId: string) => {
@@ -738,6 +754,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadForUser]
   );
 
+  const rescheduleProviderSlot = useCallback(
+    async (input: RescheduleSlotInput) => {
+      const body: Record<string, unknown> = {
+        date: input.date,
+        start_time: input.startTime,
+      };
+      if (input.capacity !== undefined) {
+        body.capacity = input.capacity;
+      }
+      const res = await apiFetch(`/api/v1/provider/slots/${input.slotId}/reschedule`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+      await loadForUser(currentUserRef.current, { fresh: true });
+      return mapSlot(res.slot);
+    },
+    [loadForUser]
+  );
+
   const contextValue = useMemo<AppContextValue>(
     () => ({
       data,
@@ -753,6 +788,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createBooking,
       cancelBookingByUser,
       rescheduleBooking,
+      fetchBookingRescheduleSlots,
       demoPayBooking,
       retryBookingPayment,
       checkInBooking,
@@ -769,6 +805,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createRecurringProviderSlots,
       toggleSlotLocked,
       updateSlotCapacity,
+      rescheduleProviderSlot,
     }),
     [
       data,
@@ -784,6 +821,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createBooking,
       cancelBookingByUser,
       rescheduleBooking,
+      fetchBookingRescheduleSlots,
       demoPayBooking,
       retryBookingPayment,
       checkInBooking,
@@ -800,6 +838,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createRecurringProviderSlots,
       toggleSlotLocked,
       updateSlotCapacity,
+      rescheduleProviderSlot,
     ]
   );
 

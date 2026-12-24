@@ -224,18 +224,27 @@ def test_update_slot_capacity_atomic_clamping_and_status_toggle(test_env):
         assert slot is not None
         tour = db.get(Tour, slot.tour_id)
         assert tour is not None
-        booked = slot.booked_count
-        assert booked >= 1
+        assert slot.booked_count >= 1
 
-        # Trying to shrink below booked_count clamps at booked_count and marks status='full'
-        out_min = update_slot_capacity(db, prov, slot.id, -999)
-        assert out_min["capacity"] == booked
-        assert out_min["status"] == "full"
+        # Upcoming / booked slot cannot have capacity edited under provider commitment policy
+        with pytest.raises(AppError) as exc_upcoming:
+            update_slot_capacity(db, prov, slot.id, -1)
+        assert exc_upcoming.value.status_code == 409
 
-        # Expanding above booked_count reopens slot and clamps at tour.max_capacity
-        out_max = update_slot_capacity(db, prov, slot.id, 999)
+        # Expired unbooked slot allows atomic clamping within [1, tour.max_capacity]
+        slot3 = db.get(TourSession, "slot-3")
+        assert slot3 is not None
+        slot3.start_at = utc_now() - timedelta(hours=2)
+        slot3.end_at = utc_now()
+        slot3.booked_count = 0
+        slot3.status = "closed"
+        db.commit()
+
+        out_min = update_slot_capacity(db, prov, slot3.id, -999)
+        assert out_min["capacity"] == 1
+
+        out_max = update_slot_capacity(db, prov, slot3.id, 999)
         assert out_max["capacity"] == tour.max_capacity
-        assert out_max["status"] == "open"
 
 
 def test_outbox_savepoint_isolation_and_retry_cap(test_env, monkeypatch):

@@ -365,6 +365,7 @@ def init_db(target_engine=None) -> None:
 
     Base.metadata.create_all(bind=eng)
     _tour_models.ensure_tour_schema(eng)
+    _booking_models.ensure_booking_schema(eng)
     ensure_performance_indexes(eng)
 
     if eng.dialect.name == "sqlite":

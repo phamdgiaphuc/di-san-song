@@ -543,9 +543,34 @@ export const CANCEL_REASON_META: Record<string, string> = {
   tour_deleted: 'Tour đã bị xóa',
   tour_archived: 'Tour đã lưu trữ',
   tour_suspended: 'Tour tạm đình chỉ',
+  provider_locked: 'Làng nghề bị khóa tài khoản',
   provider_cancel: 'Hủy từ làng nghề',
   user_deleted: 'Tài khoản đã xóa',
 };
+
+export function resolveBookingSlotSnapshot(
+  booking: Pick<
+    Booking,
+    'slotId' | 'tourId' | 'guests' | 'slotDate' | 'slotStartTime' | 'slotStartAt' | 'slotEndAt'
+  >,
+  liveSlot?: TourSlot
+): TourSlot | undefined {
+  if (booking.slotDate && booking.slotStartTime) {
+    return {
+      ...(liveSlot || {
+        id: booking.slotId,
+        tourId: booking.tourId,
+        capacity: booking.guests,
+        bookedSeats: booking.guests,
+      }),
+      date: booking.slotDate,
+      startTime: booking.slotStartTime,
+      startAt: booking.slotStartAt || liveSlot?.startAt,
+      endAt: booking.slotEndAt || liveSlot?.endAt,
+    };
+  }
+  return liveSlot;
+}
 
 export const BOOKING_STATUS_META: Record<
   Booking['status'],
@@ -645,4 +670,98 @@ export function getVisibleNavTags(role?: UserRole | null): string[] {
 export function getVnDateString(offsetDays = 0): string {
   const nowVnMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86400 * 1000;
   return new Date(nowVnMs).toISOString().slice(0, 10);
+}
+
+export const PROVIDER_OPEN_SLOT_POLICY_NOTICE =
+  'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa được thông tin của suất này nếu suất hết hạn và không có người đặt suất này!';
+
+export function isSlotExpired(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
+  now: Date = new Date()
+): boolean {
+  return parseSlotStartDate(slot).getTime() <= now.getTime();
+}
+
+export function canProviderEditExpiredSlot(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
+  now: Date = new Date()
+): boolean {
+  if (slot.status === 'cancelled') return false;
+  return isSlotExpired(slot, now) && slot.bookedSeats === 0;
+}
+
+export function canProviderToggleSlotLock(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime' | 'status'>,
+  now: Date = new Date()
+): boolean {
+  if (slot.status === 'closed' || slot.status === 'cancelled' || slot.status === 'done') {
+    return false;
+  }
+  return !isSlotExpired(slot, now);
+}
+
+export function formatVnDateTimeParts(date: Date): { date: string; startTime: string } {
+  const vnIso = new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString();
+  return {
+    date: vnIso.slice(0, 10),
+    startTime: vnIso.slice(11, 16),
+  };
+}
+
+export function getMinRescheduleSlotDate(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
+  now: Date = new Date()
+): Date {
+  const oneDayAfterSlotMs = parseSlotStartDate(slot).getTime() + 24 * 60 * 60 * 1000;
+  return new Date(Math.max(oneDayAfterSlotMs, now.getTime()));
+}
+
+export function getDefaultRescheduleSlotDateTime(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
+  now: Date = new Date()
+): { date: string; startTime: string } {
+  const oneDayAfterSlotMs = parseSlotStartDate(slot).getTime() + 24 * 60 * 60 * 1000;
+  if (oneDayAfterSlotMs > now.getTime()) {
+    return formatVnDateTimeParts(new Date(oneDayAfterSlotMs));
+  }
+  const tomorrowVnDate = new Date(now.getTime() + 7 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  return { date: tomorrowVnDate, startTime: slot.startTime };
+}
+
+export function validateProviderSlotReschedule(
+  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
+  newDate: string,
+  newStartTime: string,
+  now: Date = new Date()
+): { valid: boolean; error?: string } {
+  if (!canProviderEditExpiredSlot(slot, now)) {
+    return {
+      valid: false,
+      error: 'Chỉ có thể dời lịch khi suất đã tới thời gian bắt đầu và không có người đặt.',
+    };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || !/^\d{2}:\d{2}$/.test(newStartTime)) {
+    return { valid: false, error: 'Ngày hoặc giờ bắt đầu mới không hợp lệ.' };
+  }
+  const newStart = new Date(`${newDate}T${newStartTime}:00+07:00`);
+  if (Number.isNaN(newStart.getTime())) {
+    return { valid: false, error: 'Ngày hoặc giờ bắt đầu mới không hợp lệ.' };
+  }
+  const roundTrip = formatVnDateTimeParts(newStart);
+  if (roundTrip.date !== newDate || roundTrip.startTime !== newStartTime) {
+    return { valid: false, error: 'Ngày hoặc giờ bắt đầu mới không hợp lệ.' };
+  }
+  if (newStart.getTime() <= now.getTime()) {
+    return { valid: false, error: 'Thời gian bắt đầu mới của suất phải ở trong tương lai.' };
+  }
+  const minAfterSlotMs = parseSlotStartDate(slot).getTime() + 24 * 60 * 60 * 1000;
+  if (newStart.getTime() < minAfterSlotMs) {
+    return {
+      valid: false,
+      error: 'Thời gian bắt đầu mới phải sau ít nhất 1 ngày (24 giờ) so với suất hiện cần dời lịch.',
+    };
+  }
+  return { valid: true };
 }

@@ -381,7 +381,9 @@ export function ToursModerationTab() {
     const actionLabel =
       action === 'reject'
         ? `Từ chối tour "${tour.title}" (sẽ tự động xóa sau 10 giây)`
-        : `Kiểm duyệt tour "${tour.title}" (${action})`;
+        : action === 'suspend'
+          ? `Tạm đình chỉ tour "${tour.title}" (tự hủy & tạo lệnh hoàn tiền 100% cho toàn bộ đơn đã xác nhận chưa diễn ra)`
+          : `Kiểm duyệt tour "${tour.title}" (${action})`;
     if (!(await confirmAction(actionLabel))) return;
     busyRef.current = true;
     setBusyTourId(tour.id);
@@ -396,7 +398,9 @@ export function ToursModerationTab() {
         text:
           action === 'reject'
             ? `Đã từ chối tour "${tour.title}". Tour sẽ tự động bị xóa sau 10 giây.`
-            : `Đã cập nhật trạng thái tour "${tour.title}" (${action}).`,
+            : action === 'suspend'
+              ? `Đã tạm đình chỉ tour "${tour.title}" và tự động hủy/tạo lệnh hoàn tiền 100% cho các đơn tương lai.`
+              : `Đã cập nhật trạng thái tour "${tour.title}" (${action}).`,
       });
       await load();
     } catch (err) {

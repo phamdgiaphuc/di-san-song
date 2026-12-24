@@ -167,7 +167,6 @@ def handle_payment_webhook(
         and customer.deleted_at is None
         and tour is not None
         and tour_honors_holds(db, tour)
-        and tour.is_active
         and provider is not None
         and provider.verification_status == "approved"
         and provider.is_active

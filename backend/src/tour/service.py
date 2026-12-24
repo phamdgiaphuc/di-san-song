@@ -495,6 +495,30 @@ def apply_tour_changes(db: Session, tour: Tour, changes: dict[str, Any]) -> None
         tour.category_id = _ensure_category(db, changes["craft"])
 
 
+def assert_tour_max_capacity_allows_open_slots(
+    db: Session, tour_id: str, new_max_capacity: int, *, now: Any = None
+) -> None:
+    """Block lowering tour.max_capacity below any open/full upcoming slot's capacity."""
+    ts = now or utc_now()
+    blocking_slot = (
+        db.query(TourSession)
+        .filter(
+            TourSession.tour_id == tour_id,
+            TourSession.status.in_(["open", "full"]),
+            TourSession.start_at > ts,
+            TourSession.capacity > new_max_capacity,
+        )
+        .order_by(TourSession.capacity.desc())
+        .first()
+    )
+    if blocking_slot:
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Không thể giảm sức chứa tối đa xuống {new_max_capacity} vì đang có suất mở tương lai ({blocking_slot.date} {blocking_slot.start_time}) có sức chứa {blocking_slot.capacity} khách.",
+        )
+
+
 # Published (or suspended) tours move to pending_review on edit until Admin approves or rejects.
 REVISION_GATED_STATUSES = ("published", "suspended")
 
@@ -542,6 +566,8 @@ def update_provider_tour(
         )
 
     changes = _collect_tour_changes(body)
+    if "max_capacity" in changes:
+        assert_tour_max_capacity_allows_open_slots(db, tour.id, int(changes["max_capacity"]))
 
     if tour.status in REVISION_GATED_STATUSES:
         effective_changes = {k: v for k, v in changes.items() if getattr(tour, k) != v}

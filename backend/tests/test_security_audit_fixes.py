@@ -409,11 +409,21 @@ def test_tour_slot_upload_validation_and_craft_status_guard(test_env):
     assert ok_up.status_code == 200
     assert ok_up.json()["url"].endswith(".png")
 
-    # 5. Slot capacity delta=-999 never hits DB CHECK capacity > 0 crash (clamped to >=1)
+    # 5. Slot capacity delta=-999 on expired unbooked slot never hits DB CHECK capacity > 0 crash (clamped to >=1);
+    #    upcoming slots remain blocked from capacity edits (409).
     with SessionLocal() as db:
         slot = _create_slot(db, tour_id=TOUR_1, hours_from_now=72, capacity=8, booked=0)
+        expired_slot = _create_slot(db, tour_id=TOUR_1, hours_from_now=-2, capacity=8, booked=0)
+    assert (
+        pub.patch(
+            f"/api/v1/provider/slots/{slot.id}/capacity",
+            headers=h_prov,
+            json={"delta": -999},
+        ).status_code
+        == 409
+    )
     cap_res = pub.patch(
-        f"/api/v1/provider/slots/{slot.id}/capacity",
+        f"/api/v1/provider/slots/{expired_slot.id}/capacity",
         headers=h_prov,
         json={"delta": -999},
     )

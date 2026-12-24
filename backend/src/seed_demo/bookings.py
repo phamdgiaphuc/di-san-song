@@ -156,6 +156,7 @@ def seed_bookings(db: Session, now, cust1, cust2, slot_objs) -> None:
     ]
 
     for b in bookings_seed:
+        seed_slot = slot_objs.get(b["slot_id"])
         bk = Booking(
             id=b["id"],
             code=b["code"],
@@ -163,6 +164,10 @@ def seed_bookings(db: Session, now, cust1, cust2, slot_objs) -> None:
             session_id=b["slot_id"],
             tour_id=b["tour_id"],
             provider_id=b["provider_id"],
+            slot_date=seed_slot.date if seed_slot else None,
+            slot_start_time=seed_slot.start_time if seed_slot else None,
+            slot_start_at=seed_slot.start_at if seed_slot else None,
+            slot_end_at=seed_slot.end_at if seed_slot else None,
             visitor_name=b["name"],
             visitor_cccd=b["cccd"] or "001201012345",
             visitor_phone=b["phone"] or "0901234567",

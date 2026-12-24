@@ -8,7 +8,7 @@ from src.auth.deps import (
     AuthPrincipal,
     require_admin_roles,
 )
-from src.booking.models import Booking
+from src.booking.models import Booking, ensure_booking_schema
 from src.booking.service import serialize_bookings_batch
 from src.common.config import get_settings
 from src.common.db import get_admin_db, get_read_db
@@ -49,6 +49,7 @@ def admin_list_bookings(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
 ):
+    ensure_booking_schema(db.get_bind())
     if get_settings().sync_housekeeping_on_read:
         expired_swept = sweep_expired_holds(db)
         cleanup_res = cleanup_stale_unpaid_bookings(db)

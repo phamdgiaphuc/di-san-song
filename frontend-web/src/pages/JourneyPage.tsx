@@ -24,7 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { Booking, CraftDeliveryStatus } from '../types/domain';
+import type { Booking, CraftDeliveryStatus, TourSlot } from '../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import {
   BOOKING_STATUS_META,
@@ -35,6 +35,7 @@ import {
   formatHoursRemainingVi,
   getBookableTourSlots,
   getSlotRefundTier,
+  resolveBookingSlotSnapshot,
 } from '../utils/workflow';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
@@ -279,6 +280,7 @@ export function JourneyPage({
     currentUser,
     cancelBookingByUser,
     rescheduleBooking,
+    fetchBookingRescheduleSlots,
     demoPayBooking,
     retryBookingPayment,
     submitReview,
@@ -297,6 +299,7 @@ export function JourneyPage({
   const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
   const [retryingPaymentId, setRetryingPaymentId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [hiddenRescheduleSlots, setHiddenRescheduleSlots] = useState<Record<string, TourSlot[]>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const busyBookingRef = useRef(false);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
@@ -403,6 +406,61 @@ export function JourneyPage({
     return myBookings;
   }, [myBookings, filter]);
 
+  const tourById = useMemo(
+    () => new Map(data.tours.map((t) => [t.id, t])),
+    [data.tours]
+  );
+  const providerById = useMemo(
+    () => new Map(data.providers.map((p) => [p.id, p])),
+    [data.providers]
+  );
+  const slotById = useMemo(
+    () => new Map(data.slots.map((s) => [s.id, s])),
+    [data.slots]
+  );
+
+  const hiddenRescheduleTargetsKey = useMemo(
+    () =>
+      myBookings
+        .filter(
+          (b) =>
+            !tourById.has(b.tourId) &&
+            (b.status === 'pending' || b.status === 'confirmed') &&
+            b.tourStatus !== 'suspended' &&
+            b.tourStatus !== 'archived' &&
+            b.tourStatus !== 'deleted'
+        )
+        .map((b) => `${b.id}:${b.slotId}:${b.rescheduleCount || 0}:${b.status}`)
+        .join('|'),
+    [myBookings, tourById]
+  );
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'customer') return;
+    if (!hiddenRescheduleTargetsKey) {
+      setHiddenRescheduleSlots({});
+      return;
+    }
+    const targetIds = hiddenRescheduleTargetsKey
+      .split('|')
+      .map((entry) => entry.split(':')[0])
+      .filter(Boolean);
+    let cancelled = false;
+    void Promise.all(
+      targetIds.map(async (id) => [id, await fetchBookingRescheduleSlots(id)] as const)
+    ).then((pairs) => {
+      if (cancelled) return;
+      const next: Record<string, TourSlot[]> = {};
+      for (const [id, slots] of pairs) {
+        next[id] = slots;
+      }
+      setHiddenRescheduleSlots(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, hiddenRescheduleTargetsKey, fetchBookingRescheduleSlots]);
+
   if (!currentUser || currentUser.role !== 'customer') {
     return null;
   }
@@ -480,37 +538,11 @@ export function JourneyPage({
     ? myBookings.find((b) => b.id === detailBookingId) || null
     : null;
 
-  const tourById = useMemo(
-    () => new Map(data.tours.map((t) => [t.id, t])),
-    [data.tours]
-  );
-  const providerById = useMemo(
-    () => new Map(data.providers.map((p) => [p.id, p])),
-    [data.providers]
-  );
-  const slotById = useMemo(
-    () => new Map(data.slots.map((s) => [s.id, s])),
-    [data.slots]
-  );
-
   const resolveBookingMeta = (bk: Booking) => {
     const tour = tourById.get(bk.tourId);
     const provider = providerById.get(bk.providerId);
     const slotFromCatalog = slotById.get(bk.slotId);
-    const slot =
-      slotFromCatalog ||
-      (bk.slotDate && bk.slotStartTime
-        ? {
-            id: bk.slotId,
-            tourId: bk.tourId,
-            date: bk.slotDate,
-            startTime: bk.slotStartTime,
-            startAt: bk.slotStartAt,
-            endAt: bk.slotEndAt,
-            capacity: bk.guests,
-            bookedSeats: bk.guests,
-          }
-        : undefined);
+    const slot = resolveBookingSlotSnapshot(bk, slotFromCatalog);
     return {
       tour,
       provider,
@@ -637,7 +669,9 @@ export function JourneyPage({
               ? getBookableTourSlots(data.slots, tour.id, nowDate).filter(
                   (s) => s.id !== bk.slotId && getSlotRemaining(s) >= bk.guests
                 )
-              : [];
+              : (hiddenRescheduleSlots[bk.id] || []).filter(
+                  (s) => s.id !== bk.slotId && getSlotRemaining(s) >= bk.guests
+                );
             const craftMeta = bk.craftStatus ? CRAFT_DELIVERY_LABELS[bk.craftStatus] : null;
             const canReview =
               (bk.status === 'checked_in' || bk.status === 'completed') && !bk.reviewId;
@@ -735,6 +769,11 @@ export function JourneyPage({
                             : bk.tourStatus === 'suspended'
                               ? 'Tour đang tạm đình chỉ.'
                               : 'Tour hiện không còn mở bán.'}
+                        </p>
+                      )}
+                      {!tour && bk.tourStatus === 'published' && (bk.status === 'pending' || bk.status === 'confirmed') && (
+                        <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                          Tour đang tạm ẩn với khách mới; đơn hiện tại của bạn vẫn được phục vụ và hỗ trợ đổi lịch.
                         </p>
                       )}
                       <p className="mt-1 text-sm text-ink-muted">

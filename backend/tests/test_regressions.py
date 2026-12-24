@@ -504,7 +504,7 @@ def test_tour_suspend_archive_cascades_and_booking_metadata_when_hidden(test_env
     assert detail_hidden["slot_start_time"] == "08:00"
     assert detail_hidden["effective_refund_percent"] == 0  # <24h while tour only pending_review
 
-    # Restore to published, then suspend -> pending hold cancelled, confirmed booking stays with 100% waiver
+    # Restore to published, then suspend -> pending hold AND future confirmed booking auto-cancelled with 100% pending refund
     adm.post(f"/api/v1/admin/tours/{TOUR_1}/revision", headers=h_adm, json={"action": "reject", "notes": "giu ban cu"})
     susp = adm.patch(
         f"/api/v1/admin/tours/{TOUR_1}/moderate",
@@ -515,16 +515,22 @@ def test_tour_suspend_archive_cascades_and_booking_metadata_when_hidden(test_env
     with SessionLocal() as s:
         assert s.get(Booking, bk_pend["id"]).status == "cancelled"
         assert s.get(Booking, bk_pend["id"]).cancelled_reason == "tour_suspended"
-    detail_susp = pub.get(f"/api/v1/bookings/{bk_conf['id']}", headers=h_cust).json()["booking"]
-    assert detail_susp["effective_refund_percent"] == 100
+        bc = s.get(Booking, bk_conf["id"])
+        assert bc.status == "cancelled"
+        assert bc.cancelled_reason == "tour_suspended"
+        assert bc.refund_amount == bk_conf["total_amount"]
+        assert s.query(Refund).filter(Refund.booking_id == bk_conf["id"], Refund.status == "pending").first() is not None
 
-    # Customer cancelling confirmed booking while tour is suspended receives 100% refund
-    can_susp = pub.post(f"/api/v1/bookings/{bk_conf['id']}/cancel", headers=h_cust)
-    assert can_susp.status_code == 200
-    assert can_susp.json()["refund_percent"] == 100
-    assert can_susp.json()["refund_amount"] == bk_conf["total_amount"]
+    # Reinstate tour, create a fresh confirmed booking, then archive -> cancels & creates pending refund
+    reinst = adm.patch(
+        f"/api/v1/admin/tours/{TOUR_1}/moderate",
+        headers=h_adm,
+        json={"action": "reinstate", "notes": "Mo lai sau kiem tra"},
+    )
+    assert reinst.status_code == 200, reinst.text
+    bk_arch = _book(pub, h_cust, "slot-3", "arch-conf-1").json()["booking"]
+    assert pub.post(f"/api/v1/dev/mock-gateway/{bk_arch['order_ref']}/complete?status=PAID").json()["outcome"] == "confirmed"
 
-    # Archive tour cancels future confirmed bk-101 & creates pending refund + rejects pending revisions
     arch = adm.patch(
         f"/api/v1/admin/tours/{TOUR_1}/moderate",
         headers=h_adm,
@@ -533,10 +539,10 @@ def test_tour_suspend_archive_cascades_and_booking_metadata_when_hidden(test_env
     assert arch.status_code == 200, arch.text
     with SessionLocal() as s:
         assert s.get(Tour, TOUR_1).status == "archived"
-        bk101 = s.get(Booking, "bk-101")
-        assert bk101.status == "cancelled"
-        assert bk101.cancelled_reason == "tour_archived"
-        assert s.query(Refund).filter(Refund.booking_id == "bk-101", Refund.status == "pending").first() is not None
+        ba = s.get(Booking, bk_arch["id"])
+        assert ba.status == "cancelled"
+        assert ba.cancelled_reason == "tour_archived"
+        assert s.query(Refund).filter(Refund.booking_id == bk_arch["id"], Refund.status == "pending").first() is not None
 
 
 def test_project_wide_validation_errors_are_clear_vietnamese_and_trim_safe(test_env):

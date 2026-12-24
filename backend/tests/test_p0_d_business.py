@@ -149,7 +149,138 @@ def test_slot_capacity_cannot_exceed_tour_max(test_env):
     assert rec.status_code == 422
     with test_env["SessionLocal"]() as s:
         assert s.get(Tour, TOUR_1).max_capacity == 15
+    # Upcoming slot cannot have its capacity edited (lock-only policy)
+    assert pub.patch("/api/v1/provider/slots/slot-3/capacity", headers=prov, json={"delta": 50}).status_code == 409
+    # Expired unbooked slot CAN have capacity edited and still clamps to tour.max_capacity (15)
+    _set_slot_times(test_env, "slot-3", start_delta_min=-30)
+    with test_env["SessionLocal"]() as s:
+        s.get(TourSession, "slot-3").booked_count = 0
+        s.commit()
     assert pub.patch("/api/v1/provider/slots/slot-3/capacity", headers=prov, json={"delta": 50}).json()["slot"]["capacity"] == 15
+
+
+def test_provider_slot_lock_edit_and_reschedule_policy(test_env):
+    pub, prov = test_env["public"], _provider(test_env, test_env["public"])
+    from src.common.time_utils import VN_TZ
+
+    # 1. Upcoming slot: lock/unlock allowed, capacity & reschedule blocked (409)
+    created = _slot(pub, prov, date=get_vn_date_str(4), start_time="14:00", capacity=8)
+    assert created.status_code == 201
+    slot_id = created.json()["slot"]["id"]
+
+    assert pub.post(f"/api/v1/provider/slots/{slot_id}/toggle-lock", headers=prov).json()["slot"]["is_locked"] is True
+    assert pub.post(f"/api/v1/provider/slots/{slot_id}/toggle-lock", headers=prov).json()["slot"]["is_locked"] is False
+    assert pub.patch(f"/api/v1/provider/slots/{slot_id}/capacity", headers=prov, json={"delta": 1}).status_code == 409
+    assert pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": get_vn_date_str(6), "start_time": "14:00"},
+    ).status_code == 409
+
+    # 2. Expired slot WITH bookings: capacity, reschedule, and toggle-lock all blocked (409)
+    _set_slot_times(test_env, "slot-1", start_delta_min=-60)
+    assert pub.patch("/api/v1/provider/slots/slot-1/capacity", headers=prov, json={"delta": 1}).status_code == 409
+    assert pub.patch(
+        "/api/v1/provider/slots/slot-1/reschedule",
+        headers=prov,
+        json={"date": get_vn_date_str(7), "start_time": "10:00"},
+    ).status_code == 409
+    assert pub.post("/api/v1/provider/slots/slot-1/toggle-lock", headers=prov).status_code == 409
+
+    # 3. Expired slot with ZERO bookings (even after scheduler marked status='closed'):
+    #    capacity edit + reschedule (>= +1 day) allowed!
+    old_start = utc_now() - timedelta(minutes=30)
+    old_vn = old_start.astimezone(VN_TZ)
+    with test_env["SessionLocal"]() as s:
+        sl = s.get(TourSession, slot_id)
+        sl.date = old_vn.strftime("%Y-%m-%d")
+        sl.start_time = old_vn.strftime("%H:%M")
+        sl.start_at = old_start
+        sl.end_at = old_start + timedelta(minutes=120)
+        sl.booked_count = 0
+        sl.status = "closed"
+        sl.is_locked = True
+        s.commit()
+
+    # Toggle-lock still rejected on expired slot
+    assert pub.post(f"/api/v1/provider/slots/{slot_id}/toggle-lock", headers=prov).status_code == 409
+    # Capacity edit works on expired unbooked slot
+    cap_up = pub.patch(f"/api/v1/provider/slots/{slot_id}/capacity", headers=prov, json={"delta": 2})
+    assert cap_up.status_code == 200
+    assert cap_up.json()["slot"]["capacity"] == 10
+
+    # Reschedule < +24h after original slot start is rejected (422)
+    too_soon_vn = (old_start + timedelta(hours=20)).astimezone(VN_TZ)
+    bad_soon = pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": too_soon_vn.strftime("%Y-%m-%d"), "start_time": too_soon_vn.strftime("%H:%M")},
+    )
+    assert bad_soon.status_code == 422
+
+    # Reschedule >= +24h succeeds, updates schedule & capacity, reopens slot and clears lock
+    valid_vn = (old_start + timedelta(hours=25)).astimezone(VN_TZ)
+    valid_date = valid_vn.strftime("%Y-%m-%d")
+    valid_time = valid_vn.strftime("%H:%M")
+    ok_res = pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": valid_date, "start_time": valid_time, "capacity": 12},
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    updated = ok_res.json()["slot"]
+    assert updated["date"] == valid_date
+    assert updated["start_time"] == valid_time
+    assert updated["capacity"] == 12
+    assert updated["status"] == "open"
+    assert updated["is_locked"] is False
+
+    # Now that the rescheduled slot is upcoming again, capacity edit & reschedule are blocked, lock works
+    assert pub.patch(f"/api/v1/provider/slots/{slot_id}/capacity", headers=prov, json={"delta": -1}).status_code == 409
+    assert pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": get_vn_date_str(9), "start_time": "10:00"},
+    ).status_code == 409
+    assert pub.post(f"/api/v1/provider/slots/{slot_id}/toggle-lock", headers=prov).status_code == 200
+
+    # 4. Old expired slot (5 days ago): rescheduling to 4 days ago (+24h but still in the past) is 422
+    old_5d = utc_now() - timedelta(days=5)
+    old_5d_vn = old_5d.astimezone(VN_TZ)
+    past_target_vn = (old_5d + timedelta(days=1)).astimezone(VN_TZ)
+    with test_env["SessionLocal"]() as s:
+        sl = s.get(TourSession, slot_id)
+        sl.date = old_5d_vn.strftime("%Y-%m-%d")
+        sl.start_time = old_5d_vn.strftime("%H:%M")
+        sl.start_at = old_5d
+        sl.end_at = old_5d + timedelta(minutes=120)
+        sl.status = "done"
+        s.commit()
+    assert pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": past_target_vn.strftime("%Y-%m-%d"), "start_time": past_target_vn.strftime("%H:%M")},
+    ).status_code == 422
+
+    # Duplicate slot conflict on reschedule returns 409
+    dup_slot = _slot(pub, prov, date=get_vn_date_str(8), start_time="15:00", capacity=8)
+    assert dup_slot.status_code == 201
+    assert pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": get_vn_date_str(8), "start_time": "15:00"},
+    ).status_code == 409
+
+    # Cancelled expired slot cannot be rescheduled or capacity-edited (409)
+    with test_env["SessionLocal"]() as s:
+        s.get(TourSession, slot_id).status = "cancelled"
+        s.commit()
+    assert pub.patch(f"/api/v1/provider/slots/{slot_id}/capacity", headers=prov, json={"delta": 1}).status_code == 409
+    assert pub.patch(
+        f"/api/v1/provider/slots/{slot_id}/reschedule",
+        headers=prov,
+        json={"date": get_vn_date_str(10), "start_time": "10:00"},
+    ).status_code == 409
 
 
 @pytest.mark.parametrize(

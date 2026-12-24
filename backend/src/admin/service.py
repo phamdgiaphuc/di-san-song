@@ -16,10 +16,15 @@ from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
 from src.scheduler.jobs import expire_booking_if_past_hold
-from src.tour.deletion import cancel_tour_active_bookings, delete_tour_cascade
+from src.tour.deletion import (
+    cancel_provider_active_bookings,
+    cancel_tour_active_bookings,
+    delete_tour_cascade,
+)
 from src.tour.models import Provider, Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
 from src.tour.service import (
     apply_tour_changes,
+    assert_tour_max_capacity_allows_open_slots,
     release_seats,
     serialize_provider,
     serialize_revision,
@@ -83,6 +88,12 @@ def verify_provider_action(
         raise AppError(409, "BAD_STATE", "Không thể phê duyệt hồ sơ của tài khoản đang bị khóa.")
     if action not in ("approve", "reject"):
         raise AppError(422, "VALIDATION_ERROR", "Hành động chỉ nhận 'approve' hoặc 'reject'.")
+    if action == "reject" and provider.verification_status == "approved":
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Không thể từ chối hồ sơ làng nghề đã được phê duyệt. Vui lòng sử dụng chức năng Khóa hoặc Xóa tài khoản.",
+        )
     if action == "reject" and not (notes or "").strip():
         raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập lý do từ chối hồ sơ.")
 
@@ -196,7 +207,7 @@ def moderate_tour_action(
             actor_id=admin_id,
             reason=(notes or "").strip() or "Tour bị tạm đình chỉ bởi Quản trị viên.",
             cancelled_reason="tour_suspended",
-            include_confirmed=False,
+            include_confirmed=True,
             lock_sessions=False,
         )
     elif action == "reinstate":
@@ -287,6 +298,10 @@ def review_tour_revision(
         "price_per_person": tour.price_per_person,
     }
     if action == "approve":
+        if "max_capacity" in revision.payload and revision.payload["max_capacity"] is not None:
+            assert_tour_max_capacity_allows_open_slots(
+                db, tour.id, int(revision.payload["max_capacity"]), now=now
+            )
         apply_tour_changes(db, tour, revision.payload)
         tour.status = "published"
         tour.is_active = True
@@ -418,6 +433,15 @@ def admin_user_action(
         revoked_sessions = revoke_user_sessions(db, user.id, now=now)
         if provider:
             provider.is_active = False
+            lock_reason = (reason or "").strip() or "Tài khoản làng nghề bị khóa bởi Quản trị viên."
+            cancelled_bookings += cancel_provider_active_bookings(
+                db,
+                provider.id,
+                actor_id=admin_id,
+                reason=f"Làng nghề bị khóa tài khoản: {lock_reason}",
+                cancelled_reason="provider_locked",
+                lock_sessions=False,
+            )
     elif action == "unlock":
         if user.status != "locked":
             raise AppError(409, "BAD_STATE", "Chỉ có thể mở khóa tài khoản đang bị khóa.")
@@ -567,87 +591,14 @@ def admin_user_action(
                     TourEmbedding.tour_id.in_(tour_ids)
                 ).delete(synchronize_session=False)
 
-                sessions = (
-                    db.query(TourSession)
-                    .filter(TourSession.tour_id.in_(tour_ids))
-                    .all()
+                cancelled_bookings += cancel_provider_active_bookings(
+                    db,
+                    provider.id,
+                    actor_id=admin_id,
+                    reason="Làng nghề đã bị xóa tài khoản bởi Super Admin.",
+                    cancelled_reason="provider_cancel",
+                    lock_sessions=True,
                 )
-                session_map = {s.id: s for s in sessions}
-
-                prov_bookings = (
-                    db.query(Booking)
-                    .filter(
-                        Booking.provider_id == provider.id,
-                        Booking.status.in_(["pending", "confirmed"]),
-                    )
-                    .all()
-                )
-                for bk in prov_bookings:
-                    sess = session_map.get(bk.session_id)
-                    if bk.status == "pending":
-                        bk.status = "cancelled"
-                        bk.cancelled_reason = "provider_cancel"
-                        bk.cancelled_by = admin_id
-                        bk.cancelled_at = now
-                        release_seats(db, bk.session_id, bk.guest_count)
-                        pending_pay = (
-                            db.query(Payment)
-                            .filter(Payment.booking_id == bk.id, Payment.status == "pending")
-                            .first()
-                        )
-                        if pending_pay:
-                            pending_pay.status = "failed"
-                        cancelled_bookings += 1
-                    elif bk.status == "confirmed" and (
-                        sess is None or ensure_utc(sess.end_at) > now
-                    ):
-                        bk.status = "cancelled"
-                        bk.cancelled_reason = "provider_cancel"
-                        bk.cancelled_by = admin_id
-                        bk.cancelled_at = now
-                        bk.refund_amount = bk.total_price
-                        release_seats(db, bk.session_id, bk.guest_count)
-                        paid_pay = (
-                            db.query(Payment)
-                            .filter(Payment.booking_id == bk.id, Payment.status == "paid")
-                            .first()
-                        )
-                        existing_ref = (
-                            db.query(Refund)
-                            .filter(
-                                Refund.booking_id == bk.id,
-                                Refund.status != "rejected",
-                            )
-                            .first()
-                        )
-                        if not existing_ref and bk.total_price > 0:
-                            db.add(
-                                Refund(
-                                    booking_id=bk.id,
-                                    payment_id=paid_pay.id if paid_pay else None,
-                                    amount=bk.total_price,
-                                    reason="provider_cancel",
-                                    status="pending",
-                                    requested_by=None,
-                                    notes="Làng nghề đã bị xóa tài khoản bởi Super Admin.",
-                                )
-                            )
-                        enqueue_event(
-                            db,
-                            topic="booking.cancelled",
-                            payload={
-                                "booking_id": bk.id,
-                                "booking_code": bk.code,
-                                "user_id": bk.user_id,
-                            },
-                        )
-                        cancelled_bookings += 1
-
-                for sess in sessions:
-                    if sess.status in ("open", "full") or ensure_utc(sess.start_at) > now:
-                        sess.is_locked = True
-                        if sess.status in ("open", "full"):
-                            sess.status = "cancelled"
 
             db.query(WeeklyRanking).filter(
                 WeeklyRanking.subject_type == "provider",
@@ -674,7 +625,10 @@ def admin_user_action(
     if cancelled_bookings > 0:
         relay_pending_events(db)
     db.commit()
-    return {"user": build_user_profile(db, user)}
+    return {
+        "user": build_user_profile(db, user),
+        "cancelled_bookings": cancelled_bookings,
+    }
 
 
 def admin_confirm_booking_payment(
@@ -716,24 +670,25 @@ def admin_confirm_booking_payment(
             "Đơn đặt suất đã quá hạn giữ chỗ và lập tức bị khóa thanh toán. Không có ngoại lệ — khách hàng bắt buộc phải chọn lại trải nghiệm và thanh toán lại.",
         )
     customer = db.query(User).filter(User.id == booking.user_id).first()
-    if not customer or customer.status == "deleted" or customer.deleted_at is not None:
-        raise AppError(409, "BAD_STATE", "Tài khoản khách hàng đã bị xóa.")
+    if not customer or customer.status != "active" or customer.deleted_at is not None:
+        raise AppError(409, "BAD_STATE", "Tài khoản khách hàng đang bị khóa hoặc đã bị xóa.")
     provider = db.query(Provider).filter(Provider.id == booking.provider_id).first()
     prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
     if (
         not provider
+        or provider.verification_status != "approved"
         or not provider.is_active
         or not prov_owner
         or prov_owner.status != "active"
         or prov_owner.deleted_at is not None
     ):
-        raise AppError(409, "BAD_STATE", "Làng nghề đã bị khóa hoặc xóa nên không thể xác nhận đơn.")
+        raise AppError(409, "BAD_STATE", "Làng nghề chưa được duyệt, đã bị khóa hoặc xóa nên không thể xác nhận đơn.")
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
-    if not tour or not tour_honors_holds(db, tour) or not tour.is_active:
+    if not tour or not tour_honors_holds(db, tour):
         raise AppError(409, "BAD_STATE", "Tour không còn hoạt động nên không thể xác nhận đơn.")
     slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if not slot or slot.status == "cancelled" or ensure_utc(slot.end_at) <= now:
-        raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã kết thúc hoặc đã bị hủy.")
+    if not slot or slot.status == "cancelled" or ensure_utc(slot.start_at) <= now:
+        raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu hoặc đã bị hủy.")
 
     payment = (
         db.query(Payment)
