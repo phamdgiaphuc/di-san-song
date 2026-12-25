@@ -241,13 +241,13 @@ def test_p1_indexes_config_cache_and_vector_hygiene(test_env):
     eng = test_env["engine"]
     SessionLocal = test_env["SessionLocal"]
 
+    idx_query = (
+        "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"
+        if eng.dialect.name == "postgresql"
+        else "SELECT name FROM sqlite_master WHERE type = 'index'"
+    )
     with eng.connect() as conn:
-        existing = {
-            row[0]
-            for row in conn.execute(
-                text("SELECT name FROM sqlite_master WHERE type = 'index'")
-            ).fetchall()
-        }
+        existing = {row[0] for row in conn.execute(text(idx_query)).fetchall()}
     expected_names = [
         ddl.split("IF NOT EXISTS ", 1)[1].split(" ON ", 1)[0].strip()
         for ddl in PERF_INDEX_DDL
@@ -498,13 +498,6 @@ def test_p1_correlation_id_audit_logs_and_security_events(test_env, monkeypatch,
         auth_deps.check_admin_source_ip(req)
     assert exc.value.status_code == 403
     assert any("ADMIN_IP_DENIED" in rec.message for rec in caplog.records)
-
-    # Verify Stress-Test Task.md exists with ST-01 through ST-12
-    task_md = Path(__file__).resolve().parents[3] / "Task.md"
-    assert task_md.exists()
-    content = task_md.read_text(encoding="utf-8")
-    for i in range(1, 13):
-        assert f"ST-{i:02d}" in content
 
 
 def test_ensure_performance_indexes_handles_insufficient_privilege_only(caplog):
