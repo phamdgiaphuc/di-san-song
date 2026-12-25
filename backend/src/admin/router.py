@@ -6,8 +6,19 @@ from src.auth.deps import (
     check_admin_source_ip,
     get_current_admin,
 )
-from src.auth.schemas import AdminLoginRequest
-from src.auth.service import build_user_profile, login_admin_user, logout_session
+from src.auth.schemas import (
+    AdminLoginRequest,
+    AdminMfaDisableRequest,
+    AdminMfaVerifyRequest,
+)
+from src.auth.service import (
+    build_user_profile,
+    disable_admin_mfa,
+    enable_admin_mfa,
+    login_admin_user,
+    logout_session,
+    setup_admin_mfa,
+)
 from src.common.db import get_admin_db
 
 from . import routes_finance, routes_moderation, routes_system
@@ -23,8 +34,53 @@ def admin_login(body: AdminLoginRequest, request: Request, db: Session = Depends
         db,
         email=str(body.email),
         password=body.password,
+        mfa_code=body.mfa_code,
         ip_address=client_ip,
         user_agent=request.headers.get("User-Agent"),
+    )
+
+
+@router.post("/mfa/setup")
+def admin_mfa_setup(
+    principal: AuthPrincipal = Depends(get_current_admin),
+    db: Session = Depends(get_admin_db),
+):
+    return setup_admin_mfa(
+        db,
+        principal.user,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+
+
+@router.post("/mfa/verify-enable")
+def admin_mfa_verify_enable(
+    body: AdminMfaVerifyRequest,
+    principal: AuthPrincipal = Depends(get_current_admin),
+    db: Session = Depends(get_admin_db),
+):
+    return enable_admin_mfa(
+        db,
+        principal.user,
+        code=body.code,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+
+
+@router.post("/mfa/disable")
+def admin_mfa_disable(
+    body: AdminMfaDisableRequest,
+    principal: AuthPrincipal = Depends(get_current_admin),
+    db: Session = Depends(get_admin_db),
+):
+    return disable_admin_mfa(
+        db,
+        principal.user,
+        password=body.password,
+        code=body.code,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
     )
 
 

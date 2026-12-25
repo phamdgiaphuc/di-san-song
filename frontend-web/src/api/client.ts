@@ -291,6 +291,7 @@ export interface ReviewSummaryResult {
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  sig?: string;
 }
 
 export interface AiChatCard {
@@ -342,7 +343,7 @@ export async function aiChatStream(
   handlers: {
     onToken: (text: string) => void;
     onTourCards: (cards: AiChatCard[]) => void;
-    onDone: () => void;
+    onDone: (sig?: string) => void;
     onError: (message: string, code?: string) => void;
   },
   signal?: AbortSignal
@@ -373,7 +374,7 @@ export async function aiChatStream(
     const data = await res.json();
     if (data.reply) handlers.onToken(String(data.reply));
     if (Array.isArray(data.tour_cards)) handlers.onTourCards(data.tour_cards);
-    handlers.onDone();
+    handlers.onDone(typeof data.reply_sig === 'string' ? data.reply_sig : undefined);
     return;
   }
 
@@ -415,7 +416,7 @@ export async function aiChatStream(
       );
     } else if (eventName === 'done') {
       receivedDone = true;
-      handlers.onDone();
+      handlers.onDone(typeof payload.sig === 'string' ? payload.sig : undefined);
     }
   };
 

@@ -55,7 +55,7 @@ def get_my_passport(
 def get_leaderboard(
     request: Request,
     response: Response,
-    week_start: str | None = Query(default=None),
+    week_start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
@@ -89,8 +89,10 @@ def create_interaction(
 def list_reviews(
     request: Request,
     response: Response,
-    tour_id: str | None = Query(default=None),
-    provider_id: str | None = Query(default=None),
+    tour_id: str | None = Query(default=None, max_length=64),
+    provider_id: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
@@ -99,9 +101,17 @@ def list_reviews(
     ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
     return cache_store.get_or_load(
         PUBLIC_CATALOG_NS,
-        f"reviews:{tour_id or '*'}:{provider_id or '*'}",
+        f"reviews:{tour_id or '*'}:{provider_id or '*'}:{limit}:{offset}",
         ttl,
-        lambda: {"reviews": list_public_reviews(db, tour_id=tour_id, provider_id=provider_id)},
+        lambda: {
+            "reviews": list_public_reviews(
+                db,
+                tour_id=tour_id,
+                provider_id=provider_id,
+                limit=limit,
+                offset=offset,
+            )
+        },
         bypass=fresh,
     )
 

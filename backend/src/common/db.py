@@ -4,12 +4,14 @@ import threading
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect as sa_inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .cache import (
     ADMIN_ANALYTICS_NS,
     PUBLIC_CATALOG_NS,
+    PUBLIC_SLOTS_NS,
+    SYSTEM_CONFIG_NS,
     cache_store,
 )
 from .config import get_settings
@@ -18,7 +20,16 @@ from .telemetry import instrument_sqlalchemy_engine, mark_db_route
 logger = logging.getLogger("disansong.db")
 
 PUBLIC_CATALOG_TABLES = frozenset(
-    {"providers", "tours", "tour_sessions", "reviews", "weekly_rankings", "users", "categories"}
+    {"providers", "tours", "reviews", "weekly_rankings", "categories"}
+)
+TOUR_SESSION_STRUCTURAL_ATTRS = (
+    "capacity",
+    "date",
+    "start_time",
+    "start_at",
+    "end_at",
+    "is_locked",
+    "status",
 )
 ADMIN_ANALYTICS_TABLES = frozenset(
     {
@@ -53,6 +64,15 @@ PERF_INDEX_DDL: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS ix_payments_booking_created ON payments (booking_id, created_at)",
     "CREATE INDEX IF NOT EXISTS ix_refunds_booking_created ON refunds (booking_id, created_at)",
     "CREATE INDEX IF NOT EXISTS ix_reviews_created_at ON reviews (created_at)",
+    # P1 composite performance indexes for skewed user traffic & background jobs
+    "CREATE INDEX IF NOT EXISTS ix_outbox_events_pending ON outbox_events (published_at, retry_count, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_ai_usage_user_created ON ai_usage (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_user_status_hold ON bookings (user_id, status, hold_expires_at)",
+    "CREATE INDEX IF NOT EXISTS ix_bookings_session_status ON bookings (session_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_tour_sessions_status_end ON tour_sessions (status, end_at)",
+    "CREATE INDEX IF NOT EXISTS ix_interactions_user_created ON interactions (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_reviews_tour_created ON reviews (tour_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_reviews_provider_created ON reviews (provider_id, created_at)",
 )
 
 
@@ -224,10 +244,56 @@ def _ensure_admin_session_factory():
 @event.listens_for(Session, "before_flush")
 def _track_orm_dirty_tables(session: Session, _flush_context, _instances) -> None:
     dirty = session.info.setdefault("_dirty_tables", set())
-    for obj in (*session.new, *session.dirty, *session.deleted):
+    catalog_dirty = bool(session.info.get("_catalog_dirty", False))
+    slots_dirty = bool(session.info.get("_slots_dirty", False))
+
+    for obj in session.new:
         tname = getattr(obj, "__tablename__", None)
-        if tname:
-            dirty.add(tname)
+        if not tname:
+            continue
+        dirty.add(tname)
+        if tname in PUBLIC_CATALOG_TABLES or tname == "tour_sessions":
+            catalog_dirty = True
+        if tname == "tour_sessions":
+            slots_dirty = True
+
+    for obj in session.deleted:
+        tname = getattr(obj, "__tablename__", None)
+        if not tname:
+            continue
+        dirty.add(tname)
+        if tname in PUBLIC_CATALOG_TABLES or tname in ("users", "tour_sessions"):
+            catalog_dirty = True
+        if tname == "tour_sessions":
+            slots_dirty = True
+
+    for obj in session.dirty:
+        tname = getattr(obj, "__tablename__", None)
+        if not tname:
+            continue
+        dirty.add(tname)
+        if tname in PUBLIC_CATALOG_TABLES:
+            catalog_dirty = True
+        elif tname == "users":
+            state = sa_inspect(obj)
+            if (
+                state.attrs["status"].history.has_changes()
+                or state.attrs["deleted_at"].history.has_changes()
+            ):
+                catalog_dirty = True
+        elif tname == "tour_sessions":
+            slots_dirty = True
+            state = sa_inspect(obj)
+            if any(
+                state.attrs[attr].history.has_changes()
+                for attr in TOUR_SESSION_STRUCTURAL_ATTRS
+            ):
+                catalog_dirty = True
+
+    if catalog_dirty:
+        session.info["_catalog_dirty"] = True
+    if slots_dirty:
+        session.info["_slots_dirty"] = True
 
 
 @event.listens_for(Session, "do_orm_execute")
@@ -236,24 +302,49 @@ def _track_core_write_tables(execute_state) -> None:
         stmt = execute_state.statement
         tbl = getattr(stmt, "table", None)
         tname = getattr(tbl, "name", None) if tbl is not None else None
-        if tname:
-            execute_state.session.info.setdefault("_dirty_tables", set()).add(tname)
+        if not tname:
+            return
+        sess_info = execute_state.session.info
+        sess_info.setdefault("_dirty_tables", set()).add(tname)
+        if tname in PUBLIC_CATALOG_TABLES:
+            sess_info["_catalog_dirty"] = True
+        elif tname == "tour_sessions":
+            sess_info["_slots_dirty"] = True
+            if not (
+                execute_state.is_update
+                and execute_state.execution_options.get("skip_catalog_invalidation")
+            ):
+                sess_info["_catalog_dirty"] = True
+        elif tname == "users" and not execute_state.execution_options.get(
+            "skip_catalog_invalidation"
+        ):
+            if execute_state.is_delete:
+                sess_info["_catalog_dirty"] = True
 
 
 @event.listens_for(Session, "after_commit")
 def _invalidate_caches_on_commit(session: Session) -> None:
     dirty: set[str] | None = session.info.pop("_dirty_tables", None)
-    if not dirty:
-        return
-    if dirty & PUBLIC_CATALOG_TABLES:
+    catalog_dirty: bool = bool(session.info.pop("_catalog_dirty", False))
+    slots_dirty: bool = bool(session.info.pop("_slots_dirty", False))
+    session.info.pop("_config_dirty", None)
+    if catalog_dirty:
         cache_store.invalidate_namespace(PUBLIC_CATALOG_NS)
-    if dirty & ADMIN_ANALYTICS_TABLES:
+        cache_store.invalidate_namespace(PUBLIC_SLOTS_NS)
+    elif slots_dirty:
+        cache_store.invalidate_namespace(PUBLIC_SLOTS_NS)
+    if dirty and "system_config" in dirty:
+        cache_store.invalidate_namespace(SYSTEM_CONFIG_NS)
+    if dirty and (dirty & ADMIN_ANALYTICS_TABLES):
         cache_store.invalidate_namespace(ADMIN_ANALYTICS_NS)
 
 
 @event.listens_for(Session, "after_rollback")
 def _clear_dirty_tables_on_rollback(session: Session) -> None:
     session.info.pop("_dirty_tables", None)
+    session.info.pop("_catalog_dirty", None)
+    session.info.pop("_slots_dirty", None)
+    session.info.pop("_config_dirty", None)
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -366,6 +457,7 @@ def init_db(target_engine=None) -> None:
     Base.metadata.create_all(bind=eng)
     _tour_models.ensure_tour_schema(eng)
     _booking_models.ensure_booking_schema(eng)
+    ensure_pii_columns_widened(eng)
     ensure_performance_indexes(eng)
 
     if eng.dialect.name == "sqlite":
@@ -461,7 +553,65 @@ def init_db(target_engine=None) -> None:
                             f"ALTER TABLE tour_embeddings ADD COLUMN IF NOT EXISTS embedding_vec vector({embed_dim})"
                         )
                     )
+                from src.ai.vector_store import reset_pgvector_cache
+
+                reset_pgvector_cache()
             except Exception as exc:
                 logger.warning(
                     "pgvector extension unavailable; using JSON cosine fallback: %s", exc
                 )
+        # Best-effort HNSW ANN index for pgvector cosine search (dim <= 2000).
+        try:
+            if int(get_settings().AI_EMBED_DIM) <= 2000:
+                with eng.begin() as conn:
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_tour_embeddings_vec_hnsw "
+                            "ON tour_embeddings USING hnsw (embedding_vec vector_cosine_ops)"
+                        )
+                    )
+        except Exception as exc:
+            logger.debug("pgvector HNSW index skipped: %s", exc)
+
+
+_PII_COLUMN_SPECS: tuple[tuple[str, str], ...] = (
+    ("users", "cccd"),
+    ("users", "mfa_secret"),
+    ("bookings", "visitor_cccd"),
+    ("providers", "bank_account"),
+)
+
+
+def ensure_pii_columns_widened(eng) -> None:
+    """Idempotently widen encrypted PII columns to VARCHAR(255) on existing Postgres DBs."""
+    if eng.dialect.name != "postgresql":
+        return
+    try:
+        with eng.connect() as conn:
+            col_lens = {
+                (row[0], row[1]): row[2]
+                for row in conn.execute(
+                    text(
+                        "SELECT table_name, column_name, character_maximum_length "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = 'public' "
+                        "AND table_name IN ('users', 'bookings', 'providers')"
+                    )
+                ).fetchall()
+            }
+        to_widen = [
+            (tbl, col)
+            for tbl, col in _PII_COLUMN_SPECS
+            if (tbl, col) in col_lens
+            and col_lens[(tbl, col)] is not None
+            and int(col_lens[(tbl, col)]) < 255
+        ]
+        if not to_widen:
+            return
+        with eng.begin() as conn:
+            for tbl, col in to_widen:
+                conn.execute(
+                    text(f"ALTER TABLE {tbl} ALTER COLUMN {col} TYPE VARCHAR(255)")
+                )
+    except Exception as exc:
+        logger.warning("PII column widening skipped (run as table owner if needed): %s", exc)

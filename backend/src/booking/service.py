@@ -592,7 +592,16 @@ def create_booking(
     hold_expires_at = now + timedelta(minutes=hold_minutes)
     order_ref = "ORD-" + hashlib.sha256(f"{user_id}:{idempotency_key}".encode("utf-8")).hexdigest()[:16].upper()
 
-    # 6. Architecture §9.1: Call payment adapter BEFORE seat transaction
+    # 6. Architecture §9.1: Capture scalars & release read txn BEFORE calling payment adapter
+    slot_id_val = slot.id
+    slot_date_val = slot.date
+    slot_start_time_val = slot.start_time
+    slot_start_at_val = slot.start_at
+    slot_end_at_val = slot.end_at
+    tour_id_val = tour.id
+    provider_id_val = tour.provider_id
+    db.rollback()
+
     adapter = get_payment_adapter()
     try:
         pay_res = adapter.create_payment(
@@ -606,7 +615,7 @@ def create_booking(
         raise AppError(502, "PAYMENT_FAILED", "Không thể khởi tạo cổng thanh toán.") from exc
 
     # 7. Atomic seat reservation + booking + payment in ONE transaction
-    reserve_seats(db, slot.id, body.guests)
+    reserve_seats(db, slot_id_val, body.guests)
     booking_code = _generate_unique_booking_code(db)
 
     craft_status = "none"
@@ -626,13 +635,13 @@ def create_booking(
     booking = Booking(
         code=booking_code,
         user_id=user_id,
-        session_id=slot.id,
-        tour_id=tour.id,
-        provider_id=tour.provider_id,
-        slot_date=slot.date,
-        slot_start_time=slot.start_time,
-        slot_start_at=slot.start_at,
-        slot_end_at=slot.end_at,
+        session_id=slot_id_val,
+        tour_id=tour_id_val,
+        provider_id=provider_id_val,
+        slot_date=slot_date_val,
+        slot_start_time=slot_start_time_val,
+        slot_start_at=slot_start_at_val,
+        slot_end_at=slot_end_at_val,
         visitor_name=clean_name,
         visitor_cccd=clean_cccd,
         visitor_phone=clean_phone,
@@ -1110,14 +1119,21 @@ def retry_booking_payment(
         )
 
     order_ref = f"ORD-{uuid.uuid4().hex[:16].upper()}"
+    booking_id_val = booking.id
+    booking_total_price = booking.total_price
+    booking_currency = booking.currency or "VND"
+    booking_hold_expires = ensure_utc(booking.hold_expires_at)
+    # Release read transaction before external payment gateway I/O
+    db.rollback()
+
     adapter = get_payment_adapter()
     try:
         pay_res = adapter.create_payment(
             order_ref=order_ref,
-            amount=booking.total_price,
-            currency=booking.currency or "VND",
+            amount=booking_total_price,
+            currency=booking_currency,
             return_url="/bookings/return",
-            expires_at=ensure_utc(booking.hold_expires_at),
+            expires_at=booking_hold_expires,
         )
     except AppError:
         raise
@@ -1125,7 +1141,7 @@ def retry_booking_payment(
         raise AppError(502, "PAYMENT_FAILED", "Không thể khởi tạo giao dịch thanh toán lại.") from exc
 
     # Re-validate booking & existing attempts (locking booking row on Postgres to serialize retries).
-    bk_q = db.query(Booking).filter(Booking.id == booking.id)
+    bk_q = db.query(Booking).filter(Booking.id == booking_id_val)
     if db.get_bind().dialect.name == "postgresql":
         bk_q = bk_q.with_for_update()
     locked_booking = bk_q.first()

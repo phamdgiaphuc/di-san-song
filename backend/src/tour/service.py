@@ -181,9 +181,13 @@ def list_public_catalog(
         tours = filtered
 
     tour_ids = [t.id for t in tours]
+    slot_cutoff = utc_now() - timedelta(days=7)
     slots = (
         db.query(TourSession)
-        .filter(TourSession.tour_id.in_(tour_ids))
+        .filter(
+            TourSession.tour_id.in_(tour_ids),
+            TourSession.start_at >= slot_cutoff,
+        )
         .order_by(TourSession.date.asc(), TourSession.start_time.asc())
         .all()
         if tour_ids
@@ -196,11 +200,20 @@ def list_public_catalog(
     }
 
 
-def reserve_seats(db: Session, session_id: str, guests: int) -> TourSession:
-    """Atomic conditional UPDATE preventing oversell (Constitution I)."""
+def _expire_cached_session(db: Session, session_id: str) -> None:
+    """Expire an already-loaded TourSession in the identity map without extra SELECT queries."""
+    key = db.identity_key(TourSession, (session_id,))
+    cached = db.identity_map.get(key)
+    if cached is not None:
+        db.expire(cached)
+
+
+def reserve_seats(db: Session, session_id: str, guests: int) -> None:
+    """Single-SQL atomic conditional UPDATE preventing oversell (Constitution I)."""
     if guests <= 0:
         raise AppError(422, "VALIDATION_ERROR", "Số khách phải lớn hơn 0.")
 
+    new_booked = TourSession.booked_count + guests
     stmt = (
         update(TourSession)
         .where(
@@ -209,7 +222,15 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> TourSession:
             TourSession.is_locked.is_(False),
             (TourSession.capacity - TourSession.booked_count) >= guests,
         )
-        .values(booked_count=TourSession.booked_count + guests, updated_at=utc_now())
+        .values(
+            booked_count=new_booked,
+            status=case(
+                (new_booked >= TourSession.capacity, "full"),
+                else_=TourSession.status,
+            ),
+            updated_at=utc_now(),
+        )
+        .execution_options(synchronize_session=False, skip_catalog_invalidation=True)
     )
     res = db.execute(stmt)
     if res.rowcount != 1:
@@ -219,19 +240,15 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> TourSession:
             "Suất trải nghiệm đã đủ chỗ hoặc không còn mở đặt.",
         )
 
-    session = db.query(TourSession).filter(TourSession.id == session_id).one()
-    db.refresh(session)
-    if session.booked_count >= session.capacity and session.status == "open":
-        session.status = "full"
+    _expire_cached_session(db, session_id)
     db.flush()
-    return session
 
 
 def _validate_image_url(url: str | None) -> str | None:
     cleaned = (url or "").strip()
     if not cleaned:
         return None
-    if len(cleaned) > 1000 or any(ord(ch) < 32 for ch in cleaned):
+    if len(cleaned) > 500 or any(ord(ch) < 32 for ch in cleaned):
         raise AppError(422, "VALIDATION_ERROR", "Đường dẫn ảnh không hợp lệ.")
     lower = cleaned.lower()
     if lower.startswith("//"):
@@ -247,35 +264,31 @@ def _validate_image_url(url: str | None) -> str | None:
 
 
 def release_seats(db: Session, session_id: str, guests: int) -> None:
-    """Atomically release seats back to tour_sessions without going negative."""
+    """Single-SQL atomic seat release without going negative or extra SELECTs."""
     if guests <= 0:
         return
     now = utc_now()
+    new_booked = case(
+        (TourSession.booked_count > guests, TourSession.booked_count - guests),
+        else_=0,
+    )
     db.execute(
         update(TourSession)
         .where(TourSession.id == session_id)
         .values(
-            booked_count=case(
-                (TourSession.booked_count > guests, TourSession.booked_count - guests),
-                else_=0,
+            booked_count=new_booked,
+            status=case(
+                (
+                    (TourSession.status == "full") & (new_booked < TourSession.capacity),
+                    "open",
+                ),
+                else_=TourSession.status,
             ),
             updated_at=now,
         )
-        .execution_options(synchronize_session=False)
+        .execution_options(synchronize_session=False, skip_catalog_invalidation=True)
     )
-    db.execute(
-        update(TourSession)
-        .where(
-            TourSession.id == session_id,
-            TourSession.status == "full",
-            TourSession.booked_count < TourSession.capacity,
-        )
-        .values(status="open", updated_at=now)
-        .execution_options(synchronize_session=False)
-    )
-    session = db.get(TourSession, session_id)
-    if session is not None:
-        db.refresh(session)
+    _expire_cached_session(db, session_id)
     db.flush()
 
 

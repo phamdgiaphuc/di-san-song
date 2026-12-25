@@ -1,6 +1,7 @@
 import json
 import uuid
 
+import anyio
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
@@ -116,11 +117,25 @@ def get_booking_detail(
 @router.post("/api/v1/bookings", status_code=201)
 def post_booking(
     body: CreateBookingRequest,
+    request: Request,
     response: Response,
     principal: AuthPrincipal = Depends(require_customer),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ):
+    client_ip = extract_client_ip(request)
+    rate_limiter.hit(
+        f"bk_create:{principal.user.id}",
+        limit=15,
+        window_seconds=60,
+        message="Bạn gửi yêu cầu đặt chỗ quá nhanh. Vui lòng thử lại sau giây lát.",
+    )
+    rate_limiter.hit(
+        f"bk_create_ip:{client_ip}",
+        limit=30,
+        window_seconds=60,
+        message="Quá nhiều yêu cầu đặt chỗ từ địa chỉ IP này. Vui lòng thử lại sau giây lát.",
+    )
     ensure_booking_schema(db.get_bind())
     idem = (idempotency_key or "").strip() or f"auto-{uuid.uuid4().hex}"
     booking_out, is_replay = create_booking(
@@ -368,18 +383,22 @@ async def payment_webhook(
 ):
     client_ip = extract_client_ip(request)
     invalid_key = f"webhook_invalid_sig:{client_ip}"
-    rate_limiter.check(
-        invalid_key,
-        limit=WEBHOOK_INVALID_SIG_LIMIT,
-        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
-        message="Quá nhiều yêu cầu webhook sai chữ ký. Vui lòng thử lại sau.",
-    )
-    rate_limiter.hit(
-        f"webhook_ip:{client_ip}",
-        limit=WEBHOOK_RATE_LIMIT,
-        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
-        message="Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.",
-    )
+
+    def _check_limits() -> None:
+        rate_limiter.check(
+            invalid_key,
+            limit=WEBHOOK_INVALID_SIG_LIMIT,
+            window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+            message="Quá nhiều yêu cầu webhook sai chữ ký. Vui lòng thử lại sau.",
+        )
+        rate_limiter.hit(
+            f"webhook_ip:{client_ip}",
+            limit=WEBHOOK_RATE_LIMIT,
+            window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+            message="Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.",
+        )
+
+    await anyio.to_thread.run_sync(_check_limits)
 
     content_len_hdr = request.headers.get("content-length")
     if content_len_hdr:
@@ -406,16 +425,19 @@ async def payment_webhook(
         chunks.append(chunk)
     raw_body = b"".join(chunks)
 
-    try:
-        return handle_payment_webhook(
-            db,
-            signature=x_webhook_signature,
-            raw_body=raw_body,
-        )
-    except AppError as exc:
-        if exc.status_code == 401:
-            rate_limiter.record(invalid_key, window_seconds=WEBHOOK_RATE_WINDOW_SECONDS)
-        raise
+    def _process() -> dict:
+        try:
+            return handle_payment_webhook(
+                db,
+                signature=x_webhook_signature,
+                raw_body=raw_body,
+            )
+        except AppError as exc:
+            if exc.status_code == 401:
+                rate_limiter.record(invalid_key, window_seconds=WEBHOOK_RATE_WINDOW_SECONDS)
+            raise
+
+    return await anyio.to_thread.run_sync(_process)
 
 
 @dev_router.get("/api/v1/dev/mock-gateway/{order_ref}")

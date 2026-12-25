@@ -39,7 +39,7 @@ router = APIRouter()
 @router.get("/providers")
 def admin_list_providers(
     status: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_read_db),
@@ -135,7 +135,7 @@ def admin_verify_provider(
 @router.get("/tours")
 def admin_list_tours(
     status: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
@@ -279,7 +279,7 @@ def admin_delete_tour(
 @router.get("/users")
 def admin_list_users(
     include_deleted: bool = Query(default=False),
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),

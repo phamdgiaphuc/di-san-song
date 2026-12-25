@@ -18,8 +18,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from src.common.config import get_settings
 from src.common.db import Base
 from src.common.time_utils import utc_now
+from src.security.crypto import EncryptedString
 
 logger = logging.getLogger(__name__)
 _ensured_booking_engines: set[int] = set()
@@ -61,7 +63,7 @@ def ensure_booking_schema(eng) -> bool:
             if bk_cols:
                 need_ddl = not ({"slot_date", "slot_start_time", "slot_start_at", "slot_end_at"} <= bk_cols)
                 need_backfill = need_ddl
-                if not need_ddl:
+                if not need_ddl and not get_settings().SERVERLESS:
                     with eng.connect() as conn:
                         need_backfill = (
                             conn.execute(
@@ -163,7 +165,7 @@ class Booking(Base):
     slot_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     visitor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    visitor_cccd: Mapped[str] = mapped_column(String(20), nullable=False)
+    visitor_cccd: Mapped[str] = mapped_column(EncryptedString(255), nullable=False)
     visitor_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     visitor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

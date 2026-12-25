@@ -2,15 +2,17 @@ import hashlib
 import logging
 from typing import Any
 
+import anyio
 from sqlalchemy.orm import Session
 
 from src.auth.models import User
+from src.common import db as db_mod
 from src.common.config import get_settings
 from src.tour.models import Provider, Tour
 from src.tour.service import strip_accents
 
 from . import vector_store
-from .client import call_embeddings
+from .client import acall_embeddings, call_embeddings
 from .guard import AIUnavailable, cache_get, cache_set, clip, ensure_enabled, scrub
 from .models import TourEmbedding, ensure_ai_schema
 
@@ -230,6 +232,111 @@ def semantic_search_tours(
         allowed_tour_ids=allowed_ids,
         model=s.AI_EMBED_MODEL,
     )
+    if not matches:
+        return {
+            "mode": "keyword",
+            "results": keyword_search_tours(eligible, cleaned_q, limit=limit),
+        }
+
+    return {
+        "mode": "semantic",
+        "results": [{"tour_id": tid, "score": round(sc, 4)} for tid, sc in matches],
+    }
+
+
+async def asemantic_search_tours(
+    read_db: Session | None,
+    q: str,
+    *,
+    limit: int = 8,
+    user_id: str | None = None,
+    craft: str | None = None,
+    max_price: int | None = None,
+) -> dict[str, Any]:
+    """Async non-blocking semantic search using read_db for reads & short-lived primary for cache/usage writes."""
+    ensure_enabled()
+    s = get_settings()
+
+    def _prepare():
+        def _do(sess: Session):
+            elig = _filter_eligible(
+                get_eligible_public_tours(sess), craft=craft, max_price=max_price
+            )
+            cleaned = clip(q, 500)
+            if not cleaned or not elig:
+                return elig, cleaned, None, None
+            norm_q = " ".join(strip_accents(cleaned).split())
+            ckey = _query_cache_key(s.AI_EMBED_MODEL, norm_q)
+            cached = cache_get(sess, ckey)
+            return elig, cleaned, ckey, cached
+
+        if read_db is not None:
+            return _do(read_db)
+        read_factory = db_mod._ensure_read_session_factory() or db_mod.SessionLocal
+        with read_factory() as rdb:
+            return _do(rdb)
+
+    eligible, cleaned_q, ckey, cached_vec = await anyio.to_thread.run_sync(_prepare)
+    if not cleaned_q:
+        return {
+            "mode": "keyword",
+            "results": [{"tour_id": t.id, "score": 0.0} for t, _ in eligible[:limit]],
+        }
+    if not eligible:
+        return {"mode": "semantic", "results": []}
+
+    try:
+        if isinstance(cached_vec, list) and cached_vec:
+            q_vec = [float(x) for x in cached_vec]
+        else:
+            vectors = await acall_embeddings(
+                None,
+                feature="search",
+                user_id=user_id,
+                inputs=[scrub(cleaned_q)],
+                use_fresh_usage_session=True,
+            )
+            if not vectors or not vectors[0]:
+                raise AIUnavailable()
+            q_vec = vectors[0]
+
+            def _save_cache() -> None:
+                with db_mod.SessionLocal() as wdb:
+                    cache_set(wdb, ckey, "search", q_vec, SEARCH_CACHE_TTL_SECONDS)
+
+            try:
+                await anyio.to_thread.run_sync(_save_cache)
+            except Exception as cache_exc:
+                logger.debug("search embedding cache write skipped: %s", cache_exc)
+    except Exception as exc:
+        logger.warning("Semantic search embedding failed; falling back to keyword search: %s", exc)
+        return {
+            "mode": "keyword",
+            "results": keyword_search_tours(eligible, cleaned_q, limit=limit),
+        }
+
+    allowed_ids = {t.id for t, _ in eligible}
+
+    def _nearest():
+        if read_db is not None:
+            return vector_store.nearest(
+                read_db,
+                q_vec,
+                k=limit,
+                allowed_tour_ids=allowed_ids,
+                model=s.AI_EMBED_MODEL,
+            )
+        read_factory = db_mod._ensure_read_session_factory() or db_mod.SessionLocal
+        with read_factory() as rdb:
+            return vector_store.nearest(
+                rdb,
+                q_vec,
+                k=limit,
+                allowed_tour_ids=allowed_ids,
+                model=s.AI_EMBED_MODEL,
+            )
+
+    matches = await anyio.to_thread.run_sync(_nearest)
     if not matches:
         return {
             "mode": "keyword",

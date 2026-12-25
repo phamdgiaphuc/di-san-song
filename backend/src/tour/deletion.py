@@ -3,6 +3,7 @@
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.ai.models import TourEmbedding
@@ -37,10 +38,21 @@ def _cancel_active_bookings_for_sessions(
     for bk in active_bookings:
         sess = session_map.get(bk.session_id)
         if bk.status == "pending":
-            bk.status = "cancelled"
-            bk.cancelled_reason = cancelled_reason
-            bk.cancelled_by = actor_id
-            bk.cancelled_at = now
+            claim = db.execute(
+                update(Booking)
+                .where(Booking.id == bk.id, Booking.status == "pending")
+                .values(
+                    status="cancelled",
+                    cancelled_reason=cancelled_reason,
+                    cancelled_by=actor_id,
+                    cancelled_at=now,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if claim.rowcount != 1:
+                continue
+            db.refresh(bk)
             release_seats(db, bk.session_id, bk.guest_count)
             pending_pay = (
                 db.query(Payment)
@@ -55,11 +67,22 @@ def _cancel_active_bookings_for_sessions(
             and bk.status == "confirmed"
             and (sess is None or ensure_utc(sess.end_at) + checkin_grace >= now)
         ):
-            bk.status = "cancelled"
-            bk.cancelled_reason = cancelled_reason
-            bk.cancelled_by = actor_id
-            bk.cancelled_at = now
-            bk.refund_amount = bk.total_price
+            claim = db.execute(
+                update(Booking)
+                .where(Booking.id == bk.id, Booking.status == "confirmed")
+                .values(
+                    status="cancelled",
+                    cancelled_reason=cancelled_reason,
+                    cancelled_by=actor_id,
+                    cancelled_at=now,
+                    refund_amount=bk.total_price,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if claim.rowcount != 1:
+                continue
+            db.refresh(bk)
             release_seats(db, bk.session_id, bk.guest_count)
             paid_pay = (
                 db.query(Payment)

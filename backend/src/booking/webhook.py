@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from src.auth.models import User
 from src.common.errors import AppError
+from src.common.telemetry import get_correlation_id
 from src.common.time_utils import ensure_utc, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.payment.adapter import get_payment_adapter
@@ -15,6 +16,7 @@ from .models import Booking
 from src.booking.service import confirm_booking_in_txn
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("disansong.security")
 
 
 def handle_payment_webhook(
@@ -29,6 +31,11 @@ def handle_payment_webhook(
     verified = adapter.verify_webhook(signature, raw_body)
     if verified is None:
         logger.warning("Rejected payment webhook: invalid signature (%d bytes)", len(raw_body))
+        security_logger.warning(
+            "security_event action=WEBHOOK_INVALID_SIGNATURE bytes=%d corr_id=%s",
+            len(raw_body),
+            get_correlation_id() or "-",
+        )
         raise AppError(401, "UNAUTHORIZED", "Chữ ký webhook thanh toán không hợp lệ.")
 
     # Dedupe webhook event

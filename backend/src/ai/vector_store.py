@@ -10,6 +10,11 @@ from src.common.time_utils import utc_now
 from .models import TourEmbedding
 
 logger = logging.getLogger(__name__)
+_pgvector_column_cache: dict[int, bool] = {}
+
+
+def reset_pgvector_cache() -> None:
+    _pgvector_column_cache.clear()
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -29,7 +34,13 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 def _vector_literal(vec: list[float]) -> str:
-    return "[" + ",".join(f"{float(x):.8f}" for x in vec) + "]"
+    safe_parts: list[str] = []
+    for x in vec:
+        fx = float(x)
+        if not math.isfinite(fx):
+            raise ValueError("Non-finite vector component")
+        safe_parts.append(f"{fx:.8f}")
+    return "[" + ",".join(safe_parts) + "]"
 
 
 def has_pgvector_column(db: Session) -> bool:
@@ -37,6 +48,10 @@ def has_pgvector_column(db: Session) -> bool:
         bind = db.get_bind()
         if bind is None or bind.dialect.name != "postgresql":
             return False
+        eid = id(bind)
+        cached = _pgvector_column_cache.get(eid)
+        if cached is not None:
+            return cached
         row = db.execute(
             text(
                 """
@@ -49,7 +64,9 @@ def has_pgvector_column(db: Session) -> bool:
                 """
             )
         ).first()
-        return row is not None
+        exists = row is not None
+        _pgvector_column_cache[eid] = exists
+        return exists
     except Exception:
         return False
 

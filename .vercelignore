@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.secrets/
+*.pem
+*.db
+*.db-wal
+*.db-shm
+env.txt
+backend/tests/
+backend/scripts/
+backend/uploads/
+backend/.venv/
+**/__pycache__/
+.pytest_cache/

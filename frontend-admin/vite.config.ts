@@ -21,7 +21,14 @@ export default defineConfig({
         const sharedImagesDir = path.resolve(__dirname, '../frontend-web/src/assets/images');
         server.middlewares.use('/src/assets/images', (req, res, next) => {
           const rawPath = (req.url || '').split('?')[0];
-          const filename = path.basename(decodeURIComponent(rawPath));
+          let decodedPath = rawPath;
+          try {
+            decodedPath = decodeURIComponent(rawPath);
+          } catch {
+            next();
+            return;
+          }
+          const filename = path.basename(decodedPath);
           const ext = path.extname(filename).toLowerCase();
           const mime = MIME_BY_EXT[ext];
           if (!filename || !mime) {
@@ -42,7 +49,7 @@ export default defineConfig({
   ],
   server: {
     port: 3001,
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8001',

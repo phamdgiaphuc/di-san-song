@@ -4,6 +4,7 @@
 # branch; scheduled workflows are paused after 60 days without repo activity in public repos.
 # For tighter timing use cron-job.org with the same request (see REPORT Mục 11).
 name: run-jobs
+permissions: {}
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -19,6 +20,7 @@ jobs:
           JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
         run: |
           test -n "$API_URL" && test -n "$JOBS_SECRET" || { echo "set repo secrets API_URL and JOBS_SECRET"; exit 1; }
+          case "$API_URL" in https://*) ;; *) echo "API_URL must use https://"; exit 1 ;; esac
           url="${API_URL%/}/internal/run-jobs"
           status=$(curl --silent --show-error --max-time 90 -o response.txt -w "%{http_code}" \
             -X POST -H "X-Jobs-Secret: $JOBS_SECRET" "$url")

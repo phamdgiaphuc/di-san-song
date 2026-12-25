@@ -2,6 +2,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from src.common.telemetry import get_correlation_id
 from src.common.time_utils import utc_now
 
 from .models import OutboxEvent, ProcessedEvent
@@ -20,7 +21,7 @@ def enqueue_event(
     event = OutboxEvent(
         topic=topic,
         payload=payload,
-        correlation_id=correlation_id,
+        correlation_id=correlation_id if correlation_id is not None else get_correlation_id(),
         created_at=utc_now(),
     )
     db.add(event)

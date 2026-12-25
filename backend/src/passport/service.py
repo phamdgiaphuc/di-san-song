@@ -488,6 +488,8 @@ def list_public_reviews(
     *,
     tour_id: str | None = None,
     provider_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return public reviews belonging only to active approved providers and non-deleted users."""
     owner_user = aliased(User)
@@ -510,7 +512,12 @@ def list_public_reviews(
         query = query.filter(Review.tour_id == tour_id)
     if provider_id:
         query = query.filter(Review.provider_id == provider_id)
-    rows = query.order_by(Review.created_at.desc()).all()
+    query = query.order_by(Review.created_at.desc())
+    if offset:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    rows = query.all()
     return [serialize_review(r) for r in rows]
 
 

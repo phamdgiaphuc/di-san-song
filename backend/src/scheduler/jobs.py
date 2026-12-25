@@ -81,12 +81,14 @@ def expire_bookings_in_list(db: Session, bookings: list[Booking]) -> int:
     return expired_count
 
 
-def sweep_expired_holds(db: Session) -> int:
-    """Fix Bug #3: Atomically expire pending bookings past hold_expires_at and release seats."""
+def sweep_expired_holds(db: Session, *, batch_size: int = 200) -> int:
+    """Atomically expire pending bookings past hold_expires_at in bounded batches."""
     now = utc_now()
     candidates = (
         db.query(Booking)
         .filter(Booking.status == "pending", Booking.hold_expires_at <= now)
+        .order_by(Booking.hold_expires_at.asc())
+        .limit(max(1, int(batch_size)))
         .all()
     )
     expired_count = 0
@@ -105,6 +107,7 @@ def cleanup_stale_unpaid_bookings(
     actor_id: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    batch_size: int = 200,
 ) -> dict[str, Any]:
     """Automatically purge abandoned unpaid expired/cancelled bookings with zero financial/audit records.
 
@@ -125,6 +128,8 @@ def cleanup_stale_unpaid_bookings(
             Booking.refund_amount == 0,
             Booking.updated_at <= cutoff,
         )
+        .order_by(Booking.updated_at.asc())
+        .limit(max(1, int(batch_size)))
         .all()
     )
     cleaned_codes: list[str] = []

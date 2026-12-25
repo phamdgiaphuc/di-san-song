@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import threading
@@ -17,7 +18,20 @@ from .telemetry import mark_cache_status, trace_span
 logger = logging.getLogger("disansong.cache")
 
 PUBLIC_CATALOG_NS = "public_catalog"
+PUBLIC_SLOTS_NS = "public_slots"
+SYSTEM_CONFIG_NS = "system_config"
 ADMIN_ANALYTICS_NS = "admin_analytics"
+
+
+class _InFlight:
+    """Singleflight rendezvous object for coalescing concurrent cache misses."""
+
+    __slots__ = ("event", "value", "error")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.value: Any = None
+        self.error: BaseException | None = None
 
 
 def apply_public_cache_headers(
@@ -231,6 +245,8 @@ class CacheStore:
         self._memory = _MemoryBackend()
         self._remote: _UpstashRestBackend | _RedisClientBackend | None = None
         self._initialized = False
+        self._flights_lock = threading.Lock()
+        self._flights: dict[tuple[str, int, str], _InFlight] = {}
 
     def _ensure_backend(self) -> _UpstashRestBackend | _RedisClientBackend | _MemoryBackend:
         if not self._initialized:
@@ -360,23 +376,56 @@ class CacheStore:
         loader: Callable[[], Any],
         *,
         bypass: bool = False,
+        track_metrics: bool = True,
     ) -> Any:
         if bypass or not get_settings().CACHE_ENABLED:
-            mark_cache_status("BYPASS")
+            if track_metrics:
+                mark_cache_status("BYPASS")
             with trace_span(f"load_{namespace}"):
                 return loader()
 
         with trace_span("cache_lookup", desc=f"{namespace}:{self.backend_name}"):
             hit, ver = self._get_json_with_version(namespace, subkey)
         if hit is not None:
-            mark_cache_status("HIT")
+            if track_metrics:
+                mark_cache_status("HIT")
             return hit
 
-        mark_cache_status("MISS")
-        with trace_span(f"load_{namespace}"):
-            data = loader()
-        self.set_json(namespace, subkey, data, ttl, _ns_version=ver)
-        return data
+        flight_key = (namespace, ver, subkey)
+        with self._flights_lock:
+            existing = self._flights.get(flight_key)
+            if existing is None:
+                flight = _InFlight()
+                self._flights[flight_key] = flight
+                is_leader = True
+            else:
+                flight = existing
+                is_leader = False
+
+        if not is_leader:
+            flight.event.wait()
+            if flight.error is not None:
+                raise flight.error
+            if track_metrics:
+                mark_cache_status("HIT")
+            return copy.deepcopy(flight.value)
+
+        if track_metrics:
+            mark_cache_status("MISS")
+        try:
+            with trace_span(f"load_{namespace}"):
+                data = loader()
+            self.set_json(namespace, subkey, data, ttl, _ns_version=ver)
+            flight.value = data
+            return data
+        except BaseException as exc:
+            flight.error = exc
+            raise
+        finally:
+            with self._flights_lock:
+                if self._flights.get(flight_key) is flight:
+                    self._flights.pop(flight_key, None)
+            flight.event.set()
 
     # Low-level counter primitives for distributed rate limiting
     def rate_get(self, key: str) -> int:
@@ -403,6 +452,14 @@ cache_store = CacheStore()
 
 def invalidate_public_catalog_cache() -> None:
     cache_store.invalidate_namespace(PUBLIC_CATALOG_NS)
+
+
+def invalidate_public_slots_cache() -> None:
+    cache_store.invalidate_namespace(PUBLIC_SLOTS_NS)
+
+
+def invalidate_system_config_cache() -> None:
+    cache_store.invalidate_namespace(SYSTEM_CONFIG_NS)
 
 
 def invalidate_admin_analytics_cache() -> None:

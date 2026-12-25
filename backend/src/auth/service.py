@@ -15,7 +15,7 @@ from src.common.config import get_settings
 from src.common.errors import AppError
 from src.common.models import get_config_value
 from src.common.rate_limit import rate_limiter
-from src.common.telemetry import trace_span
+from src.common.telemetry import get_correlation_id, trace_span
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.security.jwt_tokens import (
     ADMIN_SESSION_HOURS,
@@ -26,6 +26,7 @@ from src.security.jwt_tokens import (
     hash_refresh_token,
 )
 from src.security.passwords import hash_password, verify_password
+from src.security.totp import build_totp_uri, generate_totp_secret, verify_totp
 
 from .models import AuthSession, OtpCode, Role, User, UserRole
 
@@ -33,12 +34,17 @@ ADMIN_ROLES = {"super_admin"}
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
 PUBLIC_LOGIN_MAX_FAILS = 8
+PUBLIC_LOGIN_IP_MAX_FAILS = 25
+PUBLIC_LOGIN_ACCT_MAX_FAILS = 15
 ADMIN_LOGIN_MAX_FAILS = 5
+ADMIN_LOGIN_IP_MAX_FAILS = 10
+ADMIN_LOGIN_ACCT_MAX_FAILS = 10
 LOGIN_WINDOW_SECONDS = 300
 REGISTER_MAX_PER_IP = 20
 REGISTER_WINDOW_SECONDS = 600
 
 logger = logging.getLogger("disansong.otp")
+security_logger = logging.getLogger("disansong.security")
 
 
 def normalize_phone(raw: str) -> str:
@@ -129,6 +135,7 @@ def build_user_profiles_batch(db: Session, users: list[User]) -> list[dict[str, 
                 "provider_id": provider_id_by_user.get(user.id),
                 "status": user.status,
                 "email_verified": user.email_verified,
+                "mfa_enabled": bool(user.mfa_enabled),
                 "created_at": to_utc_iso(user.created_at),
             }
             for user in users
@@ -253,15 +260,11 @@ def register_public_user(
 
     issue_otp(db, user, "email")
 
-    write_audit_log(
-        db,
-        actor_id=user.id,
-        action="USER_REGISTER",
-        entity_type="user",
-        entity_id=user.id,
-        new_value={"role": role, "email_verified": user.email_verified},
-        ip_address=ip_address,
-        user_agent=user_agent,
+    security_logger.info(
+        "security_event action=USER_REGISTER actor_id=%s role=%s ip=%s",
+        user.id,
+        role,
+        ip_address or "-",
     )
 
     tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
@@ -274,8 +277,10 @@ def register_public_user(
 
 
 def _hash_otp(user_id: str, channel: str, code: str) -> str:
-    """Keyed hash: a leaked otp_codes table cannot be brute-forced offline without the server secret."""
-    key = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    """Keyed hash using a domain-separated subkey derived from JWT_SECRET_KEY."""
+    key = hashlib.sha256(
+        f"{get_settings().JWT_SECRET_KEY}:otp-hmac:v1".encode("utf-8")
+    ).digest()
     return hmac.new(key, f"{user_id}:{channel}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -317,6 +322,14 @@ def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
     )
     invalid = AppError(400, "VALIDATION_ERROR", "Mã OTP không hợp lệ hoặc đã hết hạn.")
     if not otp or otp.attempts >= OTP_MAX_ATTEMPTS or ensure_utc(otp.expires_at) < now:
+        if otp and otp.attempts >= OTP_MAX_ATTEMPTS:
+            security_logger.warning(
+                "security_event action=OTP_LOCKED user_id=%s channel=%s attempts=%d corr_id=%s",
+                user.id,
+                channel,
+                otp.attempts,
+                get_correlation_id() or "-",
+            )
         raise invalid
     if not hmac.compare_digest(otp.code_hash, _hash_otp(user.id, channel, code)):
         db.execute(
@@ -325,7 +338,16 @@ def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
             .values(attempts=OtpCode.attempts + 1)
             .execution_options(synchronize_session=False)
         )
+        new_attempts = int(otp.attempts) + 1
         db.commit()  # persist the failed attempt atomically before raising
+        security_logger.warning(
+            "security_event action=%s user_id=%s channel=%s attempts=%d corr_id=%s",
+            "OTP_LOCKED" if new_attempts >= OTP_MAX_ATTEMPTS else "OTP_FAILED",
+            user.id,
+            channel,
+            new_attempts,
+            get_correlation_id() or "-",
+        )
         raise invalid
     claim = db.execute(
         update(OtpCode)
@@ -415,12 +437,27 @@ def login_public_user(
             "Vui lòng nhập đầy đủ số điện thoại/email và mật khẩu.",
         )
     clean = normalize_phone(identifier)
-    rl_key = f"pub_login:{ip_address or 'unknown'}:{clean}"
+    ip_tag = ip_address or "unknown"
+    rl_key = f"pub_login:{ip_tag}:{clean}"
+    rl_ip_key = f"pub_login_ip:{ip_tag}"
+    rl_acct_key = f"pub_login_acct:{clean}"
     rate_limiter.check(
         rl_key,
         limit=PUBLIC_LOGIN_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
+    rate_limiter.check(
+        rl_ip_key,
+        limit=PUBLIC_LOGIN_IP_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Quá nhiều lần đăng nhập thất bại từ địa chỉ IP này. Vui lòng thử lại sau 5 phút.",
+    )
+    rate_limiter.check(
+        rl_acct_key,
+        limit=PUBLIC_LOGIN_ACCT_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Tài khoản đang tạm khóa đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
     user = (
         db.query(User)
@@ -433,19 +470,18 @@ def login_public_user(
     )
     if not user or not verify_password(password, user.password_hash):
         rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-        write_audit_log(
-            db,
-            actor_id=user.id if user else None,
-            action="USER_LOGIN_FAILED",
-            entity_type="auth_session",
-            ip_address=ip_address,
-            user_agent=user_agent,
-            metadata_json={"identifier_type": "email" if "@" in clean else "phone"},
+        rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        security_logger.warning(
+            "security_event action=USER_LOGIN_FAILED actor_id=%s identifier_type=%s ip=%s",
+            user.id if user else "-",
+            "email" if "@" in clean else "phone",
+            ip_address or "-",
         )
-        db.commit()
         raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
 
     rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+    rate_limiter.clear(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản đang bị khóa hoặc đã xóa.")
@@ -464,13 +500,10 @@ def login_public_user(
 
     user.last_login_at = utc_now()
     tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
-    write_audit_log(
-        db,
-        actor_id=user.id,
-        action="USER_LOGIN",
-        entity_type="auth_session",
-        ip_address=ip_address,
-        user_agent=user_agent,
+    security_logger.info(
+        "security_event action=USER_LOGIN actor_id=%s ip=%s",
+        user.id,
+        ip_address or "-",
     )
     db.commit()
     landing = "/provider" if "provider" in roles else "/journey"
@@ -538,6 +571,18 @@ def refresh_public_session(
             "Vui lòng xác thực tài khoản qua mã OTP trước khi làm mới phiên đăng nhập.",
         )
 
+    roles = get_user_roles(db, user.id)
+    if any(r in ADMIN_ROLES for r in roles):
+        session.revoked_at = utc_now()
+        session.refresh_hash = None
+        db.commit()
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Tài khoản quản trị chỉ được phép làm việc qua cổng Admin.",
+            details={"reason": "admin_account"},
+        )
+
     # Rotate refresh token atomically so concurrent refresh calls cannot mint duplicate sessions.
     # Keep refresh_hash on the rotated row so subsequent replay can trigger family revocation.
     now = utc_now()
@@ -584,11 +629,95 @@ def logout_session(db: Session, session_id: str, actor_id: str, is_admin: bool =
     db.commit()
 
 
+def setup_admin_mfa(
+    db: Session,
+    user: User,
+    *,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    if user.mfa_enabled:
+        raise AppError(409, "BAD_STATE", "MFA đã được bật trên tài khoản Admin này.")
+    secret = generate_totp_secret()
+    user.mfa_secret = secret
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="ADMIN_MFA_SETUP",
+        entity_type="user",
+        entity_id=user.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {
+        "secret": secret,
+        "otpauth_uri": build_totp_uri(secret, user.email),
+    }
+
+
+def enable_admin_mfa(
+    db: Session,
+    user: User,
+    *,
+    code: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    if not user.mfa_secret:
+        raise AppError(409, "BAD_STATE", "Vui lòng gọi thiết lập MFA trước khi xác nhận.")
+    if not verify_totp(user.mfa_secret, code):
+        raise AppError(400, "MFA_INVALID", "Mã xác thực 2 bước (MFA) không hợp lệ.")
+    user.mfa_enabled = True
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="ADMIN_MFA_ENABLED",
+        entity_type="user",
+        entity_id=user.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {"mfa_enabled": True}
+
+
+def disable_admin_mfa(
+    db: Session,
+    user: User,
+    *,
+    password: str,
+    code: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    if not user.mfa_enabled:
+        raise AppError(409, "BAD_STATE", "MFA hiện chưa được bật.")
+    if not verify_password(password, user.password_hash):
+        raise AppError(401, "UNAUTHORIZED", "Mật khẩu xác nhận không đúng.")
+    if not user.mfa_secret or not verify_totp(user.mfa_secret, code):
+        raise AppError(400, "MFA_INVALID", "Mã xác thực 2 bước (MFA) không hợp lệ.")
+    user.mfa_enabled = False
+    user.mfa_secret = None
+    write_audit_log(
+        db,
+        actor_id=user.id,
+        action="ADMIN_MFA_DISABLED",
+        entity_type="user",
+        entity_id=user.id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {"mfa_enabled": False}
+
+
 def login_admin_user(
     db: Session,
     *,
     email: str,
     password: str,
+    mfa_code: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
@@ -597,12 +726,27 @@ def login_admin_user(
         raise AppError(422, "VALIDATION_ERROR", "Email quản trị không hợp lệ.")
     if not password:
         raise AppError(422, "VALIDATION_ERROR", "Vui lòng nhập mật khẩu quản trị.")
-    rl_key = f"adm_login:{ip_address or 'unknown'}:{clean_email}"
+    ip_tag = ip_address or "unknown"
+    rl_key = f"adm_login:{ip_tag}:{clean_email}"
+    rl_ip_key = f"adm_login_ip:{ip_tag}"
+    rl_acct_key = f"adm_login_acct:{clean_email}"
     rate_limiter.check(
         rl_key,
         limit=ADMIN_LOGIN_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Đăng nhập Admin thất bại quá nhiều lần. Vui lòng thử lại sau 5 phút.",
+    )
+    rate_limiter.check(
+        rl_ip_key,
+        limit=ADMIN_LOGIN_IP_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Quá nhiều lần đăng nhập Admin thất bại từ IP này. Vui lòng thử lại sau 5 phút.",
+    )
+    rate_limiter.check(
+        rl_acct_key,
+        limit=ADMIN_LOGIN_ACCT_MAX_FAILS,
+        window_seconds=LOGIN_WINDOW_SECONDS,
+        message="Tài khoản Admin tạm khóa đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
     user = (
         db.query(User)
@@ -615,6 +759,8 @@ def login_admin_user(
     )
     if not user or not verify_password(password, user.password_hash):
         rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
+        rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
         write_audit_log(
             db,
             actor_id=user.id if user else None,
@@ -626,8 +772,6 @@ def login_admin_user(
         )
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Email hoặc mật khẩu Admin không đúng.")
-
-    rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")
@@ -649,19 +793,50 @@ def login_admin_user(
         db.commit()
         raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền quản trị Admin.")
 
+    if user.mfa_enabled:
+        if not mfa_code or not mfa_code.strip():
+            raise AppError(
+                401,
+                "MFA_REQUIRED",
+                "Tài khoản Admin yêu cầu mã xác thực 2 bước (MFA).",
+            )
+        if not user.mfa_secret or not verify_totp(user.mfa_secret, mfa_code.strip()):
+            rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+            rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
+            rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
+            write_audit_log(
+                db,
+                actor_id=user.id,
+                action="ADMIN_LOGIN_FAILED",
+                entity_type="auth_session",
+                ip_address=ip_address,
+                user_agent=user_agent,
+                metadata_json={"reason": "invalid_mfa"},
+            )
+            db.commit()
+            raise AppError(
+                401,
+                "MFA_INVALID",
+                "Mã xác thực 2 bước (MFA) không hợp lệ hoặc đã hết hạn.",
+            )
+
+    rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+    rate_limiter.clear(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
+
     now = utc_now()
-    # Architecture §11: Single active admin session — revoke prior active admin sessions in same txn
-    active_admin_sessions = (
-        db.query(AuthSession)
-        .filter(
+    # Architecture §11: Serialize concurrent admin logins and revoke prior active admin sessions atomically
+    if db.get_bind().dialect.name == "postgresql":
+        db.query(User.id).filter(User.id == user.id).with_for_update().first()
+    db.execute(
+        update(AuthSession)
+        .where(
             AuthSession.user_id == user.id,
             AuthSession.kind == "admin",
             AuthSession.revoked_at.is_(None),
         )
-        .all()
+        .values(revoked_at=now)
+        .execution_options(synchronize_session=False)
     )
-    for prev_sess in active_admin_sessions:
-        prev_sess.revoked_at = now
 
     session = AuthSession(
         user_id=user.id,
@@ -690,5 +865,6 @@ def login_admin_user(
     return {
         "access_token": access_token,
         "token_type": "Bearer",
+        "mfa_enabled": bool(user.mfa_enabled),
         "user": build_user_profile(db, user),
     }

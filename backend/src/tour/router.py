@@ -1,7 +1,9 @@
+import logging
 import os
 import uuid
 from pathlib import Path
 
+import anyio
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 from vercel.api import session as vercel_session
@@ -19,12 +21,18 @@ from vercel.oidc.aio import get_vercel_oidc_token
 
 from src.auth.deps import (
     AuthPrincipal,
+    extract_client_ip,
     guard_public_fresh_bypass,
     require_provider,
     require_provider_profile,
 )
 from src.auth.models import User
-from src.common.cache import PUBLIC_CATALOG_NS, apply_public_cache_headers, cache_store
+from src.common.cache import (
+    PUBLIC_CATALOG_NS,
+    PUBLIC_SLOTS_NS,
+    apply_public_cache_headers,
+    cache_store,
+)
 from src.common.config import get_settings
 from src.common.db import get_db, get_read_db
 from src.common.errors import AppError
@@ -60,6 +68,7 @@ from .slots import (
 )
 
 router = APIRouter(tags=["Tours & Providers"])
+logger = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -107,16 +116,29 @@ def _cached_public_catalog(db: Session, *, q: str, craft: str | None, fresh: boo
     )
 
 
+def _guard_public_search(request: Request, q: str) -> None:
+    if not q.strip():
+        return
+    client_ip = extract_client_ip(request)
+    rate_limiter.hit(
+        f"pub_search:{client_ip}",
+        limit=30,
+        window_seconds=60,
+        message="Bạn tìm kiếm quá nhanh. Vui lòng thử lại sau giây lát.",
+    )
+
+
 @router.get("/api/v1/catalog")
 def get_catalog(
     request: Request,
     response: Response,
-    q: str = Query(default=""),
-    craft: str | None = Query(default=None),
+    q: str = Query(default="", max_length=200),
+    craft: str | None = Query(default=None, max_length=80),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
     guard_public_fresh_bypass(request, fresh)
+    _guard_public_search(request, q)
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
@@ -125,49 +147,135 @@ def get_catalog(
 def list_tours(
     request: Request,
     response: Response,
-    q: str = Query(default=""),
-    craft: str | None = Query(default=None),
+    q: str = Query(default="", max_length=200),
+    craft: str | None = Query(default=None, max_length=80),
     fresh: bool = Query(default=False),
     db: Session = Depends(get_read_db),
 ):
     guard_public_fresh_bypass(request, fresh)
+    _guard_public_search(request, q)
     apply_public_cache_headers(response, fresh=fresh or bool(q.strip()))
     return _cached_public_catalog(db, q=q, craft=craft, fresh=fresh)
 
 
 @router.get("/api/v1/tours/{tour_id}")
-def get_tour_detail(tour_id: str, db: Session = Depends(get_read_db)):
-    tour = db.query(Tour).filter(Tour.id == tour_id).first()
-    provider = db.query(Provider).filter(Provider.id == tour.provider_id).first() if tour else None
-    if not tour or not _is_public_tour(db, tour, provider):
+def get_tour_detail(
+    tour_id: str,
+    request: Request,
+    response: Response,
+    fresh: bool = Query(default=False),
+    db: Session = Depends(get_read_db),
+):
+    if not tour_id or len(tour_id) > 64:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm này.")
-    slots = (
-        db.query(TourSession)
-        .filter(TourSession.tour_id == tour.id)
-        .order_by(TourSession.date.asc(), TourSession.start_time.asc())
-        .all()
+    guard_public_fresh_bypass(request, fresh)
+    apply_public_cache_headers(response, fresh=fresh, s_maxage=10, swr=60)
+
+    def _load():
+        tour = db.query(Tour).filter(Tour.id == tour_id).first()
+        provider = (
+            db.query(Provider).filter(Provider.id == tour.provider_id).first() if tour else None
+        )
+        if not tour or not _is_public_tour(db, tour, provider):
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm này.")
+        slots = (
+            db.query(TourSession)
+            .filter(TourSession.tour_id == tour.id)
+            .order_by(TourSession.date.asc(), TourSession.start_time.asc())
+            .all()
+        )
+        return {
+            "tour": serialize_tour(tour),
+            "provider": serialize_provider(provider) if provider else None,
+            "slots": [serialize_session(s) for s in slots],
+        }
+
+    return cache_store.get_or_load(
+        PUBLIC_SLOTS_NS,
+        f"tour_detail:{tour_id}",
+        10,
+        _load,
+        bypass=fresh,
     )
-    return {
-        "tour": serialize_tour(tour),
-        "provider": serialize_provider(provider) if provider else None,
-        "slots": [serialize_session(s) for s in slots],
-    }
+
+
+@router.get("/api/v1/tours/{tour_id}/slots")
+def get_tour_slots(
+    tour_id: str,
+    request: Request,
+    response: Response,
+    fresh: bool = Query(default=False),
+    db: Session = Depends(get_read_db),
+):
+    guard_public_fresh_bypass(request, fresh)
+    apply_public_cache_headers(response, fresh=fresh, s_maxage=5, swr=30)
+
+    def _load_slots():
+        tour = db.query(Tour).filter(Tour.id == tour_id).first()
+        provider = (
+            db.query(Provider).filter(Provider.id == tour.provider_id).first() if tour else None
+        )
+        if not tour or not _is_public_tour(db, tour, provider):
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm này.")
+        slots = (
+            db.query(TourSession)
+            .filter(TourSession.tour_id == tour.id)
+            .order_by(TourSession.date.asc(), TourSession.start_time.asc())
+            .all()
+        )
+        return {
+            "tour_id": tour.id,
+            "slots": [serialize_session(s) for s in slots],
+        }
+
+    return cache_store.get_or_load(
+        PUBLIC_SLOTS_NS,
+        f"tour_slots:{tour_id}",
+        5,
+        _load_slots,
+        bypass=fresh,
+    )
 
 
 @router.get("/api/v1/providers/{provider_id}")
-def get_provider_public(provider_id: str, db: Session = Depends(get_read_db)):
-    provider = db.query(Provider).filter(Provider.id == provider_id).first()
-    if not _is_provider_public(db, provider):
+def get_provider_public(
+    provider_id: str,
+    request: Request,
+    response: Response,
+    fresh: bool = Query(default=False),
+    db: Session = Depends(get_read_db),
+):
+    if not provider_id or len(provider_id) > 64:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy làng nghề.")
-    tours = (
-        db.query(Tour)
-        .filter(Tour.provider_id == provider.id, Tour.status == "published", Tour.is_active.is_(True))
-        .all()
+    guard_public_fresh_bypass(request, fresh)
+    apply_public_cache_headers(response, fresh=fresh)
+    ttl = getattr(get_settings(), "CACHE_PUBLIC_TTL_SECONDS", 30)
+
+    def _load():
+        provider = db.query(Provider).filter(Provider.id == provider_id).first()
+        if not _is_provider_public(db, provider):
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy làng nghề.")
+        tours = (
+            db.query(Tour)
+            .filter(
+                Tour.provider_id == provider.id,
+                Tour.status == "published",
+                Tour.is_active.is_(True),
+            )
+            .all()
+        )
+        return {
+            "provider": serialize_provider(provider),
+            "tours": [serialize_tour(t) for t in tours],
+        }
+
+    return cache_store.get_or_load(
+        PUBLIC_CATALOG_NS,
+        f"provider_public:{provider_id}",
+        ttl,
+        _load,
+        bypass=fresh,
     )
-    return {
-        "provider": serialize_provider(provider),
-        "tours": [serialize_tour(t) for t in tours],
-    }
 
 
 @router.get("/api/v1/provider/me")
@@ -404,7 +512,12 @@ async def _put_blob(
                 allow_overwrite=False,
             )
     except BlobError as exc:
-        raise AppError(502, "STORAGE_UPLOAD_FAILED", f"Blob upload failed: {exc}") from exc
+        logger.warning("Vercel Blob upload failed: %s", exc)
+        raise AppError(
+            502,
+            "STORAGE_UPLOAD_FAILED",
+            "Không thể tải ảnh lên hệ thống lưu trữ. Vui lòng thử lại sau.",
+        ) from exc
     return result.url
 
 
@@ -419,11 +532,13 @@ async def upload_image(
     Serverless: Vercel Blob (filesystem is ephemeral). Local dev: disk under UPLOADS_DIR.
     """
     principal, _provider = _ctx
-    rate_limiter.hit(
-        f"upload_img:{principal.user.id}",
-        limit=30,
-        window_seconds=600,
-        message="Bạn tải ảnh lên quá nhanh. Vui lòng thử lại sau ít phút.",
+    await anyio.to_thread.run_sync(
+        lambda: rate_limiter.hit(
+            f"upload_img:{principal.user.id}",
+            limit=30,
+            window_seconds=600,
+            message="Bạn tải ảnh lên quá nhanh. Vui lòng thử lại sau ít phút.",
+        )
     )
     ext = Path(file.filename or "upload.jpg").suffix.lower()
     if ext not in ALLOWED_IMAGE_EXTS:
@@ -464,7 +579,11 @@ async def upload_image(
                 oidc_token=oidc_token,
             )
         return {"url": url}
-    uploads_dir = Path(settings.UPLOADS_DIR)
-    uploads_dir.mkdir(parents=True, exist_ok=True)
-    (uploads_dir / filename).write_bytes(content)
+
+    def _write_local() -> None:
+        uploads_dir = Path(settings.UPLOADS_DIR)
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        (uploads_dir / filename).write_bytes(content)
+
+    await anyio.to_thread.run_sync(_write_local)
     return {"url": f"/uploads/{filename}"}

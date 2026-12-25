@@ -11,6 +11,7 @@ interface UiMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  sig?: string;
   cards?: AiChatCard[];
   error?: boolean;
 }
@@ -127,6 +128,7 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
           content: (m.role === 'assistant' ? sanitizeAssistantText(m.content) : m.content)
             .trim()
             .slice(0, 1000),
+          ...(m.role === 'assistant' && m.sig ? { sig: m.sig } : {}),
         }))
         .filter((m) => m.content.length > 0)
         .slice(-9),
@@ -169,14 +171,16 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
               )
             );
           },
-          onDone: () => {
+          onDone: (sig?: string) => {
             if (controller.signal.aborted) return;
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId && !m.content.trim()
-                  ? { ...m, content: 'Mình chưa tìm được thông tin phù hợp. Bạn thử diễn đạt rõ hơn nhé!' }
-                  : m
-              )
+              prev.map((m) => {
+                if (m.id !== assistantId) return m;
+                const nextContent = !m.content.trim()
+                  ? 'Mình chưa tìm được thông tin phù hợp. Bạn thử diễn đạt rõ hơn nhé!'
+                  : m.content;
+                return { ...m, content: nextContent, ...(sig ? { sig } : {}) };
+              })
             );
           },
         },

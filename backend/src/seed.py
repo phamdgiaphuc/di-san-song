@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from src.audit.service import write_audit_log
 from src.auth.models import Role, User, UserRole
 from src.auth.service import assign_role
-from src.common.config import get_settings
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import SessionLocal, init_db
 from src.common.models import set_config_value
 from src.common.time_utils import (
@@ -170,6 +170,10 @@ def seed_database(db: Session) -> None:
 
 
 if __name__ == "__main__":
+    if get_settings().APP_ENV in STRICT_ENVS:
+        raise SystemExit(
+            "Refusing to run src.seed in staging/production; use python -m src.cli bootstrap instead."
+        )
     init_db()
     with SessionLocal() as session:
         seed_clean_superadmin(session)

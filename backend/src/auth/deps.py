@@ -1,4 +1,5 @@
 import ipaddress
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -10,7 +11,10 @@ from src.common.config import get_settings
 from src.common.db import get_admin_db, get_db
 from src.common.errors import AppError
 from src.common.rate_limit import rate_limiter
+from src.common.telemetry import get_correlation_id
 from src.common.time_utils import ensure_utc, utc_now
+
+security_logger = logging.getLogger("disansong.security")
 from src.security.jwt_tokens import decode_admin_access_token, decode_public_access_token
 from src.tour.models import Provider
 
@@ -113,12 +117,25 @@ def check_admin_source_ip(request: Request) -> str:
         return "127.0.0.1"
 
     allowed = _parse_cidrs(settings.ADMIN_ALLOWED_CIDRS)
+    req_path = request.scope.get("path", "-") if hasattr(request, "scope") else "-"
     try:
         ip_obj = ipaddress.ip_address(client_ip)
     except ValueError as exc:
+        security_logger.warning(
+            "security_event action=ADMIN_IP_DENIED ip=%s path=%s corr_id=%s",
+            client_ip,
+            req_path,
+            get_correlation_id() or "-",
+        )
         raise AppError(403, "FORBIDDEN", "Địa chỉ IP không nằm trong danh sách cho phép Admin.") from exc
 
     if not any(ip_obj in net for net in allowed):
+        security_logger.warning(
+            "security_event action=ADMIN_IP_DENIED ip=%s path=%s corr_id=%s",
+            client_ip,
+            req_path,
+            get_correlation_id() or "-",
+        )
         raise AppError(403, "FORBIDDEN", "Địa chỉ IP không nằm trong danh sách cho phép Admin.")
     return client_ip
 

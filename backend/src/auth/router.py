@@ -69,10 +69,17 @@ def refresh(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    client_ip = extract_client_ip(request)
+    rate_limiter.hit(
+        f"auth_refresh:{client_ip}",
+        limit=30,
+        window_seconds=60,
+        message="Quá nhiều yêu cầu làm mới phiên. Vui lòng thử lại sau giây lát.",
+    )
     return refresh_public_session(
         db,
         refresh_token=body.refresh_token,
-        ip_address=extract_client_ip(request),
+        ip_address=client_ip,
         user_agent=request.headers.get("User-Agent"),
     )
 

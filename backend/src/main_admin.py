@@ -11,6 +11,7 @@ from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import SessionLocal, get_db_topology_info, init_db
 from src.common.errors import register_exception_handlers
 from src.common.rate_limit import reset_rate_limiter
+from src.common.security_headers import register_security_headers_middleware
 from src.common.telemetry import register_timing_middleware
 from src.common.uploads import register_uploads_route
 from src.seed import seed_if_dev
@@ -46,12 +47,24 @@ def create_admin_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allow_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Webhook-Signature",
+            "X-Jobs-Secret",
+            "X-Request-ID",
+        ],
+        expose_headers=(
+            ["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"]
+            if not is_strict
+            else []
+        ),
     )
     register_timing_middleware(app, service_name="admin-api")
+    register_security_headers_middleware(app)
     register_exception_handlers(app)
 
     if not settings.SERVERLESS:

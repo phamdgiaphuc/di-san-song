@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.common.db import Base
 from src.common.time_utils import utc_now
+from src.security.crypto import EncryptedString
 
 logger = logging.getLogger(__name__)
 _ensured_tour_engines: set[int] = set()
@@ -167,7 +168,7 @@ class Provider(Base):
     )
 
     bank_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
-    bank_account: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    bank_account: Mapped[str] = mapped_column(EncryptedString(255), default="", nullable=False)
     bank_owner: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     commission_rate: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
 

@@ -21,4 +21,5 @@ backend/uploads/
 
 # generated production secrets
 .secrets/
+env.txt
 _backup_before_patches/

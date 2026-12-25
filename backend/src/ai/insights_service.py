@@ -1,21 +1,36 @@
+import asyncio
+import logging
 from typing import Any
 
+import anyio
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.common import db as db_mod
 from src.common.config import get_settings
 from src.common.errors import AppError
 from src.passport.models import PassportStamp
 from src.passport.service import list_public_reviews
 
 from . import vector_store
-from .client import call_structured
-from .guard import cache_get, cache_set, clip, ensure_enabled, scrub
+from .client import acall_structured, call_structured
+from .guard import (
+    cache_get,
+    cache_set,
+    clip,
+    ensure_enabled,
+    scrub,
+    untrusted_data_notice,
+    wrap_untrusted_data,
+)
 from .prompts import REVIEW_SUMMARY_SYSTEM
 from .search import get_eligible_public_tours
 
+logger = logging.getLogger(__name__)
+
 REVIEW_SUMMARY_TTL_SECONDS = 7 * 86_400
 MIN_REVIEWS_FOR_SUMMARY = 3
+_SUMMARY_FLIGHTS: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
 
 class ReviewSummaryPayload(BaseModel):
@@ -63,9 +78,10 @@ def get_tour_review_summary(
         f"- ({r['rating']}/5) {scrub(clip(r['comment'], 300))}"
         for r in reviews[:30]
     ]
+    data_tag, wrapped = wrap_untrusted_data("\n".join(lines))
     user_content = (
-        f"Tóm tắt {len(lines)} đánh giá công khai sau đây:\n"
-        "<data>\n" + "\n".join(lines) + "\n</data>"
+        f"Tóm tắt {len(lines)} đánh giá công khai sau đây {untrusted_data_notice(data_tag)}:\n"
+        f"{wrapped}"
     )
     parsed = call_structured(
         db,
@@ -90,6 +106,115 @@ def get_tour_review_summary(
         **payload,
         "cached": False,
     }
+
+
+async def aget_tour_review_summary(
+    read_db: Session,
+    *,
+    tour_id: str,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Async singleflight review summary using read_db for reads & primary for cache/usage writes."""
+    ensure_enabled()
+
+    def _load_meta():
+        eligible_ids = {t.id for t, _ in get_eligible_public_tours(read_db)}
+        if tour_id not in eligible_ids:
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm.")
+        reviews = list_public_reviews(read_db, tour_id=tour_id)
+        count = len(reviews)
+        if count < MIN_REVIEWS_FOR_SUMMARY:
+            return reviews, count, None, None
+        ckey = f"review_summary:{tour_id}:{count}"
+        cached = cache_get(read_db, ckey)
+        return reviews, count, ckey, cached
+
+    reviews, count, ckey, cached = await anyio.to_thread.run_sync(_load_meta)
+    if count < MIN_REVIEWS_FOR_SUMMARY:
+        return {
+            "available": False,
+            "review_count": count,
+            "summary": None,
+            "pros": [],
+            "notes": [],
+            "cached": False,
+        }
+    if isinstance(cached, dict) and cached.get("summary"):
+        return {
+            "available": True,
+            "review_count": count,
+            "summary": cached.get("summary"),
+            "pros": cached.get("pros", []),
+            "notes": cached.get("notes", []),
+            "cached": True,
+        }
+
+    # Singleflight coalescing prevents LLM stampedes when a new review invalidates the cache key.
+    loop = asyncio.get_running_loop()
+    existing_flight = _SUMMARY_FLIGHTS.get(ckey)
+    if existing_flight is not None:
+        shared_payload = await asyncio.shield(existing_flight)
+        return {
+            "available": True,
+            "review_count": count,
+            **shared_payload,
+            "cached": True,
+        }
+
+    flight: asyncio.Future[dict[str, Any]] = loop.create_future()
+    _SUMMARY_FLIGHTS[ckey] = flight
+    try:
+        lines = [
+            f"- ({r['rating']}/5) {scrub(clip(r['comment'], 300))}"
+            for r in reviews[:30]
+        ]
+        data_tag, wrapped = wrap_untrusted_data("\n".join(lines))
+        user_content = (
+            f"Tóm tắt {len(lines)} đánh giá công khai sau đây {untrusted_data_notice(data_tag)}:\n"
+            f"{wrapped}"
+        )
+        parsed = await acall_structured(
+            None,
+            feature="review_summary",
+            user_id=user_id,
+            messages=[
+                {"role": "system", "content": REVIEW_SUMMARY_SYSTEM},
+                {"role": "user", "content": user_content},
+            ],
+            schema_model=ReviewSummaryPayload,
+            max_tokens=500,
+            use_fresh_usage_session=True,
+        )
+        payload = {
+            "summary": parsed.summary.strip(),
+            "pros": [p.strip() for p in parsed.pros if p.strip()][:4],
+            "notes": [n.strip() for n in parsed.notes if n.strip()][:3],
+        }
+
+        def _persist_cache() -> None:
+            with db_mod.SessionLocal() as wdb:
+                cache_set(wdb, ckey, "review_summary", payload, REVIEW_SUMMARY_TTL_SECONDS)
+
+        try:
+            await anyio.to_thread.run_sync(_persist_cache)
+        except Exception as cache_exc:
+            logger.debug("review_summary cache write skipped: %s", cache_exc)
+
+        if not flight.done():
+            flight.set_result(payload)
+        return {
+            "available": True,
+            "review_count": count,
+            **payload,
+            "cached": False,
+        }
+    except BaseException as exc:
+        if not flight.done():
+            flight.set_exception(exc)
+        raise
+    finally:
+        if _SUMMARY_FLIGHTS.get(ckey) is flight:
+            _SUMMARY_FLIGHTS.pop(ckey, None)
 
 
 def get_passport_recommendations(
@@ -142,3 +267,14 @@ def get_passport_recommendations(
         "tour_ids": [tid for tid, _ in matches],
         "scores": [{"tour_id": tid, "score": round(sc, 4)} for tid, sc in matches],
     }
+
+
+async def aget_passport_recommendations(
+    read_db: Session,
+    *,
+    user_id: str,
+    limit: int = 4,
+) -> dict[str, Any]:
+    return await anyio.to_thread.run_sync(
+        lambda: get_passport_recommendations(read_db, user_id=user_id, limit=limit)
+    )

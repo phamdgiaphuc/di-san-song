@@ -38,6 +38,16 @@ class ResendOtpRequest(BaseModel):
 class AdminLoginRequest(BaseModel):
     email: str = Field(max_length=255)
     password: str = Field(max_length=128)
+    mfa_code: str | None = Field(default=None, max_length=12)
+
+
+class AdminMfaVerifyRequest(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class AdminMfaDisableRequest(BaseModel):
+    password: str = Field(max_length=128)
+    code: str = Field(pattern=r"^\d{6}$")
 
 
 class UserProfileOut(BaseModel):

@@ -11,7 +11,7 @@ from src.common.time_utils import VN_TZ, ensure_utc, get_vn_today
 from src.tour.models import Provider, Tour, TourRevision
 
 from .client import call_structured
-from .guard import clip, scrub
+from .guard import clip, scrub, untrusted_data_notice, wrap_untrusted_data
 from .models import AiUsage
 from .prompts import ADMIN_MODERATION_SYSTEM
 
@@ -117,9 +117,7 @@ def review_tour_for_moderation(
     highlights_list = proposed.get("highlights", tour.highlights or [])
 
     highlights = "; ".join(h for h in highlights_list if isinstance(h, str))
-    user_content = (
-        "Hãy rà soát chất lượng và rủi ro nội dung cho tour sau:\n"
-        "<data>\n"
+    raw_fields = (
         f"Tiêu đề: {scrub(clip(str(title), 250))}\n"
         f"Làng nghề: {scrub(clip(provider.business_name if provider else '', 200))}\n"
         f"Nghề: {scrub(clip(str(craft), 100))}\n"
@@ -127,8 +125,12 @@ def review_tour_for_moderation(
         f"Thời lượng: {duration} phút\n"
         f"Sức chứa tối đa: {max_cap}\n"
         f"Mô tả: {scrub(clip(str(description), 1500))}\n"
-        f"Điểm nổi bật: {scrub(clip(highlights, 600))}\n"
-        "</data>"
+        f"Điểm nổi bật: {scrub(clip(highlights, 600))}"
+    )
+    data_tag, wrapped = wrap_untrusted_data(raw_fields)
+    user_content = (
+        f"Hãy rà soát chất lượng và rủi ro nội dung cho tour sau {untrusted_data_notice(data_tag)}:\n"
+        f"{wrapped}"
     )
     hints = call_structured(
         db,

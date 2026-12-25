@@ -237,14 +237,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshTourSlots = useCallback(async (tourId: string) => {
+    try {
+      const res = await apiFetch(
+        `/api/v1/tours/${encodeURIComponent(tourId)}/slots?fresh=1`,
+        { skipAuth: true }
+      );
+      const nextTourSlots: TourSlot[] = (res.slots || []).map(mapSlot);
+      setData((prev) => ({
+        ...prev,
+        slots: [...prev.slots.filter((s) => s.tourId !== tourId), ...nextTourSlots],
+      }));
+    } catch {
+      // ignore if slots endpoint unavailable or tour removed
+    }
+  }, []);
+
+  const loadProviderOverlay = useCallback(async () => {
+    const [provMeRes, provBkRes] = await Promise.all([
+      apiFetch('/api/v1/provider/me'),
+      apiFetch('/api/v1/provider/bookings').catch((err) => {
+        if (err instanceof ApiError && err.status === 403) {
+          return { bookings: [] };
+        }
+        throw err;
+      }),
+    ]);
+    const verifiedBookings =
+      provMeRes.provider.verification_status === 'approved'
+        ? provBkRes.bookings || []
+        : [];
+    const myProvider = mapProvider(provMeRes.provider);
+    const myTours = (provMeRes.tours || []).map(mapTour);
+    const mySlots = (provMeRes.slots || []).map(mapSlot);
+    const bookings = verifiedBookings.map(mapBooking);
+    const myTourIds = new Set(myTours.map((t: Tour) => t.id));
+    const mySlotIds = new Set(mySlots.map((s: TourSlot) => s.id));
+    setCurrentProvider(myProvider);
+    setData((prev) => ({
+      ...prev,
+      providers: prev.providers.some((p: Provider) => p.id === myProvider.id)
+        ? prev.providers.map((p: Provider) => (p.id === myProvider.id ? myProvider : p))
+        : [myProvider, ...prev.providers],
+      tours: [...myTours, ...prev.tours.filter((t) => !myTourIds.has(t.id))],
+      slots: [...mySlots, ...prev.slots.filter((s) => !mySlotIds.has(s.id))],
+      bookings,
+    }));
+  }, []);
+
   const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);
 
   useEffect(() => {
     setOnAuthInvalidated(() => {
+      const wasProvider = currentUserRef.current?.role === 'provider';
       setCurrentUser(null);
       setCurrentProvider(null);
       setError('Phiên đăng nhập đã hết hiệu lực hoặc tài khoản đã bị khóa/xóa. Vui lòng đăng nhập lại.');
-      void loadForUser(null, { fresh: true }).catch(() => undefined);
+      if (wasProvider) {
+        void loadForUser(null, { fresh: false }).catch(() => undefined);
+      } else {
+        setData((prev) => ({ ...prev, bookings: [], passport: null }));
+      }
     });
     return () => setOnAuthInvalidated(null);
   }, [loadForUser]);
@@ -285,14 +338,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         storeTokens(res.access_token, res.refresh_token);
         const user = mapUser(res.user);
         setCurrentUser(user);
-        await loadForUser(user, { fresh: true });
+        if (lastFetchedAtRef.current === 0) {
+          await loadForUser(user, { fresh: false });
+        } else if (user.role === 'provider') {
+          await loadProviderOverlay();
+        } else {
+          await refreshUserDataOnly(user);
+        }
         return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
       } catch (err) {
         const msg = err instanceof ApiError ? err.message : 'Đăng nhập thất bại.';
         return { ok: false as const, error: msg };
       }
     },
-    [loadForUser]
+    [loadForUser, loadProviderOverlay, refreshUserDataOnly]
   );
 
   const register = useCallback(
@@ -316,17 +375,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         storeTokens(res.access_token, res.refresh_token);
         const user = mapUser(res.user);
         setCurrentUser(user);
-        await loadForUser(user, { fresh: true });
+        if (lastFetchedAtRef.current === 0) {
+          await loadForUser(user, { fresh: false });
+        } else if (user.role === 'provider') {
+          await loadProviderOverlay();
+        } else {
+          await refreshUserDataOnly(user);
+        }
         return { ok: true as const, user, redirectTo: res.redirect_to || '/' };
       } catch (err) {
         const msg = err instanceof ApiError ? err.message : 'Đăng ký tài khoản thất bại.';
         return { ok: false as const, error: msg };
       }
     },
-    [loadForUser]
+    [loadForUser, loadProviderOverlay, refreshUserDataOnly]
   );
 
   const logout = useCallback(async () => {
+    const wasProvider = currentUserRef.current?.role === 'provider';
     try {
       await apiFetch('/api/v1/auth/logout', { method: 'POST' });
     } catch {
@@ -340,7 +406,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setCurrentUser(null);
     setCurrentProvider(null);
-    await loadForUser(null, { fresh: true });
+    if (wasProvider) {
+      await loadForUser(null, { fresh: false });
+    } else {
+      setData((prev) => ({ ...prev, bookings: [], passport: null }));
+    }
   }, [loadForUser]);
 
   const createBooking = useCallback(
@@ -373,14 +443,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }),
         });
         const booking = mapBooking(res.booking);
-        await loadForUser(user, { fresh: true });
+        await Promise.all([refreshUserDataOnly(user), refreshTourSlots(input.tourId)]);
         return { ok: true as const, booking };
       } catch (err) {
         const msg = err instanceof ApiError ? err.message : 'Không thể tạo đơn đặt suất.';
         return { ok: false as const, error: msg };
       }
     },
-    [loadForUser]
+    [refreshTourSlots, refreshUserDataOnly]
   );
 
   const cancelBookingByUser = useCallback(
@@ -389,7 +459,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const res = await apiFetch(`/api/v1/bookings/${bookingId}/cancel`, {
           method: 'POST',
         });
-        await loadForUser(currentUserRef.current, { fresh: true });
+        const tourId = res.booking?.tour_id ? String(res.booking.tour_id) : undefined;
+        await Promise.all([
+          refreshUserDataOnly(currentUserRef.current),
+          tourId ? refreshTourSlots(tourId) : Promise.resolve(),
+        ]);
         return { ok: true, message: res.message || 'Đã hủy đơn.' };
       } catch (err) {
         return {
@@ -398,7 +472,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
     },
-    [loadForUser]
+    [refreshTourSlots, refreshUserDataOnly]
   );
 
   const rescheduleBooking = useCallback(
@@ -408,7 +482,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           method: 'POST',
           body: JSON.stringify({ new_slot_id: newSlotId }),
         });
-        await loadForUser(currentUserRef.current, { fresh: true });
+        const tourId = res.booking?.tour_id ? String(res.booking.tour_id) : undefined;
+        await Promise.all([
+          refreshUserDataOnly(currentUserRef.current),
+          tourId ? refreshTourSlots(tourId) : Promise.resolve(),
+        ]);
         return { ok: true, message: res.message || 'Đã đổi lịch.' };
       } catch (err) {
         return {
@@ -417,7 +495,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
     },
-    [loadForUser]
+    [refreshTourSlots, refreshUserDataOnly]
   );
 
   const fetchBookingRescheduleSlots = useCallback(async (bookingId: string) => {

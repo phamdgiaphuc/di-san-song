@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.common.db import Base
 from src.common.time_utils import utc_now
+from src.security.crypto import EncryptedString
 
 CANONICAL_ROLES = ("customer", "provider", "super_admin")
 
@@ -20,10 +21,10 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    cccd: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cccd: Mapped[str | None] = mapped_column(EncryptedString(255), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    mfa_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    mfa_secret: Mapped[str | None] = mapped_column(EncryptedString(255), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

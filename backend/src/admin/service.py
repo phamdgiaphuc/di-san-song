@@ -2,6 +2,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
@@ -16,6 +17,7 @@ from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
 from src.scheduler.jobs import expire_booking_if_past_hold
+from src.security.pii import mask_email, mask_phone
 from src.tour.deletion import (
     cancel_provider_active_bookings,
     cancel_tour_active_bookings,
@@ -415,7 +417,11 @@ def admin_user_action(
     if "super_admin" not in admin_roles and "super_admin" in get_user_roles(db, user.id):
         raise AppError(403, "FORBIDDEN", "Chỉ Super Admin mới được thao tác trên tài khoản Super Admin.")
 
-    old_val = {"status": user.status, "email": user.email, "phone": user.phone}
+    old_val = {
+        "status": user.status,
+        "email": mask_email(user.email),
+        "phone": mask_phone(user.phone),
+    }
     if user.status == "deleted" or user.deleted_at is not None:
         raise AppError(
             409,
@@ -498,10 +504,21 @@ def admin_user_action(
         for bk in active_user_bookings:
             sess = user_session_map.get(bk.session_id)
             if bk.status == "pending":
-                bk.status = "cancelled"
-                bk.cancelled_reason = "user_deleted"
-                bk.cancelled_by = admin_id
-                bk.cancelled_at = now
+                claim = db.execute(
+                    update(Booking)
+                    .where(Booking.id == bk.id, Booking.status == "pending")
+                    .values(
+                        status="cancelled",
+                        cancelled_reason="user_deleted",
+                        cancelled_by=admin_id,
+                        cancelled_at=now,
+                        updated_at=now,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                if claim.rowcount != 1:
+                    continue
+                db.refresh(bk)
                 release_seats(db, bk.session_id, bk.guest_count)
                 pending_pay = (
                     db.query(Payment)
@@ -514,11 +531,22 @@ def admin_user_action(
             elif bk.status == "confirmed" and (
                 sess is None or ensure_utc(sess.end_at) > now
             ):
-                bk.status = "cancelled"
-                bk.cancelled_reason = "user_deleted"
-                bk.cancelled_by = admin_id
-                bk.cancelled_at = now
-                bk.refund_amount = bk.total_price
+                claim = db.execute(
+                    update(Booking)
+                    .where(Booking.id == bk.id, Booking.status == "confirmed")
+                    .values(
+                        status="cancelled",
+                        cancelled_reason="user_deleted",
+                        cancelled_by=admin_id,
+                        cancelled_at=now,
+                        refund_amount=bk.total_price,
+                        updated_at=now,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                if claim.rowcount != 1:
+                    continue
+                db.refresh(bk)
                 release_seats(db, bk.session_id, bk.guest_count)
                 paid_pay = (
                     db.query(Payment)

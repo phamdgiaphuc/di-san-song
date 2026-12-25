@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
+from src.common.telemetry import get_correlation_id
 from src.common.time_utils import ensure_utc, utc_now
 
 from .models import AuditLog
@@ -66,6 +67,7 @@ def write_audit_log(
     metadata_json: dict[str, Any] | None = None,
 ) -> AuditLog:
     """Append an immutable hash-chained audit entry."""
+    eff_corr_id = correlation_id if correlation_id is not None else get_correlation_id()
     with _AUDIT_LOCK:
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": 918273646})
@@ -83,7 +85,7 @@ def write_audit_log(
             ip_address=ip_address,
             user_agent=user_agent,
             is_pii_read=is_pii_read,
-            correlation_id=correlation_id,
+            correlation_id=eff_corr_id,
             metadata_json=metadata_json,
             created_at=created_at,
         )
@@ -97,7 +99,7 @@ def write_audit_log(
             ip_address=ip_address,
             user_agent=user_agent,
             is_pii_read=is_pii_read,
-            correlation_id=correlation_id,
+            correlation_id=eff_corr_id,
             metadata_json=metadata_json,
             prev_hash=prev_hash,
             hash=row_hash,

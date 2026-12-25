@@ -2,6 +2,7 @@ import asyncio
 import hmac
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from src.ai.models import ensure_ai_schema
 from src.ai.router import router as ai_router
 from src.ai.vector_store import has_pgvector_column
-from src.auth.deps import guard_public_fresh_bypass
+from src.auth.deps import extract_client_ip, guard_public_fresh_bypass
 from src.auth.models import User
 from src.auth.router import router as auth_router
 from src.booking.router import dev_router as booking_dev_router
@@ -25,13 +26,15 @@ from src.common.cache import (
 )
 from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import SessionLocal, get_db, get_db_topology_info, get_read_db, init_db
-from src.common.errors import register_exception_handlers
-from src.common.rate_limit import reset_rate_limiter
+from src.common.errors import AppError, register_exception_handlers
+from src.common.rate_limit import rate_limiter, reset_rate_limiter
+from src.common.security_headers import register_security_headers_middleware
 from src.common.telemetry import register_timing_middleware, trace_span
-from src.common.time_utils import get_current_week_start_vn
+from src.common.time_utils import get_current_week_start_vn, utc_now
 from src.common.uploads import register_uploads_route
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("disansong.security")
 from src.passport.models import WeeklyRanking
 from src.passport.router import router as passport_router
 from src.passport.service import list_public_reviews
@@ -82,6 +85,10 @@ def create_public_app() -> FastAPI:
     reset_cache()
     settings = get_settings()
     is_strict = settings.APP_ENV in STRICT_ENVS
+    if settings.APP_ENV == "production" and settings.SERVERLESS and not cache_store.is_distributed:
+        logger.warning(
+            "Running SERVERLESS production without Redis/Upstash: cache and rate limiter are per-instance only!"
+        )
     app = FastAPI(
         title="Di Sản Sống — Public API",
         version="1.0.0",
@@ -99,12 +106,24 @@ def create_public_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allow_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Webhook-Signature",
+            "X-Jobs-Secret",
+            "X-Request-ID",
+        ],
+        expose_headers=(
+            ["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"]
+            if not is_strict
+            else []
+        ),
     )
     register_timing_middleware(app, service_name="public-api")
+    register_security_headers_middleware(app)
     register_exception_handlers(app)
 
     if not settings.SERVERLESS:
@@ -120,6 +139,7 @@ def create_public_app() -> FastAPI:
 
     @app.post("/internal/run-jobs")
     def run_jobs(
+        request: Request,
         x_jobs_secret: str | None = Header(default=None),
         db: Session = Depends(get_db),
     ):
@@ -128,10 +148,31 @@ def create_public_app() -> FastAPI:
         Ping every 1-5 minutes with header `X-Jobs-Secret: <JOBS_SECRET>`.
         Fail-closed: 503 when JOBS_SECRET is not configured.
         """
+        client_ip = extract_client_ip(request)
+        try:
+            rate_limiter.check(
+                f"internal_jobs_invalid:{client_ip}",
+                limit=5,
+                window_seconds=300,
+                message="Quá nhiều yêu cầu khóa scheduler không hợp lệ.",
+            )
+            rate_limiter.hit(
+                f"internal_jobs:{client_ip}",
+                limit=10,
+                window_seconds=60,
+                message="Quá nhiều yêu cầu chạy scheduler.",
+            )
+        except AppError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+
         settings = get_settings()
         if not settings.JOBS_SECRET:
             raise HTTPException(503, "JOBS_SECRET is not configured")
         if not x_jobs_secret or not hmac.compare_digest(x_jobs_secret, settings.JOBS_SECRET):
+            rate_limiter.record(f"internal_jobs_invalid:{client_ip}", window_seconds=300)
+            security_logger.warning(
+                "security_event action=JOBS_SECRET_INVALID ip=%s", client_ip
+            )
             raise HTTPException(401, "invalid jobs secret")
         # Serialize concurrent pings: transaction-scoped advisory lock works on
         # Postgres/PgBouncer and is released by the commit inside run_all_jobs.
@@ -188,15 +229,19 @@ def create_public_app() -> FastAPI:
                     else []
                 )
                 tour_ids = [t.id for t in tours]
+                slot_cutoff = utc_now() - timedelta(days=7)
                 slots = (
                     db.query(TourSession)
-                    .filter(TourSession.tour_id.in_(tour_ids))
+                    .filter(
+                        TourSession.tour_id.in_(tour_ids),
+                        TourSession.start_at >= slot_cutoff,
+                    )
                     .order_by(TourSession.date.asc(), TourSession.start_time.asc())
                     .all()
                     if tour_ids
                     else []
                 )
-                reviews = list_public_reviews(db) if approved_ids else []
+                reviews = list_public_reviews(db, limit=200) if approved_ids else []
 
                 target_week = get_current_week_start_vn()
                 ranking_rows = (

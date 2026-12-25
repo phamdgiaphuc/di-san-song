@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     ADMIN_JWT_SECRET_KEY: str = "dev-admin-jwt-secret-change-in-production-32bytes"
     REFUND_PREVIEW_SECRET: str = "dev-refund-preview-hmac-secret-change-in-prod"
     MOCK_GATEWAY_SECRET: str = "dev-mock-gateway-webhook-hmac-secret"
+    # Optional dedicated key (>= 32 chars) for AES-256-GCM PII encryption at rest.
+    # Falls back to HKDF-derived subkey from JWT_SECRET_KEY when unset.
+    PII_ENCRYPTION_KEY: str = ""
 
     CHECKIN_KEY_ID: str = "checkin-key-v1"
     CHECKIN_SIGNING_PRIVATE_KEY_PEM: str = ""

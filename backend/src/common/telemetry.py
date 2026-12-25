@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
+import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -37,6 +39,14 @@ class RequestMetrics:
 _CURRENT_METRICS: ContextVar[RequestMetrics | None] = ContextVar(
     "disansong_request_metrics", default=None
 )
+_CORRELATION_ID: ContextVar[str | None] = ContextVar(
+    "disansong_correlation_id", default=None
+)
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+
+def get_correlation_id() -> str | None:
+    return _CORRELATION_ID.get()
 
 
 def get_request_metrics() -> RequestMetrics | None:
@@ -149,8 +159,23 @@ class ServerTimingMiddleware:
             await self.app(scope, receive, send)
             return
 
+        incoming_req_id = ""
+        for k, v in scope.get("headers") or []:
+            if k.lower() == b"x-request-id":
+                try:
+                    incoming_req_id = v.decode("latin-1").strip()
+                except Exception:
+                    incoming_req_id = ""
+                break
+        corr_id = (
+            incoming_req_id
+            if _REQUEST_ID_RE.match(incoming_req_id)
+            else uuid.uuid4().hex
+        )
+
         metrics = RequestMetrics()
         token = _CURRENT_METRICS.set(metrics)
+        corr_token = _CORRELATION_ID.set(corr_id)
         status_code = 0
 
         async def send_wrapper(message: dict[str, Any]) -> None:
@@ -158,9 +183,11 @@ class ServerTimingMiddleware:
             if message.get("type") == "http.response.start":
                 status_code = int(message.get("status", 0))
                 settings = get_settings()
+                headers = list(message.get("headers") or [])
+                if not any(k.lower() == b"x-request-id" for k, _ in headers):
+                    headers.append((b"x-request-id", corr_id.encode("latin-1")))
                 if settings.TIMING_HEADERS_ENABLED and settings.APP_ENV in ("dev", "test"):
                     total_ms = (time.perf_counter() - metrics.started_at) * 1000.0
-                    headers = list(message.get("headers") or [])
                     headers.append(
                         (
                             b"server-timing",
@@ -173,7 +200,7 @@ class ServerTimingMiddleware:
                         headers.append((b"x-cache", metrics.cache_status.encode("latin-1")))
                     if metrics.db_route:
                         headers.append((b"x-db-route", metrics.db_route.encode("latin-1")))
-                    message = {**message, "headers": headers}
+                message = {**message, "headers": headers}
             await send(message)
 
         try:
@@ -181,13 +208,14 @@ class ServerTimingMiddleware:
         finally:
             total_ms = (time.perf_counter() - metrics.started_at) * 1000.0
             _CURRENT_METRICS.reset(token)
+            _CORRELATION_ID.reset(corr_token)
             settings = get_settings()
             if (
                 total_ms >= settings.SLOW_REQUEST_THRESHOLD_MS
                 or metrics.db_queries >= settings.SLOW_QUERY_COUNT_THRESHOLD
             ):
                 logger.warning(
-                    "slow_request service=%s method=%s path=%s status=%d total_ms=%.1f db_ms=%.1f db_queries=%d cache=%s db_route=%s",
+                    "slow_request service=%s method=%s path=%s status=%d total_ms=%.1f db_ms=%.1f db_queries=%d cache=%s db_route=%s corr_id=%s",
                     self.service_name,
                     scope.get("method", "?"),
                     scope.get("path", "?"),
@@ -197,6 +225,7 @@ class ServerTimingMiddleware:
                     metrics.db_queries,
                     metrics.cache_status or "-",
                     metrics.db_route or "-",
+                    corr_id,
                 )
 
 

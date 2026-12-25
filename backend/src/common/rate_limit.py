@@ -8,6 +8,7 @@ from src.common.config import get_settings
 from src.common.errors import AppError
 
 logger = logging.getLogger("disansong.rate_limit")
+security_logger = logging.getLogger("disansong.security")
 
 
 class SlidingWindowRateLimiter:
@@ -52,6 +53,12 @@ class SlidingWindowRateLimiter:
             try:
                 cnt = cache_store.rate_get(self._window_key(key, window_seconds))
                 if cnt >= limit:
+                    security_logger.warning(
+                        "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                        key,
+                        limit,
+                        window_seconds,
+                    )
                     raise AppError(429, "RATE_LIMITED", message)
                 return
             except AppError:
@@ -75,6 +82,12 @@ class SlidingWindowRateLimiter:
                     self._buckets.pop(key, None)
                     self._bucket_expiry.pop(key, None)
                 elif len(dq) >= limit:
+                    security_logger.warning(
+                        "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                        key,
+                        limit,
+                        window_seconds,
+                    )
                     raise AppError(429, "RATE_LIMITED", message)
 
     def record(self, key: str, *, window_seconds: int) -> None:
@@ -100,6 +113,12 @@ class SlidingWindowRateLimiter:
             try:
                 cnt = cache_store.rate_incr(self._window_key(key, window_seconds), window_seconds)
                 if cnt > limit:
+                    security_logger.warning(
+                        "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                        key,
+                        limit,
+                        window_seconds,
+                    )
                     raise AppError(429, "RATE_LIMITED", message)
                 return
             except AppError:
@@ -121,6 +140,12 @@ class SlidingWindowRateLimiter:
             dq = self._buckets.setdefault(key, deque())
             self._prune(dq, cutoff)
             if len(dq) >= limit:
+                security_logger.warning(
+                    "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                    key,
+                    limit,
+                    window_seconds,
+                )
                 raise AppError(429, "RATE_LIMITED", message)
             dq.append(now)
             self._bucket_expiry[key] = now + max(1, window_seconds)

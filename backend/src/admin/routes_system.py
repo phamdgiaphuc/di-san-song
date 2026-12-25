@@ -76,10 +76,21 @@ def admin_analytics_providers(
 @router.get("/analytics/export.csv")
 def admin_analytics_export_csv(
     fresh: bool = Query(default=False),
-    _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_read_db),
+    audit_db: Session = Depends(get_admin_db),
 ):
     csv_text = export_analytics_csv(db, bypass_cache=fresh)
+    write_audit_log(
+        audit_db,
+        actor_id=principal.user.id,
+        action="ADMIN_EXPORT_CSV",
+        entity_type="analytics",
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+        metadata_json={"fresh": bool(fresh)},
+    )
+    audit_db.commit()
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",
@@ -207,6 +218,8 @@ def admin_query_audit_logs(
                 "old_value": r.old_value,
                 "new_value": r.new_value,
                 "ip_address": r.ip_address,
+                "user_agent": r.user_agent,
+                "correlation_id": r.correlation_id,
                 "is_pii_read": r.is_pii_read,
                 "prev_hash": r.prev_hash,
                 "hash": r.hash,
@@ -228,7 +241,7 @@ def admin_verify_hash_chain(
 
 @router.post("/jobs/run")
 def admin_run_scheduler_jobs(
-    _principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
+    principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
 ):
     if db.get_bind().dialect.name == "postgresql":
@@ -238,7 +251,18 @@ def admin_run_scheduler_jobs(
         if not acquired:
             db.rollback()
             return {"status": "skipped", "reason": "jobs already running"}
-    return run_all_jobs(db)
+    result = run_all_jobs(db)
+    write_audit_log(
+        db,
+        actor_id=principal.user.id,
+        action="ADMIN_RUN_JOBS",
+        entity_type="system",
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+        new_value={k: v for k, v in result.items() if isinstance(v, (int, bool, str))},
+    )
+    db.commit()
+    return result
 
 
 # ---- AI Usage Analytics (Super Admin ONLY) ----

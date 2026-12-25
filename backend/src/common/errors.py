@@ -1,8 +1,33 @@
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+
+logger = logging.getLogger("disansong.errors")
+
+_CONTENTION_MARKERS = (
+    "55p03",
+    "57014",
+    "40p01",
+    "lock timeout",
+    "lock_not_available",
+    "statement timeout",
+    "canceling statement due to",
+    "database is locked",
+    "deadlock detected",
+)
+
+
+def _is_db_contention_error(exc: OperationalError) -> bool:
+    orig = getattr(exc, "orig", None)
+    pgcode = str(getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None) or "").lower()
+    if pgcode in ("55p03", "57014", "40p01"):
+        return True
+    msg = str(orig or exc).lower()
+    return any(marker in msg for marker in _CONTENTION_MARKERS)
 
 
 class AppError(Exception):
@@ -106,5 +131,47 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "code": "VALIDATION_ERROR",
                 "message": message,
                 "details": {"errors": sanitized_errors},
+            },
+        )
+
+    @app.exception_handler(OperationalError)
+    async def handle_db_operational_error(
+        request: Request, exc: OperationalError
+    ) -> JSONResponse:
+        if _is_db_contention_error(exc):
+            logger.warning(
+                "db_contention method=%s path=%s err=%s",
+                request.method,
+                request.url.path,
+                type(exc.orig).__name__ if getattr(exc, "orig", None) is not None else type(exc).__name__,
+            )
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "1"},
+                content={
+                    "code": "SERVICE_BUSY",
+                    "message": "Hệ thống đang có lượng truy cập cao, vui lòng thử lại sau giây lát.",
+                    "details": {},
+                },
+            )
+        logger.exception("Unhandled OperationalError on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "code": "INTERNAL_ERROR",
+                "message": "Hệ thống gặp sự cố tạm thời, vui lòng thử lại sau.",
+                "details": {},
+            },
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, _exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "code": "INTERNAL_ERROR",
+                "message": "Hệ thống gặp sự cố tạm thời, vui lòng thử lại sau.",
+                "details": {},
             },
         )

@@ -44,7 +44,7 @@ router = APIRouter()
 @router.get("/bookings")
 def admin_list_bookings(
     status: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
@@ -144,7 +144,7 @@ def admin_confirm_payment(
 @router.get("/refunds")
 def admin_list_refunds(
     status: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_read_db),
