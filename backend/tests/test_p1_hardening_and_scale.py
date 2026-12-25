@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.exc import ProgrammingError
 from starlette.requests import Request
 
 from src.ai import vector_store
@@ -18,7 +19,7 @@ from src.auth.models import Role, User, UserRole
 from src.auth.service import OTP_MAX_ATTEMPTS, assign_role, issue_otp
 from src.booking.models import Booking
 from src.common.config import Settings, get_settings
-from src.common.db import PERF_INDEX_DDL
+from src.common.db import PERF_INDEX_DDL, _PII_COLUMN_SPECS, ensure_performance_indexes
 from src.common.errors import AppError
 from src.common.models import get_config_value, set_config_value
 from src.common.rate_limit import reset_rate_limiter
@@ -504,3 +505,77 @@ def test_p1_correlation_id_audit_logs_and_security_events(test_env, monkeypatch,
     content = task_md.read_text(encoding="utf-8")
     for i in range(1, 13):
         assert f"ST-{i:02d}" in content
+
+
+def test_ensure_performance_indexes_handles_insufficient_privilege_only(caplog):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    class _FakeOrig(Exception):
+        def __init__(self, msg: str, sqlstate: str):
+            super().__init__(msg)
+            self.sqlstate = sqlstate
+
+    class _FakeResult:
+        def fetchall(self):
+            return []
+
+    class _FakeConn:
+        def __init__(self, exc: Exception | None = None):
+            self._exc = exc
+
+        def execute(self, _stmt):
+            if self._exc is not None:
+                raise self._exc
+            return _FakeResult()
+
+    class _FakePgEngine:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def __init__(self, begin_exc: Exception):
+            self._begin_exc = begin_exc
+
+        @contextmanager
+        def connect(self):
+            yield _FakeConn()
+
+        @contextmanager
+        def begin(self):
+            yield _FakeConn(self._begin_exc)
+
+    priv_err = ProgrammingError(
+        "CREATE INDEX IF NOT EXISTS ix_outbox_events_pending ON outbox_events (published_at, retry_count, created_at)",
+        {},
+        _FakeOrig("must be owner of table outbox_events", "42501"),
+    )
+    with caplog.at_level(logging.WARNING, logger="disansong.db"):
+        ensure_performance_indexes(_FakePgEngine(priv_err))
+    assert any(
+        "migrate_pii_and_perf_indexes.sql" in rec.message
+        and "ix_outbox_events_pending" in rec.message
+        for rec in caplog.records
+    )
+
+    syntax_err = ProgrammingError(
+        "CREATE INDEX ...",
+        {},
+        _FakeOrig("syntax error at or near 'INDEX'", "42601"),
+    )
+    with pytest.raises(ProgrammingError):
+        ensure_performance_indexes(_FakePgEngine(syntax_err))
+
+
+def test_owner_migration_script_covers_pii_and_perf_indexes():
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "migrate_pii_and_perf_indexes.sql"
+    assert script_path.exists()
+    sql = script_path.read_text(encoding="utf-8")
+
+    for ddl in PERF_INDEX_DDL:
+        idx_name = ddl.split("IF NOT EXISTS ", 1)[1].split(" ON ", 1)[0].strip()
+        assert idx_name in sql, f"Missing index {idx_name} in {script_path.name}"
+
+    for tbl, col in _PII_COLUMN_SPECS:
+        expected = f"ALTER TABLE public.{tbl} ALTER COLUMN {col} TYPE VARCHAR(255);"
+        assert expected in sql, f"Missing PII widening statement for {tbl}.{col}"
+
+    assert "ix_tour_embeddings_vec_hnsw" in sql

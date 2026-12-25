@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from sqlalchemy import create_engine, event, inspect as sa_inspect, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .cache import (
@@ -18,6 +19,18 @@ from .config import get_settings
 from .telemetry import instrument_sqlalchemy_engine, mark_db_route
 
 logger = logging.getLogger("disansong.db")
+
+_OWNER_MIGRATION_SCRIPT = "backend/scripts/migrate_pii_and_perf_indexes.sql"
+
+
+def _is_insufficient_privilege(exc: Exception) -> bool:
+    orig = getattr(exc, "orig", exc)
+    if getattr(orig, "sqlstate", None) == "42501" or getattr(orig, "pgcode", None) == "42501":
+        return True
+    if type(orig).__name__ == "InsufficientPrivilege":
+        return True
+    msg = str(orig).lower()
+    return "must be owner of" in msg or "permission denied" in msg
 
 PUBLIC_CATALOG_TABLES = frozenset(
     {"providers", "tours", "reviews", "weekly_rankings", "categories"}
@@ -423,15 +436,29 @@ def ensure_performance_indexes(eng) -> None:
                 ).fetchall()
             }
         missing_ddls = [
-            ddl
+            (idx_name, ddl)
             for ddl in PERF_INDEX_DDL
-            if ddl.split("IF NOT EXISTS ", 1)[1].split(" ON ", 1)[0].strip() not in existing
+            for idx_name in (ddl.split("IF NOT EXISTS ", 1)[1].split(" ON ", 1)[0].strip(),)
+            if idx_name not in existing
         ]
         if not missing_ddls:
             return
-        with eng.begin() as conn:
-            for ddl in missing_ddls:
-                conn.execute(text(ddl))
+        try:
+            with eng.begin() as conn:
+                for _idx_name, ddl in missing_ddls:
+                    conn.execute(text(ddl))
+        except ProgrammingError as exc:
+            if _is_insufficient_privilege(exc):
+                missing_names = ", ".join(name for name, _ddl in missing_ddls)
+                logger.warning(
+                    "Performance index creation skipped (insufficient privilege for missing indexes: %s). "
+                    "Run %s once as table owner (neondb_owner): %s",
+                    missing_names,
+                    _OWNER_MIGRATION_SCRIPT,
+                    exc,
+                )
+                return
+            raise
         return
     with eng.begin() as conn:
         for ddl in PERF_INDEX_DDL:
@@ -506,6 +533,15 @@ def init_db(target_engine=None) -> None:
                 ).first()
                 is not None
             )
+            has_hnsw_idx = (
+                conn.execute(
+                    text(
+                        "SELECT 1 FROM pg_indexes "
+                        "WHERE schemaname = 'public' AND indexname = 'ix_tour_embeddings_vec_hnsw'"
+                    )
+                ).first()
+                is not None
+            )
         if not ({"trg_audit_no_update", "trg_audit_no_delete"} <= existing_triggers):
             with eng.begin() as conn:
                 conn.execute(
@@ -561,17 +597,18 @@ def init_db(target_engine=None) -> None:
                     "pgvector extension unavailable; using JSON cosine fallback: %s", exc
                 )
         # Best-effort HNSW ANN index for pgvector cosine search (dim <= 2000).
-        try:
-            if int(get_settings().AI_EMBED_DIM) <= 2000:
-                with eng.begin() as conn:
-                    conn.execute(
-                        text(
-                            "CREATE INDEX IF NOT EXISTS ix_tour_embeddings_vec_hnsw "
-                            "ON tour_embeddings USING hnsw (embedding_vec vector_cosine_ops)"
+        if not has_hnsw_idx:
+            try:
+                if int(get_settings().AI_EMBED_DIM) <= 2000:
+                    with eng.begin() as conn:
+                        conn.execute(
+                            text(
+                                "CREATE INDEX IF NOT EXISTS ix_tour_embeddings_vec_hnsw "
+                                "ON tour_embeddings USING hnsw (embedding_vec vector_cosine_ops)"
+                            )
                         )
-                    )
-        except Exception as exc:
-            logger.debug("pgvector HNSW index skipped: %s", exc)
+            except Exception as exc:
+                logger.debug("pgvector HNSW index skipped: %s", exc)
 
 
 _PII_COLUMN_SPECS: tuple[tuple[str, str], ...] = (
@@ -586,6 +623,7 @@ def ensure_pii_columns_widened(eng) -> None:
     """Idempotently widen encrypted PII columns to VARCHAR(255) on existing Postgres DBs."""
     if eng.dialect.name != "postgresql":
         return
+    to_widen: list[tuple[str, str]] = []
     try:
         with eng.connect() as conn:
             col_lens = {
@@ -614,4 +652,12 @@ def ensure_pii_columns_widened(eng) -> None:
                     text(f"ALTER TABLE {tbl} ALTER COLUMN {col} TYPE VARCHAR(255)")
                 )
     except Exception as exc:
-        logger.warning("PII column widening skipped (run as table owner if needed): %s", exc)
+        cols_str = ", ".join(f"{tbl}.{col}" for tbl, col in to_widen) if to_widen else "unknown"
+        logger.warning(
+            "PII column widening skipped for [%s]. Encrypted PII writes will fail on "
+            "narrow columns (e.g. VARCHAR(20)) until widened. Run %s once as table owner "
+            "(neondb_owner): %s",
+            cols_str,
+            _OWNER_MIGRATION_SCRIPT,
+            exc,
+        )
