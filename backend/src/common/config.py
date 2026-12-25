@@ -197,7 +197,7 @@ class Settings(BaseSettings):
                 parsed.scheme not in ("http", "https")
                 or not parsed.netloc
                 or not parsed.hostname
-                or parsed.path
+                or parsed.path not in ("", "/")
                 or parsed.params
                 or parsed.query
                 or parsed.fragment
@@ -206,6 +206,8 @@ class Settings(BaseSettings):
                 continue
             if parsed.hostname not in localhost_hosts and parsed.scheme != "https":
                 problems.append(f"{name} must use https in APP_ENV={self.APP_ENV}")
+                continue
+            setattr(self, name, f"{parsed.scheme}://{parsed.netloc}")
         if problems:
             raise ValueError(f"Unsafe CORS origins for APP_ENV={self.APP_ENV}: " + "; ".join(problems))
 

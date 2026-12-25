@@ -258,3 +258,79 @@ def test_serverless_upload_blob_error_returns_502(test_env, monkeypatch):
     )
     assert res.status_code == 502
     assert res.json()["code"] == "STORAGE_UPLOAD_FAILED"
+
+
+def test_runtime_requirements_cover_all_non_optional_imports():
+    """Ensure Vercel runtime installs every non-optional third-party module imported by api/ and src/."""
+    import ast
+    import re
+    import sys
+    from pathlib import Path
+
+    backend_root = Path(__file__).resolve().parents[1]
+    req_lines = (backend_root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    declared: set[str] = set()
+    for line in req_lines:
+        stripped = line.split("#", 1)[0].strip()
+        if not stripped:
+            continue
+        name = re.split(r"[<>=!~;\[]", stripped, maxsplit=1)[0].strip().lower()
+        declared.add(name.replace("_", "-"))
+
+    import_to_dist = {
+        "jwt": "pyjwt",
+        "pydantic_settings": "pydantic-settings",
+        "pydantic_core": "pydantic",
+        "vercel": "vercel",
+    }
+    optional_imports = {"opentelemetry"}
+    stdlib = set(sys.stdlib_module_names)
+
+    missing: set[str] = set()
+    py_files = list((backend_root / "api").rglob("*.py")) + list(
+        (backend_root / "src").rglob("*.py")
+    )
+    for py_file in py_files:
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            mod = None
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    if top not in stdlib and top != "src" and top not in optional_imports:
+                        dist = import_to_dist.get(top, top.lower().replace("_", "-"))
+                        if dist not in declared:
+                            missing.add(f"{top} (dist '{dist}', imported in {py_file.relative_to(backend_root)})")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".")[0]
+                if top not in stdlib and top != "src" and top not in optional_imports:
+                    dist = import_to_dist.get(top, top.lower().replace("_", "-"))
+                    if dist not in declared:
+                        missing.add(f"{top} (dist '{dist}', imported in {py_file.relative_to(backend_root)})")
+
+    assert "vercel" in declared
+    assert not missing, "Missing from backend/requirements.txt: " + ", ".join(sorted(missing))
+
+
+def test_strict_env_normalizes_trailing_slash_in_cors_origins_but_rejects_paths():
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="staging",
+        SERVERLESS=True,
+        JOBS_SECRET="j" * 32,
+        PUBLIC_WEB_URL="https://app.disansong.vn/",
+        ADMIN_WEB_URL="https://admin.disansong.vn/",
+        **STRONG,
+    )
+    assert cfg.PUBLIC_WEB_URL == "https://app.disansong.vn"
+    assert cfg.ADMIN_WEB_URL == "https://admin.disansong.vn"
+
+    with pytest.raises(ValueError, match="Unsafe CORS origins"):
+        Settings(
+            _env_file=None,
+            APP_ENV="staging",
+            SERVERLESS=True,
+            JOBS_SECRET="j" * 32,
+            PUBLIC_WEB_URL="https://app.disansong.vn/subpath",
+            **STRONG,
+        )
