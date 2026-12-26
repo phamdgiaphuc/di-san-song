@@ -1,9 +1,12 @@
-from collections.abc import Generator
+import asyncio
+from collections.abc import AsyncGenerator
 import logging
 import threading
 from typing import Any
 from urllib.parse import urlparse
+from weakref import WeakKeyDictionary
 
+import anyio
 from sqlalchemy import create_engine, event, inspect as sa_inspect, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -108,6 +111,7 @@ def create_db_engine(
     *,
     pool_size: int | None = None,
     max_overflow: int | None = None,
+    pool_timeout: float | None = None,
     statement_timeout_ms: int | None = None,
     role_label: str = "oltp",
 ):
@@ -124,11 +128,15 @@ def create_db_engine(
         # from starving customer/provider checkout capacity.
         eff_pool = pool_size if pool_size is not None else settings.DB_OLTP_POOL_SIZE
         eff_overflow = max_overflow if max_overflow is not None else settings.DB_OLTP_MAX_OVERFLOW
+        eff_timeout = float(
+            pool_timeout if pool_timeout is not None else settings.DB_POOL_TIMEOUT_SECONDS
+        )
         engine_kwargs = {
             "pool_pre_ping": True,
             "pool_recycle": 240,
             "pool_size": eff_pool,
             "max_overflow": eff_overflow,
+            "pool_timeout": eff_timeout,
         }
     eng = create_engine(url, connect_args=connect_args, future=True, **engine_kwargs)
 
@@ -360,44 +368,80 @@ def _clear_dirty_tables_on_rollback(session: Session) -> None:
     session.info.pop("_config_dirty", None)
 
 
-def get_db() -> Generator[Session, None, None]:
-    """Primary OLTP Read/Write session (Customer/Provider transactions & strong-consistency auth)."""
-    mark_db_route("primary")
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
+_CLOSE_LIMITERS: WeakKeyDictionary[asyncio.AbstractEventLoop, anyio.CapacityLimiter] = (
+    WeakKeyDictionary()
+)
+
+
+def _get_close_limiter() -> anyio.CapacityLimiter:
+    loop = asyncio.get_running_loop()
+    limiter = _CLOSE_LIMITERS.get(loop)
+    if limiter is None:
+        limiter = anyio.CapacityLimiter(32)
+        _CLOSE_LIMITERS[loop] = limiter
+    return limiter
+
+
+async def _aclose_session(db: Session) -> None:
+    if db.in_transaction():
+        await anyio.to_thread.run_sync(db.close, limiter=_get_close_limiter())
+    else:
         db.close()
 
 
-def get_read_db() -> Generator[Session, None, None]:
-    """Read-only session routed to DATABASE_READ_URL Read Replica (Stage 2) or isolated Read pool (Stage 1)."""
+def open_oltp_session(*, mark_route: bool = True) -> Session:
+    if mark_route:
+        mark_db_route("primary")
+    return SessionLocal()
+
+
+def open_read_session(*, mark_route: bool = True) -> Session:
     read_factory = _ensure_read_session_factory()
     if read_factory is not None:
-        mark_db_route("replica" if get_settings().DATABASE_READ_URL.strip() else "read_pool")
-        db = read_factory()
-    else:
+        if mark_route:
+            mark_db_route("replica" if get_settings().DATABASE_READ_URL.strip() else "read_pool")
+        return read_factory()
+    if mark_route:
         mark_db_route("primary")
-        db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    return SessionLocal()
 
 
-def get_admin_db() -> Generator[Session, None, None]:
-    """Admin Read/Write session routed to DATABASE_ADMIN_URL or isolated Admin pool (Stage 1)."""
+def open_admin_session(*, mark_route: bool = True) -> Session:
     admin_factory = _ensure_admin_session_factory()
     if admin_factory is not None:
-        mark_db_route("admin_role" if get_settings().DATABASE_ADMIN_URL.strip() else "admin_pool")
-        db = admin_factory()
-    else:
+        if mark_route:
+            mark_db_route("admin_role" if get_settings().DATABASE_ADMIN_URL.strip() else "admin_pool")
+        return admin_factory()
+    if mark_route:
         mark_db_route("primary")
-        db = SessionLocal()
+    return SessionLocal()
+
+
+async def get_db() -> AsyncGenerator[Session, None]:
+    """Primary OLTP Read/Write session (Customer/Provider transactions & strong-consistency auth)."""
+    db = open_oltp_session()
     try:
         yield db
     finally:
-        db.close()
+        await _aclose_session(db)
+
+
+async def get_read_db() -> AsyncGenerator[Session, None]:
+    """Read-only session routed to DATABASE_READ_URL Read Replica (Stage 2) or isolated Read pool (Stage 1)."""
+    db = open_read_session()
+    try:
+        yield db
+    finally:
+        await _aclose_session(db)
+
+
+async def get_admin_db() -> AsyncGenerator[Session, None]:
+    """Admin Read/Write session routed to DATABASE_ADMIN_URL or isolated Admin pool (Stage 1)."""
+    db = open_admin_session()
+    try:
+        yield db
+    finally:
+        await _aclose_session(db)
 
 
 def get_db_topology_info() -> dict[str, Any]:
@@ -419,6 +463,7 @@ def get_db_topology_info() -> dict[str, Any]:
         "oltp_timeout_ms": settings.DB_OLTP_STATEMENT_TIMEOUT_MS,
         "read_timeout_ms": settings.DB_READ_STATEMENT_TIMEOUT_MS,
         "admin_timeout_ms": settings.DB_ADMIN_STATEMENT_TIMEOUT_MS,
+        "pool_timeout_seconds": settings.DB_POOL_TIMEOUT_SECONDS,
         "cache_backend": cache_store.backend_name,
         "cache_enabled": settings.CACHE_ENABLED,
         "sync_housekeeping_on_read": settings.sync_housekeeping_on_read,

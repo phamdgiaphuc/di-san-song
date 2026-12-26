@@ -529,16 +529,23 @@ def create_booking(
             details={"reason": "pending_holds", "limit": max_holds},
         )
 
-    # 4. Load tour, provider, slot and pre-check availability
-    tour = db.query(Tour).filter(Tour.id == body.tour_id).first()
-    slot = db.query(TourSession).filter(TourSession.id == body.slot_id).first()
+    # 4. Load tour, slot, provider, and owner in ONE query and pre-check availability
+    row = (
+        db.query(Tour, TourSession, Provider, User)
+        .outerjoin(
+            TourSession,
+            (TourSession.id == body.slot_id) & (TourSession.tour_id == Tour.id),
+        )
+        .outerjoin(Provider, Provider.id == Tour.provider_id)
+        .outerjoin(User, User.id == Provider.user_id)
+        .filter(Tour.id == body.tour_id)
+        .first()
+    )
+    tour, slot, provider, prov_owner = row if row else (None, None, None, None)
     if not tour or not slot or slot.tour_id != tour.id:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm hoặc suất học.")
     if tour.status != "published" or not tour.is_active:
         raise AppError(409, "BAD_STATE", "Trải nghiệm hiện không mở đặt chỗ.")
-
-    provider = db.query(Provider).filter(Provider.id == tour.provider_id).first()
-    prov_owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
     if (
         not provider
         or provider.verification_status != "approved"
@@ -599,7 +606,10 @@ def create_booking(
     slot_start_at_val = slot.start_at
     slot_end_at_val = slot.end_at
     tour_id_val = tour.id
+    tour_title_val = tour.title
+    tour_status_val = tour.status
     provider_id_val = tour.provider_id
+    provider_name_val = provider.business_name
     db.rollback()
 
     adapter = get_payment_adapter()
@@ -694,8 +704,25 @@ def create_booking(
         if valid_voucher:  # lost the race on the single-use voucher index
             raise AppError(409, "VOUCHER_ALREADY_USED", f"Mã {valid_voucher} chỉ được dùng 1 lần cho mỗi tài khoản.") from exc
         raise
-    db.refresh(booking)
-    return serialize_booking(db, booking, include_payment_url=True), False
+    return (
+        _build_booking_dict(
+            booking,
+            payments=[payment],
+            refunds=[],
+            review_id=None,
+            session=None,
+            tour_title=tour_title_val,
+            tour_status=tour_status_val,
+            provider_name=provider_name_val,
+            now=now,
+            effective_refund_percent=0,
+            include_checkin_token=False,
+            checkin_grace_minutes=60,
+            include_payment_url=True,
+            mask_provider_pii=False,
+        ),
+        False,
+    )
 
 
 def confirm_booking_in_txn(

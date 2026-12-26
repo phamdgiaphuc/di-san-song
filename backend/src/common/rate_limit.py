@@ -3,6 +3,8 @@ import threading
 import time
 from collections import deque
 
+import anyio
+
 from src.common.cache import cache_store
 from src.common.config import get_settings
 from src.common.errors import AppError
@@ -48,11 +50,75 @@ class SlidingWindowRateLimiter:
         bucket_id = int(time.time() // max(1, window_seconds))
         return f"{key}:{bucket_id}"
 
+    @staticmethod
+    def _sliding_window_coords(key: str, window_seconds: int) -> tuple[str, str, float, int]:
+        win = max(1, int(window_seconds))
+        now = time.time()
+        curr_bucket = int(now // win)
+        prev_bucket = curr_bucket - 1
+        elapsed = now - (curr_bucket * win)
+        prev_weight = max(0.0, min(1.0, (win - elapsed) / win))
+        return f"{key}:{curr_bucket}", f"{key}:{prev_bucket}", prev_weight, win * 2
+
+    def _check_memory(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            dq = self._buckets.get(key)
+            if dq is not None:
+                self._prune(dq, cutoff)
+                if not dq:
+                    self._buckets.pop(key, None)
+                    self._bucket_expiry.pop(key, None)
+                elif len(dq) >= limit:
+                    security_logger.warning(
+                        "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                        key,
+                        limit,
+                        window_seconds,
+                    )
+                    raise AppError(429, "RATE_LIMITED", message)
+
+    def _record_memory(self, key: str, *, window_seconds: int) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            if key not in self._buckets:
+                self._evict_if_full_locked(now)
+            dq = self._buckets.setdefault(key, deque())
+            self._prune(dq, cutoff)
+            dq.append(now)
+            self._bucket_expiry[key] = now + max(1, window_seconds)
+
+    def _hit_memory(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            if key not in self._buckets:
+                self._evict_if_full_locked(now)
+            dq = self._buckets.setdefault(key, deque())
+            self._prune(dq, cutoff)
+            if len(dq) >= limit:
+                security_logger.warning(
+                    "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                    key,
+                    limit,
+                    window_seconds,
+                )
+                raise AppError(429, "RATE_LIMITED", message)
+            dq.append(now)
+            self._bucket_expiry[key] = now + max(1, window_seconds)
+
     def check(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
         if cache_store.is_distributed:
             try:
-                cnt = cache_store.rate_get(self._window_key(key, window_seconds))
-                if cnt >= limit:
+                curr_k, prev_k, prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                if hasattr(cache_store, "rate_get_pair"):
+                    curr_cnt, prev_cnt = cache_store.rate_get_pair(curr_k, prev_k)
+                    effective = curr_cnt + (prev_cnt * prev_weight)
+                else:
+                    effective = float(cache_store.rate_get(curr_k))
+                if effective >= limit:
                     security_logger.warning(
                         "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
                         key,
@@ -72,16 +138,22 @@ class SlidingWindowRateLimiter:
                         "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
                     ) from exc
 
-        now = time.monotonic()
-        cutoff = now - window_seconds
-        with self._lock:
-            dq = self._buckets.get(key)
-            if dq is not None:
-                self._prune(dq, cutoff)
-                if not dq:
-                    self._buckets.pop(key, None)
-                    self._bucket_expiry.pop(key, None)
-                elif len(dq) >= limit:
+        self._check_memory(key, limit=limit, window_seconds=window_seconds, message=message)
+
+    async def acheck(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
+        if cache_store.is_distributed:
+            if not hasattr(cache_store, "arate_get_pair"):
+                await anyio.to_thread.run_sync(
+                    lambda: self.check(
+                        key, limit=limit, window_seconds=window_seconds, message=message
+                    )
+                )
+                return
+            try:
+                curr_k, prev_k, prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                curr_cnt, prev_cnt = await cache_store.arate_get_pair(curr_k, prev_k)
+                effective = curr_cnt + (prev_cnt * prev_weight)
+                if effective >= limit:
                     security_logger.warning(
                         "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
                         key,
@@ -89,30 +161,60 @@ class SlidingWindowRateLimiter:
                         window_seconds,
                     )
                     raise AppError(429, "RATE_LIMITED", message)
+                return
+            except AppError:
+                raise
+            except Exception as exc:
+                logger.warning("distributed rate_limit.acheck fallback: %s", exc)
+                if get_settings().rate_limit_fail_closed:
+                    raise AppError(
+                        503,
+                        "SERVICE_UNAVAILABLE",
+                        "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
+                    ) from exc
+
+        self._check_memory(key, limit=limit, window_seconds=window_seconds, message=message)
 
     def record(self, key: str, *, window_seconds: int) -> None:
         if cache_store.is_distributed:
             try:
-                cache_store.rate_incr(self._window_key(key, window_seconds), window_seconds)
+                curr_k, _prev_k, _prev_weight, ttl = self._sliding_window_coords(key, window_seconds)
+                if hasattr(cache_store, "rate_record"):
+                    cache_store.rate_record(curr_k, ttl)
+                else:
+                    cache_store.rate_incr(curr_k, ttl)
                 return
             except Exception as exc:
                 logger.warning("distributed rate_limit.record fallback: %s", exc)
 
-        now = time.monotonic()
-        cutoff = now - window_seconds
-        with self._lock:
-            if key not in self._buckets:
-                self._evict_if_full_locked(now)
-            dq = self._buckets.setdefault(key, deque())
-            self._prune(dq, cutoff)
-            dq.append(now)
-            self._bucket_expiry[key] = now + max(1, window_seconds)
+        self._record_memory(key, window_seconds=window_seconds)
+
+    async def arecord(self, key: str, *, window_seconds: int) -> None:
+        if cache_store.is_distributed:
+            if not hasattr(cache_store, "arate_record"):
+                await anyio.to_thread.run_sync(
+                    lambda: self.record(key, window_seconds=window_seconds)
+                )
+                return
+            try:
+                curr_k, _prev_k, _prev_weight, ttl = self._sliding_window_coords(key, window_seconds)
+                await cache_store.arate_record(curr_k, ttl)
+                return
+            except Exception as exc:
+                logger.warning("distributed rate_limit.arecord fallback: %s", exc)
+
+        self._record_memory(key, window_seconds=window_seconds)
 
     def hit(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
         if cache_store.is_distributed:
             try:
-                cnt = cache_store.rate_incr(self._window_key(key, window_seconds), window_seconds)
-                if cnt > limit:
+                curr_k, prev_k, prev_weight, ttl = self._sliding_window_coords(key, window_seconds)
+                if hasattr(cache_store, "rate_sliding_hit"):
+                    curr_cnt, prev_cnt = cache_store.rate_sliding_hit(curr_k, prev_k, ttl)
+                    effective = curr_cnt + (prev_cnt * prev_weight)
+                else:
+                    effective = float(cache_store.rate_incr(curr_k, ttl))
+                if effective > limit:
                     security_logger.warning(
                         "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
                         key,
@@ -132,30 +234,70 @@ class SlidingWindowRateLimiter:
                         "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
                     ) from exc
 
-        now = time.monotonic()
-        cutoff = now - window_seconds
-        with self._lock:
-            if key not in self._buckets:
-                self._evict_if_full_locked(now)
-            dq = self._buckets.setdefault(key, deque())
-            self._prune(dq, cutoff)
-            if len(dq) >= limit:
-                security_logger.warning(
-                    "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
-                    key,
-                    limit,
-                    window_seconds,
+        self._hit_memory(key, limit=limit, window_seconds=window_seconds, message=message)
+
+    async def ahit(self, key: str, *, limit: int, window_seconds: int, message: str) -> None:
+        if cache_store.is_distributed:
+            if not hasattr(cache_store, "arate_sliding_hit"):
+                await anyio.to_thread.run_sync(
+                    lambda: self.hit(
+                        key, limit=limit, window_seconds=window_seconds, message=message
+                    )
                 )
-                raise AppError(429, "RATE_LIMITED", message)
-            dq.append(now)
-            self._bucket_expiry[key] = now + max(1, window_seconds)
+                return
+            try:
+                curr_k, prev_k, prev_weight, ttl = self._sliding_window_coords(key, window_seconds)
+                curr_cnt, prev_cnt = await cache_store.arate_sliding_hit(curr_k, prev_k, ttl)
+                effective = curr_cnt + (prev_cnt * prev_weight)
+                if effective > limit:
+                    security_logger.warning(
+                        "security_event action=RATE_LIMITED key=%s limit=%d window=%d",
+                        key,
+                        limit,
+                        window_seconds,
+                    )
+                    raise AppError(429, "RATE_LIMITED", message)
+                return
+            except AppError:
+                raise
+            except Exception as exc:
+                logger.warning("distributed rate_limit.ahit fallback: %s", exc)
+                if get_settings().rate_limit_fail_closed:
+                    raise AppError(
+                        503,
+                        "SERVICE_UNAVAILABLE",
+                        "Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.",
+                    ) from exc
+
+        self._hit_memory(key, limit=limit, window_seconds=window_seconds, message=message)
 
     def clear(self, key: str, *, window_seconds: int = 300) -> None:
         if cache_store.is_distributed:
             try:
-                cache_store.rate_delete(self._window_key(key, window_seconds))
+                curr_k, prev_k, _prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                if hasattr(cache_store, "rate_delete_keys"):
+                    cache_store.rate_delete_keys([curr_k, prev_k])
+                else:
+                    cache_store.rate_delete(curr_k)
+                    cache_store.rate_delete(prev_k)
             except Exception as exc:
                 logger.warning("distributed rate_limit.clear fallback: %s", exc)
+        with self._lock:
+            self._buckets.pop(key, None)
+            self._bucket_expiry.pop(key, None)
+
+    async def aclear(self, key: str, *, window_seconds: int = 300) -> None:
+        if cache_store.is_distributed:
+            if not hasattr(cache_store, "arate_delete_keys"):
+                await anyio.to_thread.run_sync(
+                    lambda: self.clear(key, window_seconds=window_seconds)
+                )
+                return
+            try:
+                curr_k, prev_k, _prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                await cache_store.arate_delete_keys([curr_k, prev_k])
+            except Exception as exc:
+                logger.warning("distributed rate_limit.aclear fallback: %s", exc)
         with self._lock:
             self._buckets.pop(key, None)
             self._bucket_expiry.pop(key, None)

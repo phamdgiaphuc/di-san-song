@@ -65,8 +65,9 @@ def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_admin, "SessionLocal", TestingSession)
     reset_cache()
 
-    def override_get_db():
-        yield from db_mod.get_db()
+    async def override_get_db():
+        async for s in db_mod.get_db():
+            yield s
 
     init_db(eng)
     with TestingSession() as s:

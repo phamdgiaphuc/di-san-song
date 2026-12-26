@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
 import threading
 import time
 from typing import Any, Callable
+from weakref import WeakKeyDictionary
 
+import anyio
 import httpx
 from fastapi import Response
 
@@ -136,11 +139,35 @@ class _UpstashRestBackend:
     def __init__(self, base_url: str, token: str) -> None:
         self._url = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {token}"}
-        self._client = httpx.Client(timeout=httpx.Timeout(1.5, connect=1.0))
+        self._client = httpx.Client(
+            timeout=httpx.Timeout(1.5, connect=1.0),
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=40),
+        )
+        self._async_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+            WeakKeyDictionary()
+        )
 
     @property
     def name(self) -> str:
         return "upstash"
+
+    @staticmethod
+    def _to_int(val: Any) -> int:
+        try:
+            return int(val) if val is not None else 0
+        except (TypeError, ValueError):
+            return 0
+
+    def _get_async_client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        client = self._async_clients.get(loop)
+        if client is None:
+            client = httpx.AsyncClient(
+                timeout=httpx.Timeout(1.5, connect=1.0),
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=40),
+            )
+            self._async_clients[loop] = client
+        return client
 
     def _cmd(self, *args: Any) -> Any:
         resp = self._client.post(self._url, headers=self._headers, json=list(args))
@@ -150,6 +177,22 @@ class _UpstashRestBackend:
 
     def _pipeline(self, commands: list[list[Any]]) -> list[Any]:
         resp = self._client.post(f"{self._url}/pipeline", headers=self._headers, json=commands)
+        resp.raise_for_status()
+        body = resp.json()
+        if not isinstance(body, list):
+            raise ValueError("Unexpected Upstash pipeline response")
+        return [item.get("result") if isinstance(item, dict) else item for item in body]
+
+    async def _acmd(self, *args: Any) -> Any:
+        resp = await self._get_async_client().post(self._url, headers=self._headers, json=list(args))
+        resp.raise_for_status()
+        body = resp.json()
+        return body.get("result")
+
+    async def _apipeline(self, commands: list[list[Any]]) -> list[Any]:
+        resp = await self._get_async_client().post(
+            f"{self._url}/pipeline", headers=self._headers, json=commands
+        )
         resp.raise_for_status()
         body = resp.json()
         if not isinstance(body, list):
@@ -167,11 +210,7 @@ class _UpstashRestBackend:
         self._cmd("DEL", key)
 
     def get_int(self, key: str) -> int:
-        res = self._cmd("GET", key)
-        try:
-            return int(res) if res is not None else 0
-        except (TypeError, ValueError):
-            return 0
+        return self._to_int(self._cmd("GET", key))
 
     def incr(self, key: str, ttl: int | None = None) -> int:
         if ttl is not None:
@@ -186,6 +225,84 @@ class _UpstashRestBackend:
                     self._cmd("EXPIRE", key, safe_ttl)
                 return val
         return int(self._cmd("INCR", key) or 1)
+
+    def rate_get_pair(self, curr_key: str, prev_key: str) -> tuple[int, int]:
+        try:
+            results = self._pipeline([["GET", curr_key], ["GET", prev_key]])
+            return self._to_int(results[0]), self._to_int(results[1])
+        except Exception:
+            curr = self._to_int(self._cmd("GET", curr_key))
+            prev = self._to_int(self._cmd("GET", prev_key))
+            return curr, prev
+
+    async def arate_get_pair(self, curr_key: str, prev_key: str) -> tuple[int, int]:
+        try:
+            results = await self._apipeline([["GET", curr_key], ["GET", prev_key]])
+            return self._to_int(results[0]), self._to_int(results[1])
+        except Exception:
+            curr = self._to_int(await self._acmd("GET", curr_key))
+            prev = self._to_int(await self._acmd("GET", prev_key))
+            return curr, prev
+
+    def rate_sliding_hit(self, curr_key: str, prev_key: str, ttl: int) -> tuple[int, int]:
+        safe_ttl = max(1, int(ttl))
+        try:
+            results = self._pipeline(
+                [["GET", prev_key], ["INCR", curr_key], ["EXPIRE", curr_key, safe_ttl, "NX"]]
+            )
+            return int(results[1] or 1), self._to_int(results[0])
+        except Exception:
+            prev = self._to_int(self._cmd("GET", prev_key))
+            curr = int(self._cmd("INCR", curr_key) or 1)
+            if curr == 1:
+                self._cmd("EXPIRE", curr_key, safe_ttl)
+            return curr, prev
+
+    async def arate_sliding_hit(self, curr_key: str, prev_key: str, ttl: int) -> tuple[int, int]:
+        safe_ttl = max(1, int(ttl))
+        try:
+            results = await self._apipeline(
+                [["GET", prev_key], ["INCR", curr_key], ["EXPIRE", curr_key, safe_ttl, "NX"]]
+            )
+            return int(results[1] or 1), self._to_int(results[0])
+        except Exception:
+            prev = self._to_int(await self._acmd("GET", prev_key))
+            curr = int((await self._acmd("INCR", curr_key)) or 1)
+            if curr == 1:
+                await self._acmd("EXPIRE", curr_key, safe_ttl)
+            return curr, prev
+
+    def rate_record(self, curr_key: str, ttl: int) -> int:
+        return self.incr(curr_key, ttl=ttl)
+
+    async def arate_record(self, curr_key: str, ttl: int) -> int:
+        safe_ttl = max(1, int(ttl))
+        try:
+            results = await self._apipeline([["INCR", curr_key], ["EXPIRE", curr_key, safe_ttl, "NX"]])
+            return int(results[0] or 1)
+        except Exception:
+            val = int((await self._acmd("INCR", curr_key)) or 1)
+            if val == 1:
+                await self._acmd("EXPIRE", curr_key, safe_ttl)
+            return val
+
+    def rate_delete_keys(self, keys: list[str]) -> None:
+        if not keys:
+            return
+        try:
+            self._pipeline([["DEL", k] for k in keys])
+        except Exception:
+            for k in keys:
+                self._cmd("DEL", k)
+
+    async def arate_delete_keys(self, keys: list[str]) -> None:
+        if not keys:
+            return
+        try:
+            await self._apipeline([["DEL", k] for k in keys])
+        except Exception:
+            for k in keys:
+                await self._acmd("DEL", k)
 
     def clear(self) -> None:
         # Never FLUSHDB a shared remote Redis instance from app code.
@@ -232,6 +349,38 @@ class _RedisClientBackend:
         if ttl is not None and val == 1:
             self._client.expire(key, max(1, int(ttl)))
         return val
+
+    @staticmethod
+    def _to_int(val: Any) -> int:
+        try:
+            return int(val) if val is not None else 0
+        except (TypeError, ValueError):
+            return 0
+
+    def rate_get_pair(self, curr_key: str, prev_key: str) -> tuple[int, int]:
+        pipe = self._client.pipeline()
+        pipe.get(curr_key)
+        pipe.get(prev_key)
+        curr_raw, prev_raw = pipe.execute()
+        return self._to_int(curr_raw), self._to_int(prev_raw)
+
+    def rate_sliding_hit(self, curr_key: str, prev_key: str, ttl: int) -> tuple[int, int]:
+        safe_ttl = max(1, int(ttl))
+        pipe = self._client.pipeline()
+        pipe.get(prev_key)
+        pipe.incr(curr_key)
+        prev_val, curr_val = pipe.execute()
+        curr_int = int(curr_val or 1)
+        if curr_int == 1:
+            self._client.expire(curr_key, safe_ttl)
+        return curr_int, self._to_int(prev_val)
+
+    def rate_record(self, curr_key: str, ttl: int) -> int:
+        return self.incr(curr_key, ttl=ttl)
+
+    def rate_delete_keys(self, keys: list[str]) -> None:
+        if keys:
+            self._client.delete(*keys)
 
     def clear(self) -> None:
         pass
@@ -445,6 +594,71 @@ class CacheStore:
         if backend is self._memory:
             return
         backend.delete(f"dss:v1:rl:{key}")
+
+    def rate_get_pair(self, curr_key: str, prev_key: str) -> tuple[int, int]:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0, 0
+        return backend.rate_get_pair(f"dss:v1:rl:{curr_key}", f"dss:v1:rl:{prev_key}")
+
+    async def arate_get_pair(self, curr_key: str, prev_key: str) -> tuple[int, int]:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0, 0
+        c_key, p_key = f"dss:v1:rl:{curr_key}", f"dss:v1:rl:{prev_key}"
+        if isinstance(backend, _UpstashRestBackend):
+            return await backend.arate_get_pair(c_key, p_key)
+        return await anyio.to_thread.run_sync(backend.rate_get_pair, c_key, p_key)
+
+    def rate_sliding_hit(self, curr_key: str, prev_key: str, ttl_seconds: int) -> tuple[int, int]:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0, 0
+        return backend.rate_sliding_hit(
+            f"dss:v1:rl:{curr_key}", f"dss:v1:rl:{prev_key}", ttl_seconds
+        )
+
+    async def arate_sliding_hit(
+        self, curr_key: str, prev_key: str, ttl_seconds: int
+    ) -> tuple[int, int]:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0, 0
+        c_key, p_key = f"dss:v1:rl:{curr_key}", f"dss:v1:rl:{prev_key}"
+        if isinstance(backend, _UpstashRestBackend):
+            return await backend.arate_sliding_hit(c_key, p_key, ttl_seconds)
+        return await anyio.to_thread.run_sync(backend.rate_sliding_hit, c_key, p_key, ttl_seconds)
+
+    def rate_record(self, curr_key: str, ttl_seconds: int) -> int:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0
+        return backend.rate_record(f"dss:v1:rl:{curr_key}", ttl_seconds)
+
+    async def arate_record(self, curr_key: str, ttl_seconds: int) -> int:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return 0
+        c_key = f"dss:v1:rl:{curr_key}"
+        if isinstance(backend, _UpstashRestBackend):
+            return await backend.arate_record(c_key, ttl_seconds)
+        return await anyio.to_thread.run_sync(backend.rate_record, c_key, ttl_seconds)
+
+    def rate_delete_keys(self, keys: list[str]) -> None:
+        backend = self._ensure_backend()
+        if backend is self._memory or not keys:
+            return
+        backend.rate_delete_keys([f"dss:v1:rl:{k}" for k in keys])
+
+    async def arate_delete_keys(self, keys: list[str]) -> None:
+        backend = self._ensure_backend()
+        if backend is self._memory or not keys:
+            return
+        prefixed = [f"dss:v1:rl:{k}" for k in keys]
+        if isinstance(backend, _UpstashRestBackend):
+            await backend.arate_delete_keys(prefixed)
+            return
+        await anyio.to_thread.run_sync(backend.rate_delete_keys, prefixed)
 
 
 cache_store = CacheStore()

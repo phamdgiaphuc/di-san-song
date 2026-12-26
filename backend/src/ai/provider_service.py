@@ -2,6 +2,7 @@ import anyio
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.common import db as db_mod
 from src.common.errors import AppError
 from src.passport.models import Review
 from src.tour.models import Provider
@@ -86,7 +87,7 @@ def generate_tour_draft(
 
 
 async def agenerate_tour_draft(
-    db: Session,
+    db: Session | None,
     *,
     user_id: str,
     provider: Provider,
@@ -99,6 +100,7 @@ async def agenerate_tour_draft(
         messages=_build_tour_draft_messages(provider, req),
         schema_model=TourDraftResponse,
         max_tokens=1200,
+        use_fresh_usage_session=(db is None),
     )
 
 
@@ -154,15 +156,19 @@ def suggest_review_replies(
 
 
 async def asuggest_review_replies(
-    db: Session,
+    db: Session | None,
     *,
     user_id: str,
     provider: Provider,
     review_id: str,
 ) -> ReviewReplyResponse:
-    messages = await anyio.to_thread.run_sync(
-        _load_review_reply_messages, db, provider, review_id
-    )
+    def _load() -> list[dict[str, str]]:
+        if db is not None:
+            return _load_review_reply_messages(db, provider, review_id)
+        with db_mod.open_read_session(mark_route=False) as rdb:
+            return _load_review_reply_messages(rdb, provider, review_id)
+
+    messages = await anyio.to_thread.run_sync(_load)
     result = await acall_structured(
         db,
         feature="provider_review_reply",
@@ -170,5 +176,6 @@ async def asuggest_review_replies(
         messages=messages,
         schema_model=ReviewReplyResponse,
         max_tokens=600,
+        use_fresh_usage_session=(db is None),
     )
     return _normalize_reply_suggestions(result)

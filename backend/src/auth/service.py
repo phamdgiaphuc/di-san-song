@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import inspect as sa_inspect, update
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
@@ -142,8 +142,52 @@ def build_user_profiles_batch(db: Session, users: list[User]) -> list[dict[str, 
         ]
 
 
-def build_user_profile(db: Session, user: User) -> dict[str, Any]:
-    return build_user_profiles_batch(db, [user])[0]
+_UNSET: Any = object()
+
+
+def _attach_user(db: Session, user: User) -> User:
+    if sa_inspect(user).session is db:
+        return user
+    persistent = db.get(User, user.id)
+    if persistent is None:
+        raise AppError(401, "UNAUTHORIZED", "Tài khoản không tồn tại hoặc đã bị khóa.")
+    return persistent
+
+
+def build_user_profile(
+    db: Session,
+    user: User,
+    *,
+    roles: list[str] | None = None,
+    provider_id: str | None = _UNSET,
+) -> dict[str, Any]:
+    if roles is None and provider_id is _UNSET:
+        return build_user_profiles_batch(db, [user])[0]
+    from src.tour.models import Provider
+
+    resolved_roles = get_user_roles(db, user.id) if roles is None else roles
+    if provider_id is _UNSET:
+        if "provider" in resolved_roles:
+            row = db.query(Provider.id).filter(Provider.user_id == user.id).first()
+            resolved_provider_id = row[0] if row else None
+        else:
+            resolved_provider_id = None
+    else:
+        resolved_provider_id = provider_id
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "phone": user.phone,
+        "full_name": user.full_name,
+        "cccd": user.cccd,
+        "roles": resolved_roles,
+        "provider_id": resolved_provider_id,
+        "status": user.status,
+        "email_verified": user.email_verified,
+        "mfa_enabled": bool(user.mfa_enabled),
+        "created_at": to_utc_iso(user.created_at),
+    }
 
 
 def register_public_user(
@@ -234,6 +278,7 @@ def register_public_user(
     db.flush()
     assign_role(db, user.id, role)
 
+    created_provider_id: str | None = None
     if role == "provider":
         clean_addr = (address or "").strip()
         province = clean_addr.split(",")[-1].strip() or "Việt Nam"
@@ -257,6 +302,7 @@ def register_public_user(
         )
         db.add(provider)
         db.flush()
+        created_provider_id = provider.id
 
     issue_otp(db, user, "email")
 
@@ -267,11 +313,15 @@ def register_public_user(
         ip_address or "-",
     )
 
-    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    tokens = _issue_public_session(
+        db, user, ip_address=ip_address, user_agent=user_agent, roles=[role]
+    )
     db.commit()
     return {
         **tokens,
-        "user": build_user_profile(db, user),
+        "user": build_user_profile(
+            db, user, roles=[role], provider_id=created_provider_id
+        ),
         "redirect_to": "/provider" if role == "provider" else "/journey",
     }
 
@@ -361,9 +411,12 @@ def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
     )
     if claim.rowcount != 1:
         raise invalid
+    target = _attach_user(db, user)
     if channel == "email":
+        target.email_verified = True
         user.email_verified = True
     else:
+        target.phone_verified = True
         user.phone_verified = True
     db.commit()
 
@@ -374,8 +427,9 @@ def _issue_public_session(
     *,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    roles: list[str] | None = None,
 ) -> dict[str, Any]:
-    roles = get_user_roles(db, user.id)
+    resolved_roles = get_user_roles(db, user.id) if roles is None else roles
     refresh_raw = generate_refresh_token()
     session = AuthSession(
         user_id=user.id,
@@ -387,7 +441,7 @@ def _issue_public_session(
     )
     db.add(session)
     db.flush()
-    access_token, expires_in = create_public_access_token(user.id, roles, session.id)
+    access_token, expires_in = create_public_access_token(user.id, resolved_roles, session.id)
     return {
         "access_token": access_token,
         "refresh_token": refresh_raw,
@@ -459,14 +513,22 @@ def login_public_user(
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Tài khoản đang tạm khóa đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
-    user = (
-        db.query(User)
+    user_rows = (
+        db.query(User, Role.code)
+        .outerjoin(UserRole, UserRole.user_id == User.id)
+        .outerjoin(Role, Role.id == UserRole.role_id)
         .filter(
             (User.email == clean) | (User.phone == clean),
             User.status != "deleted",
             User.deleted_at.is_(None),
         )
-        .first()
+        .all()
+    )
+    user = user_rows[0][0] if user_rows else None
+    roles = (
+        list(dict.fromkeys(r for _, r in user_rows if r is not None))
+        if user_rows
+        else []
     )
     if not user or not verify_password(password, user.password_hash):
         rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
@@ -488,7 +550,6 @@ def login_public_user(
     if not user.email_verified:
         raise AppError(403, "NOT_VERIFIED", "Tài khoản chưa xác thực email/OTP.")
 
-    roles = get_user_roles(db, user.id)
     if any(r in ADMIN_ROLES for r in roles):
         # Architecture §11: Admin accounts cannot log in on /auth/login
         raise AppError(
@@ -498,8 +559,17 @@ def login_public_user(
             details={"reason": "admin_account"},
         )
 
+    provider_id: str | None = None
+    if "provider" in roles:
+        from src.tour.models import Provider
+
+        prov_row = db.query(Provider.id).filter(Provider.user_id == user.id).first()
+        provider_id = prov_row[0] if prov_row else None
+
     user.last_login_at = utc_now()
-    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    tokens = _issue_public_session(
+        db, user, ip_address=ip_address, user_agent=user_agent, roles=roles
+    )
     security_logger.info(
         "security_event action=USER_LOGIN actor_id=%s ip=%s",
         user.id,
@@ -509,7 +579,7 @@ def login_public_user(
     landing = "/provider" if "provider" in roles else "/journey"
     return {
         **tokens,
-        "user": build_user_profile(db, user),
+        "user": build_user_profile(db, user, roles=roles, provider_id=provider_id),
         "redirect_to": landing,
     }
 
@@ -606,11 +676,19 @@ def refresh_public_session(
         )
         db.commit()
         raise AppError(401, "UNAUTHORIZED", "Refresh token đã được sử dụng hoặc đã bị thu hồi.")
-    tokens = _issue_public_session(db, user, ip_address=ip_address, user_agent=user_agent)
+    provider_id: str | None = None
+    if "provider" in roles:
+        from src.tour.models import Provider
+
+        prov_row = db.query(Provider.id).filter(Provider.user_id == user.id).first()
+        provider_id = prov_row[0] if prov_row else None
+    tokens = _issue_public_session(
+        db, user, ip_address=ip_address, user_agent=user_agent, roles=roles
+    )
     db.commit()
     return {
         **tokens,
-        "user": build_user_profile(db, user),
+        "user": build_user_profile(db, user, roles=roles, provider_id=provider_id),
     }
 
 
@@ -636,23 +714,25 @@ def setup_admin_mfa(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
-    if user.mfa_enabled:
+    target = _attach_user(db, user)
+    if target.mfa_enabled:
         raise AppError(409, "BAD_STATE", "MFA đã được bật trên tài khoản Admin này.")
     secret = generate_totp_secret()
+    target.mfa_secret = secret
     user.mfa_secret = secret
     write_audit_log(
         db,
-        actor_id=user.id,
+        actor_id=target.id,
         action="ADMIN_MFA_SETUP",
         entity_type="user",
-        entity_id=user.id,
+        entity_id=target.id,
         ip_address=ip_address,
         user_agent=user_agent,
     )
     db.commit()
     return {
         "secret": secret,
-        "otpauth_uri": build_totp_uri(secret, user.email),
+        "otpauth_uri": build_totp_uri(secret, target.email),
     }
 
 
@@ -664,17 +744,19 @@ def enable_admin_mfa(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
-    if not user.mfa_secret:
+    target = _attach_user(db, user)
+    if not target.mfa_secret:
         raise AppError(409, "BAD_STATE", "Vui lòng gọi thiết lập MFA trước khi xác nhận.")
-    if not verify_totp(user.mfa_secret, code):
+    if not verify_totp(target.mfa_secret, code):
         raise AppError(400, "MFA_INVALID", "Mã xác thực 2 bước (MFA) không hợp lệ.")
+    target.mfa_enabled = True
     user.mfa_enabled = True
     write_audit_log(
         db,
-        actor_id=user.id,
+        actor_id=target.id,
         action="ADMIN_MFA_ENABLED",
         entity_type="user",
-        entity_id=user.id,
+        entity_id=target.id,
         ip_address=ip_address,
         user_agent=user_agent,
     )
@@ -691,20 +773,23 @@ def disable_admin_mfa(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
-    if not user.mfa_enabled:
+    target = _attach_user(db, user)
+    if not target.mfa_enabled:
         raise AppError(409, "BAD_STATE", "MFA hiện chưa được bật.")
-    if not verify_password(password, user.password_hash):
+    if not verify_password(password, target.password_hash):
         raise AppError(401, "UNAUTHORIZED", "Mật khẩu xác nhận không đúng.")
-    if not user.mfa_secret or not verify_totp(user.mfa_secret, code):
+    if not target.mfa_secret or not verify_totp(target.mfa_secret, code):
         raise AppError(400, "MFA_INVALID", "Mã xác thực 2 bước (MFA) không hợp lệ.")
+    target.mfa_enabled = False
+    target.mfa_secret = None
     user.mfa_enabled = False
     user.mfa_secret = None
     write_audit_log(
         db,
-        actor_id=user.id,
+        actor_id=target.id,
         action="ADMIN_MFA_DISABLED",
         entity_type="user",
-        entity_id=user.id,
+        entity_id=target.id,
         ip_address=ip_address,
         user_agent=user_agent,
     )

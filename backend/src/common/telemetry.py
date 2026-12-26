@@ -186,7 +186,7 @@ class ServerTimingMiddleware:
                 headers = list(message.get("headers") or [])
                 if not any(k.lower() == b"x-request-id" for k, _ in headers):
                     headers.append((b"x-request-id", corr_id.encode("latin-1")))
-                if settings.TIMING_HEADERS_ENABLED and settings.APP_ENV in ("dev", "test"):
+                if getattr(settings, "timing_headers_enabled", False):
                     total_ms = (time.perf_counter() - metrics.started_at) * 1000.0
                     headers.append(
                         (

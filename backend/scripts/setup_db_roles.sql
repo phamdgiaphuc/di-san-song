@@ -25,10 +25,16 @@ BEGIN
         CREATE ROLE admin_rw LOGIN PASSWORD 'CHANGE_ME_ADMIN_RW_STRONG_PASS' CONNECTION LIMIT 5;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'admin_readonly') THEN
-        CREATE ROLE admin_readonly LOGIN PASSWORD 'CHANGE_ME_ADMIN_RO_STRONG_PASS' CONNECTION LIMIT 8;
+        CREATE ROLE admin_readonly LOGIN PASSWORD 'CHANGE_ME_ADMIN_RO_STRONG_PASS' CONNECTION LIMIT 24;
     END IF;
 END
 $$;
+
+-- Ensure existing roles have sufficient connection headroom for multi-instance deployments
+-- (when using Neon PgBouncer transaction pooler, client connections multiplex cleanly onto backend slots).
+ALTER ROLE oltp_app CONNECTION LIMIT 30;
+ALTER ROLE admin_rw CONNECTION LIMIT 5;
+ALTER ROLE admin_readonly CONNECTION LIMIT 24;
 
 -- Hard role-level guardrails (complemented by per-transaction SET LOCAL statement_timeout)
 ALTER ROLE oltp_app SET statement_timeout = '5s';

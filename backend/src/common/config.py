@@ -28,16 +28,18 @@ class Settings(BaseSettings):
     DATABASE_READ_URL: str = ""
     DATABASE_ADMIN_URL: str = ""
 
-    # Stage 1: Role-separated pool limits & statement timeouts (ms, Postgres only)
-    DB_OLTP_POOL_SIZE: int = 3
-    DB_OLTP_MAX_OVERFLOW: int = 4
+    # Stage 1: Per-role pool limits & statement timeouts (ms, Postgres only).
+    # Unset pool size/overflow fields auto-select SERVERLESS vs long-lived defaults.
+    DB_OLTP_POOL_SIZE: int = 5
+    DB_OLTP_MAX_OVERFLOW: int = 10
     DB_OLTP_STATEMENT_TIMEOUT_MS: int = 5000
-    DB_READ_POOL_SIZE: int = 2
-    DB_READ_MAX_OVERFLOW: int = 2
+    DB_READ_POOL_SIZE: int = 3
+    DB_READ_MAX_OVERFLOW: int = 5
     DB_READ_STATEMENT_TIMEOUT_MS: int = 15000
     DB_ADMIN_POOL_SIZE: int = 2
     DB_ADMIN_MAX_OVERFLOW: int = 2
     DB_ADMIN_STATEMENT_TIMEOUT_MS: int = 15000
+    DB_POOL_TIMEOUT_SECONDS: float = 3.0
 
     # Stage 2: Optional Redis / Upstash REST cache & distributed rate limiting
     REDIS_URL: str = ""
@@ -52,7 +54,8 @@ class Settings(BaseSettings):
     # Housekeeping & Observability
     # None -> auto: True on local/test (immediate consistency), False on serverless (offloaded to /internal/run-jobs).
     SYNC_HOUSEKEEPING_ON_READ: bool | None = None
-    TIMING_HEADERS_ENABLED: bool = True
+    # None -> auto: True in dev/test, False in staging (override explicitly for benchmarks), always False in production.
+    TIMING_HEADERS_ENABLED: bool | None = None
     SLOW_REQUEST_THRESHOLD_MS: int = 500
     SLOW_QUERY_COUNT_THRESHOLD: int = 25
     # None -> auto: True in production (fail closed with 503 if distributed limiter fails), False elsewhere.
@@ -116,6 +119,14 @@ class Settings(BaseSettings):
         return not self.SERVERLESS
 
     @property
+    def timing_headers_enabled(self) -> bool:
+        if self.APP_ENV == "production":
+            return False
+        if self.TIMING_HEADERS_ENABLED is not None:
+            return bool(self.TIMING_HEADERS_ENABLED)
+        return self.APP_ENV in ("dev", "test")
+
+    @property
     def rate_limit_fail_closed(self) -> bool:
         if self.RATE_LIMIT_FAIL_CLOSED is not None:
             return bool(self.RATE_LIMIT_FAIL_CLOSED)
@@ -137,6 +148,30 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_prod_safety(self) -> "Settings":
+        if self.DB_POOL_TIMEOUT_SECONDS <= 0:
+            raise ValueError("DB_POOL_TIMEOUT_SECONDS must be > 0.")
+        pool_defaults = (
+            {
+                "DB_OLTP_POOL_SIZE": 2,
+                "DB_OLTP_MAX_OVERFLOW": 3,
+                "DB_READ_POOL_SIZE": 1,
+                "DB_READ_MAX_OVERFLOW": 1,
+                "DB_ADMIN_POOL_SIZE": 1,
+                "DB_ADMIN_MAX_OVERFLOW": 1,
+            }
+            if self.SERVERLESS
+            else {
+                "DB_OLTP_POOL_SIZE": 5,
+                "DB_OLTP_MAX_OVERFLOW": 10,
+                "DB_READ_POOL_SIZE": 3,
+                "DB_READ_MAX_OVERFLOW": 5,
+                "DB_ADMIN_POOL_SIZE": 2,
+                "DB_ADMIN_MAX_OVERFLOW": 2,
+            }
+        )
+        for field_name, default_val in pool_defaults.items():
+            if field_name not in self.model_fields_set:
+                object.__setattr__(self, field_name, default_val)
         if self.APP_ENV == "production" and self.PAYMENT_GATEWAY == "mock":
             raise ValueError("PAYMENT_GATEWAY='mock' is forbidden in production.")
         if self.APP_ENV in STRICT_ENVS:

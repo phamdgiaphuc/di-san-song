@@ -6,11 +6,13 @@ import anyio
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.auth.models import User
 from src.common import db as db_mod
 from src.common.config import get_settings
 from src.common.errors import AppError
 from src.passport.models import PassportStamp
 from src.passport.service import list_public_reviews
+from src.tour.models import Provider, Tour
 
 from . import vector_store
 from .client import acall_structured, call_structured
@@ -108,26 +110,50 @@ def get_tour_review_summary(
     }
 
 
+def _is_tour_public_eligible(db: Session, tour_id: str) -> bool:
+    return (
+        db.query(Tour.id)
+        .join(Provider, Provider.id == Tour.provider_id)
+        .join(User, User.id == Provider.user_id)
+        .filter(
+            Tour.id == tour_id,
+            Provider.verification_status == "approved",
+            Provider.is_active.is_(True),
+            User.status == "active",
+            User.deleted_at.is_(None),
+            Tour.status == "published",
+            Tour.is_active.is_(True),
+        )
+        .first()
+        is not None
+    )
+
+
 async def aget_tour_review_summary(
-    read_db: Session,
+    read_db: Session | None = None,
     *,
     tour_id: str,
     user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Async singleflight review summary using read_db for reads & primary for cache/usage writes."""
+    """Async singleflight review summary using short-lived read sessions so no pool conn waits on LLM I/O."""
     ensure_enabled()
 
     def _load_meta():
-        eligible_ids = {t.id for t, _ in get_eligible_public_tours(read_db)}
-        if tour_id not in eligible_ids:
-            raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm.")
-        reviews = list_public_reviews(read_db, tour_id=tour_id)
-        count = len(reviews)
-        if count < MIN_REVIEWS_FOR_SUMMARY:
-            return reviews, count, None, None
-        ckey = f"review_summary:{tour_id}:{count}"
-        cached = cache_get(read_db, ckey)
-        return reviews, count, ckey, cached
+        def _do(sess: Session):
+            if not _is_tour_public_eligible(sess, tour_id):
+                raise AppError(404, "NOT_FOUND", "Không tìm thấy trải nghiệm.")
+            reviews = list_public_reviews(sess, tour_id=tour_id)
+            count = len(reviews)
+            if count < MIN_REVIEWS_FOR_SUMMARY:
+                return reviews, count, None, None
+            ckey = f"review_summary:{tour_id}:{count}"
+            cached = cache_get(sess, ckey)
+            return reviews, count, ckey, cached
+
+        if read_db is not None:
+            return _do(read_db)
+        with db_mod.open_read_session() as rdb:
+            return _do(rdb)
 
     reviews, count, ckey, cached = await anyio.to_thread.run_sync(_load_meta)
     if count < MIN_REVIEWS_FOR_SUMMARY:
@@ -270,11 +296,15 @@ def get_passport_recommendations(
 
 
 async def aget_passport_recommendations(
-    read_db: Session,
+    read_db: Session | None = None,
     *,
     user_id: str,
     limit: int = 4,
 ) -> dict[str, Any]:
-    return await anyio.to_thread.run_sync(
-        lambda: get_passport_recommendations(read_db, user_id=user_id, limit=limit)
-    )
+    def _run() -> dict[str, Any]:
+        if read_db is not None:
+            return get_passport_recommendations(read_db, user_id=user_id, limit=limit)
+        with db_mod.open_read_session() as rdb:
+            return get_passport_recommendations(rdb, user_id=user_id, limit=limit)
+
+    return await anyio.to_thread.run_sync(_run)

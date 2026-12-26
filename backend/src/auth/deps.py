@@ -3,12 +3,12 @@ import logging
 from dataclasses import dataclass
 from functools import lru_cache
 
+import anyio
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
 
+from src.common import db as db_mod
 from src.common.config import get_settings
-from src.common.db import get_admin_db, get_db
 from src.common.errors import AppError
 from src.common.rate_limit import rate_limiter
 from src.common.telemetry import get_correlation_id
@@ -18,8 +18,8 @@ security_logger = logging.getLogger("disansong.security")
 from src.security.jwt_tokens import decode_admin_access_token, decode_public_access_token
 from src.tour.models import Provider
 
-from .models import AuthSession, User
-from .service import ADMIN_ROLES, get_user_roles
+from .models import AuthSession, Role, User, UserRole
+from .service import ADMIN_ROLES
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -140,38 +140,63 @@ def check_admin_source_ip(request: Request) -> str:
     return client_ip
 
 
-def get_current_principal(
+def _load_principal_from_db(
+    *, session_id: str, user_id: str, kind: str
+) -> tuple[AuthSession | None, User | None, list[str]]:
+    open_sess = db_mod.open_admin_session if kind == "admin" else db_mod.open_oltp_session
+    with open_sess(mark_route=False) as auth_db:
+        rows = (
+            auth_db.query(AuthSession, User, Role.code)
+            .outerjoin(
+                User,
+                (User.id == AuthSession.user_id)
+                & (User.status == "active")
+                & (User.deleted_at.is_(None)),
+            )
+            .outerjoin(UserRole, UserRole.user_id == User.id)
+            .outerjoin(Role, Role.id == UserRole.role_id)
+            .filter(
+                AuthSession.id == session_id,
+                AuthSession.user_id == user_id,
+                AuthSession.kind == kind,
+                AuthSession.revoked_at.is_(None),
+            )
+            .all()
+        )
+        if not rows:
+            return None, None, []
+        session = rows[0][0]
+        user = rows[0][1]
+        roles = list(dict.fromkeys(r for _, _, r in rows if r is not None))
+        return session, user, roles
+
+
+def _load_provider_by_user(user_id: str) -> Provider | None:
+    with db_mod.open_oltp_session(mark_route=False) as prov_db:
+        return prov_db.query(Provider).filter(Provider.user_id == user_id).first()
+
+
+async def get_current_principal(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
 ) -> AuthPrincipal:
     if not creds or not creds.credentials:
         raise AppError(401, "UNAUTHORIZED", "Vui lòng đăng nhập để tiếp tục.")
     payload = decode_public_access_token(creds.credentials)
     user_id = payload.get("sub")
     session_id = payload.get("sid")
-    session = (
-        db.query(AuthSession)
-        .filter(
-            AuthSession.id == session_id,
-            AuthSession.user_id == user_id,
-            AuthSession.kind == "user",
-            AuthSession.revoked_at.is_(None),
+    session, user, roles = await anyio.to_thread.run_sync(
+        lambda: _load_principal_from_db(
+            session_id=session_id,
+            user_id=user_id,
+            kind="user",
         )
-        .first()
     )
     if not session or ensure_utc(session.expires_at) < utc_now():
         raise AppError(401, "UNAUTHORIZED", "Phiên làm việc đã hết hạn hoặc bị thu hồi.")
-
-    user = (
-        db.query(User)
-        .filter(User.id == user_id, User.status == "active", User.deleted_at.is_(None))
-        .first()
-    )
     if not user:
         raise AppError(401, "UNAUTHORIZED", "Tài khoản không tồn tại hoặc đã bị khóa.")
 
-    roles = get_user_roles(db, user.id)
     return AuthPrincipal(
         user=user,
         roles=roles,
@@ -181,14 +206,13 @@ def get_current_principal(
     )
 
 
-def get_optional_principal(
+async def get_optional_principal(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
 ) -> AuthPrincipal | None:
     if not creds or not creds.credentials:
         return None
-    return get_current_principal(request, creds, db)
+    return await get_current_principal(request, creds)
 
 
 def require_verified_principal(
@@ -219,9 +243,8 @@ def require_customer(principal: AuthPrincipal = Depends(get_current_principal)) 
     return principal
 
 
-def require_provider(
+async def require_provider(
     principal: AuthPrincipal = Depends(get_current_principal),
-    db: Session = Depends(get_db),
 ) -> tuple[AuthPrincipal, Provider]:
     if "provider" not in principal.roles:
         raise AppError(
@@ -235,7 +258,7 @@ def require_provider(
             "NOT_VERIFIED",
             "Vui lòng xác thực tài khoản qua mã OTP trước khi thực hiện thao tác này.",
         )
-    provider = db.query(Provider).filter(Provider.user_id == principal.user.id).first()
+    provider = await anyio.to_thread.run_sync(_load_provider_by_user, principal.user.id)
     if not provider:
         raise AppError(403, "FORBIDDEN", "Không tìm thấy hồ sơ làng nghề cho tài khoản này.")
     if not provider.is_active:
@@ -249,14 +272,13 @@ def require_provider(
     return principal, provider
 
 
-def require_provider_profile(
+async def require_provider_profile(
     principal: AuthPrincipal = Depends(get_current_principal),
-    db: Session = Depends(get_db),
 ) -> tuple[AuthPrincipal, Provider]:
     """Like require_provider but ANY verification status: lets pending/rejected providers read their own status."""
     if "provider" not in principal.roles:
         raise AppError(403, "FORBIDDEN", "Chỉ tài khoản Làng nghề (Provider) mới được phép truy cập.")
-    provider = db.query(Provider).filter(Provider.user_id == principal.user.id).first()
+    provider = await anyio.to_thread.run_sync(_load_provider_by_user, principal.user.id)
     if not provider:
         raise AppError(403, "FORBIDDEN", "Không tìm thấy hồ sơ làng nghề cho tài khoản này.")
     if not provider.is_active:
@@ -264,10 +286,9 @@ def require_provider_profile(
     return principal, provider
 
 
-def get_current_admin(
+async def get_current_admin(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_admin_db),
 ) -> AuthPrincipal:
     client_ip = check_admin_source_ip(request)
     if not creds or not creds.credentials:
@@ -275,15 +296,12 @@ def get_current_admin(
     payload = decode_admin_access_token(creds.credentials)
     user_id = payload.get("sub")
     session_id = payload.get("sid")
-    session = (
-        db.query(AuthSession)
-        .filter(
-            AuthSession.id == session_id,
-            AuthSession.user_id == user_id,
-            AuthSession.kind == "admin",
-            AuthSession.revoked_at.is_(None),
+    session, user, roles = await anyio.to_thread.run_sync(
+        lambda: _load_principal_from_db(
+            session_id=session_id,
+            user_id=user_id,
+            kind="admin",
         )
-        .first()
     )
     if not session or ensure_utc(session.expires_at) < utc_now():
         raise AppError(
@@ -291,16 +309,9 @@ def get_current_admin(
             "UNAUTHORIZED",
             "Phiên Admin đã hết hạn, bị thu hồi hoặc đã có phiên đăng nhập khác.",
         )
-
-    user = (
-        db.query(User)
-        .filter(User.id == user_id, User.status == "active", User.deleted_at.is_(None))
-        .first()
-    )
     if not user:
         raise AppError(401, "UNAUTHORIZED", "Tài khoản Admin không khả dụng.")
 
-    roles = get_user_roles(db, user.id)
     if not any(r in ADMIN_ROLES for r in roles):
         raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền Admin.")
 

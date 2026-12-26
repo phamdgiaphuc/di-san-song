@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -30,6 +31,9 @@ def create_admin_app() -> FastAPI:
     reset_cache()
     settings = get_settings()
     is_strict = settings.APP_ENV in STRICT_ENVS
+    if is_strict:
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("httpcore").setLevel(logging.WARNING)
     app = FastAPI(
         title="Di Sản Sống — Admin API",
         version="1.0.0",
@@ -59,7 +63,7 @@ def create_admin_app() -> FastAPI:
         ],
         expose_headers=(
             ["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"]
-            if not is_strict
+            if getattr(settings, "timing_headers_enabled", False)
             else []
         ),
     )
@@ -77,7 +81,7 @@ def create_admin_app() -> FastAPI:
     app.include_router(admin_router)
 
     @app.get("/health")
-    def health():
+    async def health():
         s = get_settings()
         if s.APP_ENV in STRICT_ENVS:
             return {"status": "ok", "service": "admin-api"}

@@ -1,8 +1,10 @@
 import logging
+import uuid
+from collections import defaultdict
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import case, delete, exists, insert, select, update
 from sqlalchemy.orm import Session
 
 from src.ai.search import refresh_tour_embeddings
@@ -10,8 +12,10 @@ from src.audit.service import write_audit_log
 from src.booking.models import Booking
 from src.booking.state_machine import assert_booking_transition
 from src.common.models import get_config_value
+from src.common.telemetry import get_correlation_id
 from src.common.time_utils import ensure_utc, utc_now
 from src.notification.service import dispatch_due_notifications
+from src.outbox.models import OutboxEvent
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import PassportStamp, Review
 from src.passport.service import refresh_rankings_if_stale
@@ -19,7 +23,7 @@ from src.payment.models import Payment, Refund
 from src.payment.service import finalize_completed_refunds, process_approved_refunds
 from src.tour.deletion import purge_expired_rejected_tours
 from src.tour.models import TourSession
-from src.tour.service import release_seats
+from src.tour.service import _expire_cached_session, release_seats
 
 logger = logging.getLogger(__name__)
 
@@ -82,22 +86,99 @@ def expire_bookings_in_list(db: Session, bookings: list[Booking]) -> int:
 
 
 def sweep_expired_holds(db: Session, *, batch_size: int = 200) -> int:
-    """Atomically expire pending bookings past hold_expires_at in bounded batches."""
+    """Atomically expire pending bookings past hold_expires_at in bounded set-based SQL batches."""
     now = utc_now()
-    candidates = (
-        db.query(Booking)
-        .filter(Booking.status == "pending", Booking.hold_expires_at <= now)
+    limit = max(1, int(batch_size))
+    cand_stmt = (
+        select(Booking.id)
+        .where(Booking.status == "pending", Booking.hold_expires_at <= now)
         .order_by(Booking.hold_expires_at.asc())
-        .limit(max(1, int(batch_size)))
-        .all()
+        .limit(limit)
     )
-    expired_count = 0
-    for b in candidates:
-        if expire_booking_if_past_hold(db, b):
-            expired_count += 1
-    if expired_count:
-        db.flush()
-    return expired_count
+    if db.get_bind().dialect.name == "postgresql":
+        cand_stmt = cand_stmt.with_for_update(skip_locked=True)
+    cand_ids = [row[0] for row in db.execute(cand_stmt).all()]
+    if not cand_ids:
+        return 0
+
+    claimed_rows = db.execute(
+        update(Booking)
+        .where(
+            Booking.id.in_(cand_ids),
+            Booking.status == "pending",
+            Booking.hold_expires_at <= now,
+        )
+        .values(status="expired", updated_at=now)
+        .returning(
+            Booking.id,
+            Booking.session_id,
+            Booking.guest_count,
+            Booking.code,
+            Booking.user_id,
+        )
+        .execution_options(synchronize_session=False)
+    ).all()
+    if not claimed_rows:
+        return 0
+
+    claimed_ids: list[str] = []
+    seats_by_session: dict[str, int] = defaultdict(int)
+    for bid, sid, guests, _bcode, _uid in claimed_rows:
+        claimed_ids.append(bid)
+        key = db.identity_key(Booking, (bid,))
+        cached = db.identity_map.get(key)
+        if cached is not None:
+            db.expire(cached)
+        if sid and guests and guests > 0:
+            seats_by_session[sid] += int(guests)
+
+    if seats_by_session:
+        rel_expr = case(seats_by_session, value=TourSession.id, else_=0)
+        new_booked = case(
+            (TourSession.booked_count > rel_expr, TourSession.booked_count - rel_expr),
+            else_=0,
+        )
+        db.execute(
+            update(TourSession)
+            .where(TourSession.id.in_(list(seats_by_session.keys())))
+            .values(
+                booked_count=new_booked,
+                status=case(
+                    (
+                        (TourSession.status == "full") & (new_booked < TourSession.capacity),
+                        "open",
+                    ),
+                    else_=TourSession.status,
+                ),
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False, skip_catalog_invalidation=True)
+        )
+        for sid in seats_by_session:
+            _expire_cached_session(db, sid)
+
+    db.execute(
+        update(Payment)
+        .where(Payment.booking_id.in_(claimed_ids), Payment.status == "pending")
+        .values(status="failed", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+
+    corr_id = get_correlation_id()
+    outbox_rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "topic": "booking.expired",
+            "payload": {"booking_id": bid, "booking_code": bcode, "user_id": uid},
+            "correlation_id": corr_id,
+            "retry_count": 0,
+            "created_at": now,
+        }
+        for bid, _sid, _guests, bcode, uid in claimed_rows
+    ]
+    db.execute(insert(OutboxEvent).values(outbox_rows))
+    db.flush()
+    return len(claimed_rows)
 
 
 def cleanup_stale_unpaid_bookings(
@@ -112,7 +193,7 @@ def cleanup_stale_unpaid_bookings(
     """Automatically purge abandoned unpaid expired/cancelled bookings with zero financial/audit records.
 
     Strictly preserves ANY booking that was paid, has a refund (including late_payment),
-    has a review, or has a passport stamp.
+    has a review, or has a passport stamp. Uses set-based SQL to avoid N+1 & CCCD decryption.
     """
     retention_hours = (
         int(get_config_value(db, "unpaid_booking_cleanup_hours", 24))
@@ -120,58 +201,46 @@ def cleanup_stale_unpaid_bookings(
         else max(0, int(older_than_hours))
     )
     cutoff = utc_now() - timedelta(hours=retention_hours)
-    candidates = (
-        db.query(Booking)
-        .filter(
+    rows = db.execute(
+        select(Booking.id, Booking.code)
+        .where(
             Booking.status.in_(["expired", "cancelled"]),
             Booking.paid_at.is_(None),
             Booking.refund_amount == 0,
             Booking.updated_at <= cutoff,
+            ~exists(
+                select(1).where(
+                    Payment.booking_id == Booking.id,
+                    Payment.status.in_(["paid", "refunded", "partially_refunded"]),
+                )
+            ),
+            ~exists(select(1).where(Refund.booking_id == Booking.id)),
+            ~exists(select(1).where(Review.booking_id == Booking.id)),
+            ~exists(select(1).where(PassportStamp.booking_id == Booking.id)),
         )
         .order_by(Booking.updated_at.asc())
         .limit(max(1, int(batch_size)))
-        .all()
-    )
+    ).all()
+
     cleaned_codes: list[str] = []
-    if candidates:
-        cand_ids = [b.id for b in candidates]
-        paid_ids = {
-            row[0]
-            for row in db.query(Payment.booking_id)
-            .filter(
-                Payment.booking_id.in_(cand_ids),
-                Payment.status.in_(["paid", "refunded", "partially_refunded"]),
-            )
-            .all()
-        }
-        refund_ids = {
-            row[0]
-            for row in db.query(Refund.booking_id)
-            .filter(Refund.booking_id.in_(cand_ids))
-            .all()
-        }
-        review_ids = {
-            row[0]
-            for row in db.query(Review.booking_id)
-            .filter(Review.booking_id.in_(cand_ids))
-            .all()
-        }
-        stamp_ids = {
-            row[0]
-            for row in db.query(PassportStamp.booking_id)
-            .filter(PassportStamp.booking_id.in_(cand_ids))
-            .all()
-        }
-        protected_ids = paid_ids | refund_ids | review_ids | stamp_ids
-        to_delete = [b for b in candidates if b.id not in protected_ids]
-        if to_delete:
-            del_ids = [b.id for b in to_delete]
-            db.query(Payment).filter(Payment.booking_id.in_(del_ids)).delete(
-                synchronize_session=False
-            )
-            for b in to_delete:
-                cleaned_codes.append(b.code)
-                db.delete(b)
+    if rows:
+        del_ids = [row[0] for row in rows]
+        cleaned_codes = [row[1] for row in rows]
+        db.execute(
+            delete(Payment)
+            .where(Payment.booking_id.in_(del_ids))
+            .execution_options(synchronize_session=False)
+        )
+        db.execute(
+            delete(Booking)
+            .where(Booking.id.in_(del_ids))
+            .execution_options(synchronize_session=False)
+        )
+        for bid in del_ids:
+            key = db.identity_key(Booking, (bid,))
+            cached = db.identity_map.get(key)
+            if cached is not None:
+                db.expunge(cached)
 
     if cleaned_codes:
         write_audit_log(

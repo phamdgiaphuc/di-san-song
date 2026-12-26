@@ -11,6 +11,7 @@ from src.auth.deps import (
     require_customer,
     require_provider,
 )
+from src.common import db as db_mod
 from src.common.config import get_settings
 from src.common.db import get_db
 from src.common.errors import AppError
@@ -115,35 +116,39 @@ def get_booking_detail(
 
 
 @router.post("/api/v1/bookings", status_code=201)
-def post_booking(
+async def post_booking(
     body: CreateBookingRequest,
     request: Request,
     response: Response,
     principal: AuthPrincipal = Depends(require_customer),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    db: Session = Depends(get_db),
 ):
     client_ip = extract_client_ip(request)
-    rate_limiter.hit(
+    await rate_limiter.ahit(
         f"bk_create:{principal.user.id}",
         limit=15,
         window_seconds=60,
         message="Bạn gửi yêu cầu đặt chỗ quá nhanh. Vui lòng thử lại sau giây lát.",
     )
-    rate_limiter.hit(
+    await rate_limiter.ahit(
         f"bk_create_ip:{client_ip}",
         limit=30,
         window_seconds=60,
         message="Quá nhiều yêu cầu đặt chỗ từ địa chỉ IP này. Vui lòng thử lại sau giây lát.",
     )
-    ensure_booking_schema(db.get_bind())
     idem = (idempotency_key or "").strip() or f"auto-{uuid.uuid4().hex}"
-    booking_out, is_replay = create_booking(
-        db,
-        user_id=principal.user.id,
-        idempotency_key=idem,
-        body=body,
-    )
+
+    def _run() -> tuple[dict, bool]:
+        with db_mod.open_oltp_session() as db:
+            ensure_booking_schema(db.get_bind())
+            return create_booking(
+                db,
+                user_id=principal.user.id,
+                idempotency_key=idem,
+                body=body,
+            )
+
+    booking_out, is_replay = await anyio.to_thread.run_sync(_run)
     if is_replay:
         response.status_code = 200
     return {"booking": booking_out, "idempotent_replay": is_replay}
@@ -295,7 +300,7 @@ def post_demo_pay_booking(
 
 
 @router.get("/api/v1/checkin/keys")
-def checkin_public_keys():
+async def checkin_public_keys():
     return get_public_checkin_keys()
 
 
@@ -379,26 +384,22 @@ WEBHOOK_RATE_WINDOW_SECONDS = 60
 async def payment_webhook(
     request: Request,
     x_webhook_signature: str | None = Header(default=None, alias="X-Webhook-Signature"),
-    db: Session = Depends(get_db),
 ):
     client_ip = extract_client_ip(request)
     invalid_key = f"webhook_invalid_sig:{client_ip}"
 
-    def _check_limits() -> None:
-        rate_limiter.check(
-            invalid_key,
-            limit=WEBHOOK_INVALID_SIG_LIMIT,
-            window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
-            message="Quá nhiều yêu cầu webhook sai chữ ký. Vui lòng thử lại sau.",
-        )
-        rate_limiter.hit(
-            f"webhook_ip:{client_ip}",
-            limit=WEBHOOK_RATE_LIMIT,
-            window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
-            message="Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.",
-        )
-
-    await anyio.to_thread.run_sync(_check_limits)
+    await rate_limiter.acheck(
+        invalid_key,
+        limit=WEBHOOK_INVALID_SIG_LIMIT,
+        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu webhook sai chữ ký. Vui lòng thử lại sau.",
+    )
+    await rate_limiter.ahit(
+        f"webhook_ip:{client_ip}",
+        limit=WEBHOOK_RATE_LIMIT,
+        window_seconds=WEBHOOK_RATE_WINDOW_SECONDS,
+        message="Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.",
+    )
 
     content_len_hdr = request.headers.get("content-length")
     if content_len_hdr:
@@ -426,18 +427,19 @@ async def payment_webhook(
     raw_body = b"".join(chunks)
 
     def _process() -> dict:
-        try:
+        with db_mod.open_oltp_session() as db:
             return handle_payment_webhook(
                 db,
                 signature=x_webhook_signature,
                 raw_body=raw_body,
             )
-        except AppError as exc:
-            if exc.status_code == 401:
-                rate_limiter.record(invalid_key, window_seconds=WEBHOOK_RATE_WINDOW_SECONDS)
-            raise
 
-    return await anyio.to_thread.run_sync(_process)
+    try:
+        return await anyio.to_thread.run_sync(_process)
+    except AppError as exc:
+        if exc.status_code == 401:
+            await rate_limiter.arecord(invalid_key, window_seconds=WEBHOOK_RATE_WINDOW_SECONDS)
+        raise
 
 
 @dev_router.get("/api/v1/dev/mock-gateway/{order_ref}")

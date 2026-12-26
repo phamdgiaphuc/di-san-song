@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
+import anyio
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -24,8 +25,9 @@ from src.common.cache import (
     cache_store,
     reset_cache,
 )
+from src.common import db as db_mod
 from src.common.config import STRICT_ENVS, get_settings
-from src.common.db import SessionLocal, get_db, get_db_topology_info, get_read_db, init_db
+from src.common.db import SessionLocal, get_db_topology_info, get_read_db, init_db
 from src.common.errors import AppError, register_exception_handlers
 from src.common.rate_limit import rate_limiter, reset_rate_limiter
 from src.common.security_headers import register_security_headers_middleware
@@ -85,6 +87,9 @@ def create_public_app() -> FastAPI:
     reset_cache()
     settings = get_settings()
     is_strict = settings.APP_ENV in STRICT_ENVS
+    if is_strict:
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("httpcore").setLevel(logging.WARNING)
     if settings.APP_ENV == "production" and settings.SERVERLESS and not cache_store.is_distributed:
         logger.warning(
             "Running SERVERLESS production without Redis/Upstash: cache and rate limiter are per-instance only!"
@@ -118,7 +123,7 @@ def create_public_app() -> FastAPI:
         ],
         expose_headers=(
             ["Server-Timing", "X-DB-Queries", "X-DB-Time-Ms", "X-Cache", "X-DB-Route"]
-            if not is_strict
+            if getattr(settings, "timing_headers_enabled", False)
             else []
         ),
     )
@@ -138,10 +143,9 @@ def create_public_app() -> FastAPI:
         app.include_router(booking_dev_router)
 
     @app.post("/internal/run-jobs")
-    def run_jobs(
+    async def run_jobs(
         request: Request,
         x_jobs_secret: str | None = Header(default=None),
-        db: Session = Depends(get_db),
     ):
         """External trigger replacing the in-process scheduler on serverless.
 
@@ -150,13 +154,13 @@ def create_public_app() -> FastAPI:
         """
         client_ip = extract_client_ip(request)
         try:
-            rate_limiter.check(
+            await rate_limiter.acheck(
                 f"internal_jobs_invalid:{client_ip}",
                 limit=5,
                 window_seconds=300,
                 message="Quá nhiều yêu cầu khóa scheduler không hợp lệ.",
             )
-            rate_limiter.hit(
+            await rate_limiter.ahit(
                 f"internal_jobs:{client_ip}",
                 limit=10,
                 window_seconds=60,
@@ -169,25 +173,30 @@ def create_public_app() -> FastAPI:
         if not settings.JOBS_SECRET:
             raise HTTPException(503, "JOBS_SECRET is not configured")
         if not x_jobs_secret or not hmac.compare_digest(x_jobs_secret, settings.JOBS_SECRET):
-            rate_limiter.record(f"internal_jobs_invalid:{client_ip}", window_seconds=300)
+            await rate_limiter.arecord(f"internal_jobs_invalid:{client_ip}", window_seconds=300)
             security_logger.warning(
                 "security_event action=JOBS_SECRET_INVALID ip=%s", client_ip
             )
             raise HTTPException(401, "invalid jobs secret")
-        # Serialize concurrent pings: transaction-scoped advisory lock works on
-        # Postgres/PgBouncer and is released by the commit inside run_all_jobs.
-        ensure_ai_schema(db.get_bind())
-        if db.get_bind().dialect.name == "postgresql":
-            acquired = db.execute(
-                text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
-            ).scalar()
-            if not acquired:
-                db.rollback()
-                return {"status": "skipped", "reason": "jobs already running"}
-        result = run_all_jobs(db)
-        pgvector_enabled = has_pgvector_column(db)
-        logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
-        return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
+
+        def _execute_jobs() -> dict:
+            # Serialize concurrent pings: transaction-scoped advisory lock works on
+            # Postgres/PgBouncer and is released by the commit inside run_all_jobs.
+            with db_mod.open_oltp_session() as db:
+                ensure_ai_schema(db.get_bind())
+                if db.get_bind().dialect.name == "postgresql":
+                    acquired = db.execute(
+                        text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
+                    ).scalar()
+                    if not acquired:
+                        db.rollback()
+                        return {"status": "skipped", "reason": "jobs already running"}
+                result = run_all_jobs(db)
+                pgvector_enabled = has_pgvector_column(db)
+                logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
+                return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
+
+        return await anyio.to_thread.run_sync(_execute_jobs)
 
     @app.get("/api/v1/bootstrap")
     def get_public_bootstrap(
@@ -290,7 +299,7 @@ def create_public_app() -> FastAPI:
         )
 
     @app.get("/")
-    def root():
+    async def root():
         payload = {
             "status": "ok",
             "service": "public-api",
@@ -301,7 +310,7 @@ def create_public_app() -> FastAPI:
         return payload
 
     @app.get("/health")
-    def health():
+    async def health():
         s = get_settings()
         if s.APP_ENV in STRICT_ENVS:
             return {"status": "ok", "service": "public-api"}

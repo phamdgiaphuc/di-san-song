@@ -652,10 +652,7 @@ def _run_tool_loop(
 
 
 def _open_read_session() -> Session:
-    read_factory = db_mod._ensure_read_session_factory()
-    if read_factory is not None:
-        return read_factory()
-    return db_mod.SessionLocal()
+    return db_mod.open_read_session(mark_route=False)
 
 
 async def _aexecute_tool(

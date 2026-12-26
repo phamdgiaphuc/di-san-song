@@ -272,8 +272,7 @@ async def asemantic_search_tours(
 
         if read_db is not None:
             return _do(read_db)
-        read_factory = db_mod._ensure_read_session_factory() or db_mod.SessionLocal
-        with read_factory() as rdb:
+        with db_mod.open_read_session() as rdb:
             return _do(rdb)
 
     eligible, cleaned_q, ckey, cached_vec = await anyio.to_thread.run_sync(_prepare)
@@ -326,8 +325,7 @@ async def asemantic_search_tours(
                 allowed_tour_ids=allowed_ids,
                 model=s.AI_EMBED_MODEL,
             )
-        read_factory = db_mod._ensure_read_session_factory() or db_mod.SessionLocal
-        with read_factory() as rdb:
+        with db_mod.open_read_session() as rdb:
             return vector_store.nearest(
                 rdb,
                 q_vec,

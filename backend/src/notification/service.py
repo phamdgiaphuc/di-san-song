@@ -84,6 +84,9 @@ def handle_outbox_notification_event(
         )
 
 
+handle_outbox_notification_event._is_default_outbox_handler = True  # type: ignore[attr-defined]
+
+
 def cancel_booking_reminders(db: Session, booking_id: str) -> None:
     """Immediately drop pending 24h reminders when a booking is no longer active."""
     (
