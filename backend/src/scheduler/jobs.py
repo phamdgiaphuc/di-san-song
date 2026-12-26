@@ -295,6 +295,7 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
     eligible_sessions = [
         sess for sess in ended_sessions if ensure_utc(sess.end_at) + checkin_grace < now
     ]
+    cutoff = now - timedelta(hours=24)
     if eligible_sessions:
         eligible_ids = [sess.id for sess in eligible_sessions]
         claim = db.execute(
@@ -309,7 +310,6 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
         no_show_cnt = int(claim.rowcount or 0)
 
         # A provider who forgets to press "complete" must not leave the guest without a stamp.
-        cutoff = now - timedelta(hours=24)
         overdue_ids = [s.id for s in eligible_sessions if ensure_utc(s.end_at) < cutoff]
         if overdue_ids:
             for booking in (
@@ -353,6 +353,47 @@ def update_session_lifecycle(db: Session) -> dict[str, int]:
                 if sess.id not in sessions_with_active:
                     sess.status = "done"
                     done_cnt += 1
+
+    # Also settle historical bookings via snapshot slot_end_at (e.g. after their TourSession was rescheduled).
+    snap_no_show = db.execute(
+        update(Booking)
+        .where(
+            Booking.status == "confirmed",
+            Booking.slot_end_at.is_not(None),
+            Booking.slot_end_at < now - checkin_grace,
+        )
+        .values(status="no_show", updated_at=now)
+        .execution_options(synchronize_session="fetch")
+    )
+    no_show_cnt += int(snap_no_show.rowcount or 0)
+
+    for booking in (
+        db.query(Booking)
+        .filter(
+            Booking.status == "checked_in",
+            Booking.slot_end_at.is_not(None),
+            Booking.slot_end_at < cutoff,
+        )
+        .all()
+    ):
+        claimed = db.execute(
+            update(Booking)
+            .where(Booking.id == booking.id, Booking.status == "checked_in")
+            .values(status="completed", completed_at=now, updated_at=now)
+            .execution_options(synchronize_session="fetch")
+        )
+        if claimed.rowcount == 1:
+            enqueue_event(
+                db,
+                topic="booking.completed",
+                payload={
+                    "booking_id": booking.id,
+                    "booking_code": booking.code,
+                    "user_id": booking.user_id,
+                    "provider_id": booking.provider_id,
+                    "tour_id": booking.tour_id,
+                },
+            )
 
     db.flush()
     return {"closed": closed_cnt, "no_show": no_show_cnt, "done": done_cnt}

@@ -503,6 +503,17 @@ def admin_user_action(
         )
         for bk in active_user_bookings:
             sess = user_session_map.get(bk.session_id)
+            rescheduled_forward = (
+                sess is not None
+                and bk.slot_start_at is not None
+                and ensure_utc(sess.start_at) > ensure_utc(bk.slot_start_at)
+            )
+            eff_end = (
+                bk.slot_end_at
+                if (rescheduled_forward or sess is None) and bk.slot_end_at is not None
+                else (sess.end_at if sess is not None else None)
+            )
+            on_live_cycle = sess is not None and not rescheduled_forward
             if bk.status == "pending":
                 claim = db.execute(
                     update(Booking)
@@ -519,7 +530,8 @@ def admin_user_action(
                 if claim.rowcount != 1:
                     continue
                 db.refresh(bk)
-                release_seats(db, bk.session_id, bk.guest_count)
+                if on_live_cycle:
+                    release_seats(db, bk.session_id, bk.guest_count)
                 pending_pay = (
                     db.query(Payment)
                     .filter(Payment.booking_id == bk.id, Payment.status == "pending")
@@ -529,7 +541,7 @@ def admin_user_action(
                     pending_pay.status = "failed"
                 cancelled_bookings += 1
             elif bk.status == "confirmed" and (
-                sess is None or ensure_utc(sess.end_at) > now
+                eff_end is None or ensure_utc(eff_end) > now
             ):
                 claim = db.execute(
                     update(Booking)
@@ -547,7 +559,8 @@ def admin_user_action(
                 if claim.rowcount != 1:
                     continue
                 db.refresh(bk)
-                release_seats(db, bk.session_id, bk.guest_count)
+                if on_live_cycle:
+                    release_seats(db, bk.session_id, bk.guest_count)
                 paid_pay = (
                     db.query(Payment)
                     .filter(Payment.booking_id == bk.id, Payment.status == "paid")
@@ -715,7 +728,17 @@ def admin_confirm_booking_payment(
     if not tour or not tour_honors_holds(db, tour):
         raise AppError(409, "BAD_STATE", "Tour không còn hoạt động nên không thể xác nhận đơn.")
     slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if not slot or slot.status == "cancelled" or ensure_utc(slot.start_at) <= now:
+    rescheduled_forward = (
+        slot is not None
+        and booking.slot_start_at is not None
+        and ensure_utc(slot.start_at) > ensure_utc(booking.slot_start_at)
+    )
+    eff_slot_start = (
+        ensure_utc(booking.slot_start_at)
+        if rescheduled_forward or (slot is None and booking.slot_start_at is not None)
+        else (ensure_utc(slot.start_at) if slot is not None else None)
+    )
+    if not slot or slot.status == "cancelled" or (eff_slot_start is not None and eff_slot_start <= now):
         raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu hoặc đã bị hủy.")
 
     payment = (

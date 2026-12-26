@@ -44,7 +44,12 @@ from src.scheduler.jobs import run_all_jobs
 from src.seed import seed_if_dev
 from src.tour.models import Provider, Tour, TourSession
 from src.tour.router import router as tour_router
-from src.tour.service import serialize_provider, serialize_session, serialize_tour
+from src.tour.service import (
+    get_provider_stamp_stats_map,
+    serialize_provider,
+    serialize_session,
+    serialize_tour,
+)
 
 
 def _run_scheduler_tick() -> None:
@@ -223,7 +228,11 @@ def create_public_app() -> FastAPI:
                     .all()
                 )
                 approved_ids = {p.id for p in providers}
-                serialized_providers = {p.id: serialize_provider(p) for p in providers}
+                stamp_map = get_provider_stamp_stats_map(db, approved_ids)
+                serialized_providers = {
+                    p.id: serialize_provider(p, stamp_stats=stamp_map.get(p.id))
+                    for p in providers
+                }
 
                 tours = (
                     db.query(Tour)

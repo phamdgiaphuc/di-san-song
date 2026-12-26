@@ -215,44 +215,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadForUser]
   );
 
-  const refreshUserDataOnly = useCallback(async (user: User | null) => {
-    if (!user) return;
-    if (user.role === 'customer') {
-      const [bkRes, ppRes] = await Promise.all([
-        apiFetch('/api/v1/bookings/me'),
-        apiFetch('/api/v1/passport/me'),
-      ]);
-      const bookings = (bkRes.bookings || []).map(mapBooking);
-      const passport = mapPassportSummary(ppRes);
-      setData((prev) => ({ ...prev, bookings, passport }));
-    } else if (user.role === 'provider') {
-      const provBkRes = await apiFetch('/api/v1/provider/bookings').catch((err) => {
-        if (err instanceof ApiError && err.status === 403) {
-          return { bookings: [] };
-        }
-        throw err;
-      });
-      const bookings = (provBkRes.bookings || []).map(mapBooking);
-      setData((prev) => ({ ...prev, bookings }));
-    }
-  }, []);
-
-  const refreshTourSlots = useCallback(async (tourId: string) => {
-    try {
-      const res = await apiFetch(
-        `/api/v1/tours/${encodeURIComponent(tourId)}/slots?fresh=1`,
-        { skipAuth: true }
-      );
-      const nextTourSlots: TourSlot[] = (res.slots || []).map(mapSlot);
-      setData((prev) => ({
-        ...prev,
-        slots: [...prev.slots.filter((s) => s.tourId !== tourId), ...nextTourSlots],
-      }));
-    } catch {
-      // ignore if slots endpoint unavailable or tour removed
-    }
-  }, []);
-
   const loadProviderOverlay = useCallback(async () => {
     const [provMeRes, provBkRes] = await Promise.all([
       apiFetch('/api/v1/provider/me'),
@@ -283,6 +245,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       slots: [...mySlots, ...prev.slots.filter((s) => !mySlotIds.has(s.id))],
       bookings,
     }));
+  }, []);
+
+  const refreshUserDataOnly = useCallback(async (user: User | null) => {
+    if (!user) return;
+    if (user.role === 'customer') {
+      const [bkRes, ppRes] = await Promise.all([
+        apiFetch('/api/v1/bookings/me'),
+        apiFetch('/api/v1/passport/me'),
+      ]);
+      const bookings = (bkRes.bookings || []).map(mapBooking);
+      const passport = mapPassportSummary(ppRes);
+      setData((prev) => ({ ...prev, bookings, passport }));
+    } else if (user.role === 'provider') {
+      await loadProviderOverlay();
+    }
+  }, [loadProviderOverlay]);
+
+  const refreshTourSlots = useCallback(async (tourId: string) => {
+    try {
+      const res = await apiFetch(
+        `/api/v1/tours/${encodeURIComponent(tourId)}/slots?fresh=1`,
+        { skipAuth: true }
+      );
+      const nextTourSlots: TourSlot[] = (res.slots || []).map(mapSlot);
+      setData((prev) => ({
+        ...prev,
+        slots: [...prev.slots.filter((s) => s.tourId !== tourId), ...nextTourSlots],
+      }));
+    } catch {
+      // ignore if slots endpoint unavailable or tour removed
+    }
   }, []);
 
   const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);

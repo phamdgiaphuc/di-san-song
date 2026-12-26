@@ -673,7 +673,7 @@ export function getVnDateString(offsetDays = 0): string {
 }
 
 export const PROVIDER_OPEN_SLOT_POLICY_NOTICE =
-  'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa được thông tin của suất này nếu suất hết hạn và không có người đặt suất này!';
+  'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa thông tin của suất này khi suất hết hạn mà chưa có người đặt hoặc khi suất đã hoàn thành!';
 
 export function isSlotExpired(
   slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime'>,
@@ -682,12 +682,47 @@ export function isSlotExpired(
   return parseSlotStartDate(slot).getTime() <= now.getTime();
 }
 
-export function canProviderEditExpiredSlot(
-  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
-  now: Date = new Date()
+export function parseSlotEndDate(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime'>,
+  durationMinutes = 120
+): Date {
+  if (slot.endAt) {
+    const parsedEnd = new Date(slot.endAt);
+    if (!Number.isNaN(parsedEnd.getTime())) {
+      return parsedEnd;
+    }
+  }
+  const start = parseSlotStartDate(slot);
+  return new Date(start.getTime() + Math.max(1, durationMinutes) * 60 * 1000);
+}
+
+export function isSlotEnded(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime'>,
+  now: Date = new Date(),
+  durationMinutes = 120
+): boolean {
+  return parseSlotEndDate(slot, durationMinutes).getTime() <= now.getTime();
+}
+
+export function isSlotCompleted(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
+  now: Date = new Date(),
+  durationMinutes = 120
 ): boolean {
   if (slot.status === 'cancelled') return false;
-  return isSlotExpired(slot, now) && slot.bookedSeats === 0;
+  return slot.bookedSeats > 0 && isSlotEnded(slot, now, durationMinutes);
+}
+
+export function canProviderEditExpiredSlot(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
+  now: Date = new Date(),
+  durationMinutes = 120
+): boolean {
+  if (slot.status === 'cancelled') return false;
+  if (slot.bookedSeats === 0) {
+    return isSlotExpired(slot, now);
+  }
+  return isSlotEnded(slot, now, durationMinutes);
 }
 
 export function canProviderToggleSlotLock(
@@ -731,15 +766,16 @@ export function getDefaultRescheduleSlotDateTime(
 }
 
 export function validateProviderSlotReschedule(
-  slot: Pick<TourSlot, 'startAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime' | 'bookedSeats' | 'status'>,
   newDate: string,
   newStartTime: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  durationMinutes = 120
 ): { valid: boolean; error?: string } {
-  if (!canProviderEditExpiredSlot(slot, now)) {
+  if (!canProviderEditExpiredSlot(slot, now, durationMinutes)) {
     return {
       valid: false,
-      error: 'Chỉ có thể dời lịch khi suất đã tới thời gian bắt đầu và không có người đặt.',
+      error: 'Chỉ có thể dời lịch khi suất hết hạn chưa có khách hoặc suất đã hoàn thành.',
     };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate) || !/^\d{2}:\d{2}$/.test(newStartTime)) {

@@ -24,6 +24,8 @@ export function SessionCheckInPanel({
       const slotBookings = bookings.filter(
         (b) =>
           b.slotId === slot.id &&
+          (!b.slotDate || b.slotDate === slot.date) &&
+          (!b.slotStartTime || b.slotStartTime === slot.startTime) &&
           (b.status === 'confirmed' ||
             b.status === 'checked_in' ||
             b.status === 'completed')

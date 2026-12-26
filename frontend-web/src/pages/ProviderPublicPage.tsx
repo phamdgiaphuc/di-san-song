@@ -7,16 +7,20 @@ import {
   Compass,
   Heart,
   MapPin,
+  PackageCheck,
   Phone,
   Share2,
   Sparkles,
   Stamp,
   Star,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
+import type { CraftDeliveryStatus } from '../types/domain';
 import { formatVND } from '../utils/business';
+import { CRAFT_DELIVERY_LABELS } from '../utils/workflow';
 import {
   CraftGlyph,
   CraftImage,
@@ -46,7 +50,7 @@ export function ProviderPublicPage({
   providerId: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, loading, error, refreshAll } = useApp();
+  const { data, currentUser, currentProvider, loading, error, refreshAll } = useApp();
   const [activeTab, setActiveTab] = useState<ProfileTab>('about');
   const [interactMsg, setInteractMsg] = useState<{
     tone: 'success' | 'info' | 'error';
@@ -54,19 +58,81 @@ export function ProviderPublicPage({
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const provider = data.providers.find((p) => p.id === providerId);
+  const isProviderRole = currentUser?.role === 'provider';
+  const isOwnProvider = isProviderRole && currentProvider?.id === providerId;
+
+  const provider =
+    (isOwnProvider && currentProvider) || data.providers.find((p) => p.id === providerId);
   const entry = data.leaderboard.find((e) => e.provider.id === providerId);
-  const providerTours = useMemo(
+  const allWorkshopTours = useMemo(
     () =>
       data.tours.filter(
-        (t) => t.providerId === providerId && t.isActive && t.status === 'published'
+        (t) => t.providerId === providerId && t.status !== 'deleted'
       ),
     [data.tours, providerId]
+  );
+  const providerTours = useMemo(
+    () =>
+      allWorkshopTours.filter((t) => t.isActive && t.status === 'published'),
+    [allWorkshopTours]
   );
   const providerReviews = useMemo(
     () => data.reviews.filter((r) => r.providerId === providerId),
     [data.reviews, providerId]
   );
+  const providerBookings = useMemo(
+    () =>
+      isOwnProvider
+        ? data.bookings.filter((b) => b.providerId === providerId)
+        : [],
+    [data.bookings, isOwnProvider, providerId]
+  );
+  const craftBookings = useMemo(
+    () =>
+      providerBookings.filter(
+        (b) => b.status === 'checked_in' || b.status === 'completed'
+      ),
+    [providerBookings]
+  );
+  const checkedInAwaitingStampCount = useMemo(
+    () => providerBookings.filter((b) => b.status === 'checked_in').length,
+    [providerBookings]
+  );
+  const stampMetrics = useMemo(() => {
+    const completedBookings = craftBookings.filter((b) => b.status === 'completed');
+    const fallbackTotal = completedBookings.length;
+    const fallbackDistinct = new Set(completedBookings.map((b) => b.visitorId)).size;
+    return {
+      stampedVisitorsCount:
+        typeof provider?.stampedVisitorsCount === 'number'
+          ? provider.stampedVisitorsCount
+          : fallbackDistinct,
+      totalStampsIssued:
+        typeof provider?.totalStampsIssued === 'number'
+          ? provider.totalStampsIssued
+          : fallbackTotal,
+    };
+  }, [craftBookings, provider?.stampedVisitorsCount, provider?.totalStampsIssued]);
+  const craftStatusCounts = useMemo<Record<CraftDeliveryStatus, number>>(() => {
+    const base: Record<CraftDeliveryStatus, number> = {
+      none: 0,
+      crafting: 0,
+      ready_pickup: 0,
+      shipped: 0,
+      delivered: 0,
+    };
+    if (provider?.craftStatusCounts) {
+      for (const k of Object.keys(base) as CraftDeliveryStatus[]) {
+        base[k] = Number(provider.craftStatusCounts[k] ?? 0);
+      }
+      return base;
+    }
+    for (const bk of craftBookings) {
+      const st = (bk.craftStatus || 'none') as CraftDeliveryStatus;
+      if (st in base) base[st] += 1;
+    }
+    return base;
+  }, [craftBookings, provider?.craftStatusCounts]);
 
   const avgRating = useMemo(() => {
     if (providerReviews.length > 0) {
@@ -79,28 +145,56 @@ export function ProviderPublicPage({
   }, [providerReviews, entry]);
 
   const addonsShowcase = useMemo(() => {
+    const sourceTours = isOwnProvider ? allWorkshopTours : providerTours;
     const items: Array<{
       id: string;
+      addonId: string;
       tourId: string;
       tourTitle: string;
       name: string;
       price: number;
       description?: string;
+      orderCount: number;
+      inProgressCount: number;
+      completedCount: number;
     }> = [];
-    for (const tour of providerTours) {
+    for (const tour of sourceTours) {
       for (const addon of tour.addons || []) {
+        let orderCount = 0;
+        let inProgressCount = 0;
+        let completedCount = 0;
+        if (isOwnProvider) {
+          for (const bk of craftBookings) {
+            if (bk.tourId !== tour.id) continue;
+            const matched = (bk.selectedAddons || []).some(
+              (a) => a.id === addon.id || a.name === addon.name
+            );
+            if (!matched) continue;
+            orderCount += 1;
+            const st = bk.craftStatus || 'none';
+            if (st === 'delivered' || st === 'none') {
+              completedCount += 1;
+            } else {
+              inProgressCount += 1;
+            }
+          }
+        }
         items.push({
           id: `${tour.id}-${addon.id}`,
+          addonId: addon.id,
           tourId: tour.id,
           tourTitle: tour.title,
           name: addon.name,
           price: addon.price,
           description: addon.description,
+          orderCount,
+          inProgressCount,
+          completedCount,
         });
       }
     }
     return items;
-  }, [providerTours]);
+  }, [allWorkshopTours, craftBookings, isOwnProvider, providerTours]);
 
   const highlightsList = useMemo(() => {
     const set = new Set<string>();
@@ -194,7 +288,12 @@ export function ProviderPublicPage({
   const tabs: Array<{ id: ProfileTab; label: string; count?: number }> = [
     { id: 'about', label: 'Giới thiệu' },
     { id: 'experiences', label: 'Trải nghiệm', count: providerTours.length },
-    { id: 'seal', label: 'Ấn triện & Sản phẩm' },
+    {
+      id: 'seal',
+      label: isProviderRole
+        ? 'Xem số lượng ấn triện & tiến độ sản phẩm'
+        : 'Ấn triện & Sản phẩm',
+    },
     { id: 'reviews', label: 'Đánh giá', count: providerReviews.length },
   ];
 
@@ -371,6 +470,7 @@ export function ProviderPublicPage({
               return (
                 <button
                   key={tab.id}
+                  id={`village-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
@@ -407,7 +507,11 @@ export function ProviderPublicPage({
 
         {/* Tab Panels */}
         {activeTab === 'about' && (
-          <div className="space-y-10 tab-enter">
+          <div
+            role="tabpanel"
+            aria-labelledby="village-tab-about"
+            className="space-y-10 tab-enter"
+          >
             {/* Editorial Story + Seal Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-8 space-y-5">
@@ -437,22 +541,36 @@ export function ProviderPublicPage({
                 )}
 
                 <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="primary"
-                    size="md"
-                    rightIcon={<ArrowRight className="w-4 h-4" />}
-                    onClick={() => setActiveTab('experiences')}
-                  >
-                    Khám phá
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="md"
-                    leftIcon={<Stamp className="w-4 h-4 text-accent" />}
-                    onClick={() => setActiveTab('seal')}
-                  >
-                    Xem ấn triện làng nghề
-                  </Button>
+                  {isProviderRole ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      leftIcon={<Stamp className="w-4 h-4" aria-hidden="true" />}
+                      rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                      onClick={() => setActiveTab('seal')}
+                    >
+                      Xem số lượng ấn triện &amp; tiến độ sản phẩm
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        rightIcon={<ArrowRight className="w-4 h-4" />}
+                        onClick={() => setActiveTab('experiences')}
+                      >
+                        Khám phá
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="md"
+                        leftIcon={<Stamp className="w-4 h-4 text-accent" />}
+                        onClick={() => setActiveTab('seal')}
+                      >
+                        Xem ấn triện làng nghề
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -542,11 +660,17 @@ export function ProviderPublicPage({
         )}
 
         {activeTab === 'experiences' && (
-          <section className="space-y-5 tab-enter">
+          <section
+            role="tabpanel"
+            aria-labelledby="village-tab-experiences"
+            className="space-y-5 tab-enter"
+          >
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-moss">
-                  Đặt lịch trực tiếp cùng nghệ nhân
+                  {isProviderRole
+                    ? 'Danh sách trải nghiệm công khai của xưởng'
+                    : 'Đặt lịch trực tiếp cùng nghệ nhân'}
                 </p>
                 <h2 className="mt-1 font-display font-bold text-2xl sm:text-3xl text-ink">
                   Trải nghiệm đang mở ({providerTours.length})
@@ -558,11 +682,21 @@ export function ProviderPublicPage({
               <EmptyState
                 icon={<Compass className="w-6 h-6" />}
                 title="Chưa có suất trải nghiệm đang mở"
-                description="Xưởng hiện đang chuẩn bị lịch mở suất mới. Bạn có thể theo dõi xưởng hoặc khám phá các làng nghề khác."
+                description={
+                  isOwnProvider
+                    ? 'Xưởng hiện chưa có trải nghiệm đang phát hành. Hãy vào khu vực quản lý để tạo hoặc mở lịch suất.'
+                    : 'Xưởng hiện đang chuẩn bị lịch mở suất mới. Bạn có thể theo dõi xưởng hoặc khám phá các làng nghề khác.'
+                }
                 action={
-                  <Button variant="primary" onClick={() => onNavigate('/tours')}>
-                    Khám phá trải nghiệm khác
-                  </Button>
+                  isOwnProvider ? (
+                    <Button variant="primary" onClick={() => onNavigate('/provider')}>
+                      Quản lý Tour &amp; Lịch suất
+                    </Button>
+                  ) : !isProviderRole ? (
+                    <Button variant="primary" onClick={() => onNavigate('/tours')}>
+                      Khám phá trải nghiệm khác
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -591,122 +725,515 @@ export function ProviderPublicPage({
         )}
 
         {activeTab === 'seal' && (
-          <section className="space-y-8 tab-enter">
-            {/* Heritage Stamp Showcase */}
-            <Card tone="cream" padding="lg" className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-              <div className="md:col-span-4 flex flex-col items-center">
-                <HeritageStampSeal
-                  title={provider.stampTitle}
-                  location={provider.stampLocation}
-                  size="lg"
-                  tilted
-                />
-                <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
-                  <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Ấn triện Hộ chiếu Di sản</span>
-                </span>
-              </div>
+          <section
+            role="tabpanel"
+            aria-labelledby="village-tab-seal"
+            className="space-y-8 tab-enter"
+          >
+            {isProviderRole ? (
+              <>
+                {/* Provider Section A: Seal Count & Tourist Stamp Metrics */}
+                <Card tone="cream" padding="lg" className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+                  <div className="md:col-span-4 flex flex-col items-center">
+                    <HeritageStampSeal
+                      title={provider.stampTitle}
+                      location={provider.stampLocation}
+                      size="lg"
+                      tilted
+                    />
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
+                      <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Ấn triện định danh làng nghề</span>
+                    </span>
+                  </div>
 
-              <div className="md:col-span-8 space-y-3">
-                <p className="eyebrow-pill">Con dấu định danh</p>
-                <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink">
-                  Ấn &ldquo;{provider.stampTitle}&rdquo; — {provider.stampLocation}
-                </h2>
-                <p className="text-sm sm:text-base text-ink-body leading-relaxed">
-                  Mỗi khi bạn hoàn thành trải nghiệm và check-in bằng mã QR tại xưởng{' '}
-                  <strong>{provider.name}</strong>, hệ thống tự động đóng con dấu chính thức này vào Hộ chiếu Di sản của bạn để tích lũy cấp độ và mở khóa ưu đãi.
-                </p>
-                <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setActiveTab('experiences')}
-                  >
-                    Đặt suất để nhận ấn triện
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onNavigate('/passport')}
-                  >
-                    Mở Hộ chiếu Di sản
-                  </Button>
-                </div>
-              </div>
-            </Card>
+                  <div className="md:col-span-8 space-y-4">
+                    <div className="space-y-1.5">
+                      <p className="eyebrow-pill">Thống kê Ấn triện &amp; Tiến độ sản phẩm</p>
+                      <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink">
+                        Ấn &ldquo;{provider.stampTitle}&rdquo; — {provider.stampLocation}
+                      </h2>
+                      <p className="text-sm text-ink-body leading-relaxed">
+                        Theo dõi số lượng du khách đã nhận ấn triện tại xưởng{' '}
+                        <strong>{provider.name}</strong>, các gói sản phẩm tùy chọn và tiến độ hoàn
+                        thiện thành phẩm của khách.
+                      </p>
+                    </div>
 
-            {/* Real Tour Add-ons / Craft Products */}
-            <div className="space-y-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-moss">
-                  Dịch vụ &amp; thành phẩm đi kèm
-                </p>
-                <h3 className="mt-1 font-display font-bold text-2xl text-ink">
-                  Sản phẩm / gói tùy chọn từ trải nghiệm ({addonsShowcase.length})
-                </h3>
-              </div>
-
-              {addonsShowcase.length === 0 ? (
-                <EmptyState
-                  icon={<Sparkles className="w-6 h-6" />}
-                  title="Chưa có gói sản phẩm đính kèm riêng"
-                  description="Thành phẩm thủ công thường đã bao gồm trong gói trải nghiệm. Hãy xem chi tiết từng trải nghiệm để biết thêm quyền lợi."
-                  action={
-                    <Button variant="outline" onClick={() => setActiveTab('experiences')}>
-                      Xem danh sách trải nghiệm
-                    </Button>
-                  }
-                />
-              ) : (
-                <HorizontalScrollArea
-                  variant="carousel"
-                  tone="canvas"
-                  ariaLabel="Sản phẩm và gói tùy chọn của xưởng"
-                  contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
-                >
-                  {addonsShowcase.map((addon) => (
-                    <Card
-                      key={addon.id}
-                      tone="default"
-                      padding="md"
-                      className="w-[280px] sm:w-[325px] shrink-0 snap-start flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-1.5">
-                        <StatusBadge tone="gold">{provider.craft}</StatusBadge>
-                        <h4 className="font-display font-bold text-lg text-ink leading-snug">
-                          {addon.name}
-                        </h4>
-                        {addon.description && (
-                          <p className="text-xs text-ink-body leading-relaxed">
-                            {addon.description}
-                          </p>
-                        )}
-                        <p className="text-[11px] text-ink-muted">
-                          Đi kèm: <span className="font-medium text-ink-body">{addon.tourTitle}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)]">
+                        <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                          <span>Khách du lịch đã có ấn</span>
+                          <Users className="w-4 h-4 text-accent" aria-hidden="true" />
+                        </div>
+                        <p className="mt-2 font-mono font-bold text-2xl text-ink tabular-nums">
+                          {stampMetrics.stampedVisitorsCount}
                         </p>
+                        <p className="mt-0.5 text-[11px] text-ink-muted">Du khách không trùng lặp</p>
                       </div>
-                      <div className="pt-3 border-t border-dashed border-border-warm flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-lg text-accent tabular-nums">
-                          {formatVND(addon.price)}
-                        </span>
+
+                      <div className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)]">
+                        <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                          <span>Tổng lượt ấn đã cấp</span>
+                          <Stamp className="w-4 h-4 text-moss" aria-hidden="true" />
+                        </div>
+                        <p className="mt-2 font-mono font-bold text-2xl text-ink tabular-nums">
+                          {stampMetrics.totalStampsIssued}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-ink-muted">Lượt hoàn tất &amp; đóng dấu</p>
+                      </div>
+
+                      {isOwnProvider && (
+                        <div className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)]">
+                          <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                            <span>Chờ hoàn tất đóng dấu</span>
+                            <PackageCheck className="w-4 h-4 text-warning-strong" aria-hidden="true" />
+                          </div>
+                          <p className="mt-2 font-mono font-bold text-2xl text-ink tabular-nums">
+                            {checkedInAwaitingStampCount}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-ink-muted">Đơn đã check-in tại xưởng</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {isOwnProvider && (
+                      <div className="pt-1 flex flex-wrap items-center gap-3">
                         <Button
-                          variant="secondary"
+                          variant="primary"
                           size="sm"
-                          onClick={() => onNavigate(`/tours/${addon.tourId}`)}
+                          onClick={() => onNavigate('/provider')}
+                          rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
                         >
-                          Xem tour
+                          Quản lý Check-in &amp; Cấp ấn
                         </Button>
                       </div>
+                    )}
+                  </div>
+                </Card>
+
+                {/* Provider Section B: Optional Product Packages */}
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.14em] text-moss">
+                      Cấu hình sản phẩm của xưởng
+                    </p>
+                    <h3 className="mt-1 font-display font-bold text-2xl text-ink">
+                      Sản phẩm / gói tùy chọn từ trải nghiệm ({addonsShowcase.length})
+                    </h3>
+                  </div>
+
+                  {addonsShowcase.length === 0 ? (
+                    <EmptyState
+                      icon={<Sparkles className="w-6 h-6" />}
+                      title="Chưa cấu hình gói sản phẩm đính kèm riêng"
+                      description="Hiện có 0 gói tùy chọn riêng được cấu hình cho các trải nghiệm của xưởng. Thành phẩm thủ công thường đã bao gồm trong gói trải nghiệm gốc."
+                      action={
+                        isOwnProvider ? (
+                          <Button variant="outline" onClick={() => onNavigate('/provider')}>
+                            Quản lý Tour &amp; Sản phẩm
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  ) : (
+                    <HorizontalScrollArea
+                      variant="carousel"
+                      tone="canvas"
+                      ariaLabel="Sản phẩm và gói tùy chọn của xưởng"
+                      contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+                    >
+                      {addonsShowcase.map((addon) => (
+                        <Card
+                          key={addon.id}
+                          tone="default"
+                          padding="md"
+                          className="w-[280px] sm:w-[325px] shrink-0 snap-start flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-1.5">
+                            <StatusBadge tone="gold">{provider.craft}</StatusBadge>
+                            <h4 className="font-display font-bold text-lg text-ink leading-snug">
+                              {addon.name}
+                            </h4>
+                            {addon.description && (
+                              <p className="text-xs text-ink-body leading-relaxed">
+                                {addon.description}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-ink-muted">
+                              Thuộc trải nghiệm:{' '}
+                              <span className="font-medium text-ink-body">{addon.tourTitle}</span>
+                            </p>
+                          </div>
+                          <div className="pt-3 border-t border-dashed border-border-warm space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display font-bold text-lg text-accent tabular-nums">
+                                {formatVND(addon.price)}
+                              </span>
+                              {isOwnProvider && (
+                                <span className="px-2 py-0.5 rounded-full bg-moss-soft text-moss text-[11px] font-semibold font-mono tabular-nums">
+                                  {addon.orderCount} đơn đã chọn
+                                </span>
+                              )}
+                            </div>
+                            {isOwnProvider && (
+                              <p className="text-[11px] text-ink-muted tabular-nums">
+                                Đang hoàn thiện: <strong className="text-ink">{addon.inProgressCount}</strong> ·
+                                Đã bàn giao: <strong className="text-success-strong">{addon.completedCount}</strong>
+                              </p>
+                            )}
+                          </div>
+                        </Card>
+                      ))}
+                    </HorizontalScrollArea>
+                  )}
+                </div>
+
+                {/* Provider Section C: Craft Product Fulfillment Progress */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent">
+                        Theo dõi sản xuất &amp; trả khách
+                      </p>
+                      <h3 className="mt-1 font-display font-bold text-2xl text-ink">
+                        Trạng thái &amp; tiến độ hoàn thiện sản phẩm
+                      </h3>
+                    </div>
+                    {isOwnProvider && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onNavigate('/provider')}
+                        rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                      >
+                        Cập nhật tiến độ tại Dashboard
+                      </Button>
+                    )}
+                  </div>
+
+                  {!isOwnProvider ? (
+                    <Card tone="cream" className="text-sm text-ink-body space-y-3">
+                      <p>
+                        Chi tiết tiến độ hoàn thiện sản phẩm theo từng đơn đặt là dữ liệu nội bộ,
+                        chỉ hiển thị cho chủ xưởng sở hữu trang làng nghề này.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onNavigate('/provider')}
+                      >
+                        Quay về Dashboard của bạn
+                      </Button>
                     </Card>
-                  ))}
-                </HorizontalScrollArea>
-              )}
-            </div>
+                  ) : (
+                    (() => {
+                      const totalTracked =
+                        craftStatusCounts.none +
+                        craftStatusCounts.crafting +
+                        craftStatusCounts.ready_pickup +
+                        craftStatusCounts.shipped +
+                        craftStatusCounts.delivered;
+                      const doneCount = craftStatusCounts.delivered + craftStatusCounts.none;
+                      const overallPct =
+                        totalTracked > 0 ? Math.round((doneCount / totalTracked) * 100) : 0;
+
+                      const stageTiles: Array<{
+                        key: string;
+                        label: string;
+                        count: number;
+                        cls: string;
+                      }> = [
+                        {
+                          key: 'crafting',
+                          label: CRAFT_DELIVERY_LABELS.crafting.label,
+                          count: craftStatusCounts.crafting,
+                          cls: 'bg-warning-soft text-warning-strong border-warning-border',
+                        },
+                        {
+                          key: 'ready_pickup',
+                          label: CRAFT_DELIVERY_LABELS.ready_pickup.label,
+                          count: craftStatusCounts.ready_pickup,
+                          cls: 'bg-info-soft text-info border-info-border',
+                        },
+                        {
+                          key: 'shipped',
+                          label: CRAFT_DELIVERY_LABELS.shipped.label,
+                          count: craftStatusCounts.shipped,
+                          cls: 'bg-accent-soft text-accent border-accent-border',
+                        },
+                        {
+                          key: 'done',
+                          label: 'Đã bàn giao / Mang về tại xưởng',
+                          count: doneCount,
+                          cls: 'bg-success-soft text-success-strong border-success-border',
+                        },
+                      ];
+
+                      return (
+                        <div className="space-y-5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            {stageTiles.map((tile) => (
+                              <div
+                                key={tile.key}
+                                className={`rounded-2xl border p-4 ${tile.cls}`}
+                              >
+                                <p className="text-xs font-semibold">{tile.label}</p>
+                                <p className="mt-2 font-mono font-bold text-2xl tabular-nums">
+                                  {tile.count}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+
+                          {totalTracked > 0 && (
+                            <Card tone="cream" padding="sm" className="space-y-2">
+                              <div className="flex items-center justify-between text-xs font-semibold text-ink">
+                                <span>Tỷ lệ hoàn thiện tổng thể</span>
+                                <span className="font-mono tabular-nums">
+                                  {doneCount}/{totalTracked} đơn ({overallPct}%)
+                                </span>
+                              </div>
+                              <div
+                                role="progressbar"
+                                aria-valuenow={overallPct}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-label="Tỷ lệ hoàn thiện tổng thể sản phẩm"
+                                className="h-2.5 rounded-full bg-surface-muted overflow-hidden"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-moss transition-all duration-300"
+                                  style={{ width: `${overallPct}%` }}
+                                />
+                              </div>
+                            </Card>
+                          )}
+
+                          {craftBookings.length === 0 ? (
+                            <EmptyState
+                              icon={<PackageCheck className="w-6 h-6" />}
+                              title="Chưa có sản phẩm nào cần theo dõi tiến độ"
+                              description="Khi du khách check-in tại xưởng và hoàn tất trải nghiệm, trạng thái hoàn thiện thành phẩm sẽ hiển thị tại đây."
+                              action={
+                                <Button variant="outline" onClick={() => onNavigate('/provider')}>
+                                  Đi tới Đơn đặt &amp; Check-in QR
+                                </Button>
+                              }
+                            />
+                          ) : (
+                            <ScrollableArea
+                              maxHeightClass="max-h-[480px]"
+                              tone="canvas"
+                              ariaLabel="Danh sách tiến độ hoàn thiện sản phẩm theo đơn"
+                              contentClassName="space-y-3 p-0.5"
+                            >
+                              {craftBookings.map((bk) => {
+                                const tourTitle =
+                                  allWorkshopTours.find((t) => t.id === bk.tourId)?.title ||
+                                  bk.tourTitle ||
+                                  'Trải nghiệm làng nghề';
+                                const st = (bk.craftStatus || 'none') as CraftDeliveryStatus;
+                                const meta = CRAFT_DELIVERY_LABELS[st] || CRAFT_DELIVERY_LABELS.none;
+                                const pct =
+                                  st === 'none' || st === 'delivered'
+                                    ? 100
+                                    : st === 'shipped'
+                                      ? 75
+                                      : st === 'ready_pickup'
+                                        ? 50
+                                        : 25;
+                                const addonNames = (bk.selectedAddons || [])
+                                  .map((a) => a.name)
+                                  .filter(Boolean);
+                                return (
+                                  <Card key={bk.id} tone="default" padding="sm" className="space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        <span className="px-2 py-0.5 rounded-md bg-cream border border-border-warm font-mono font-bold text-ink">
+                                          {bk.code}
+                                        </span>
+                                        <span className="font-semibold text-ink">{bk.visitorName}</span>
+                                        <span className="text-ink-muted tabular-nums">({bk.guests} khách)</span>
+                                        <span className="text-ink-muted">· {tourTitle}</span>
+                                      </div>
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${meta.cls}`}
+                                      >
+                                        {meta.label}
+                                      </span>
+                                    </div>
+
+                                    <p className="text-xs text-ink-body">
+                                      Sản phẩm / gói:{' '}
+                                      <strong className="text-ink">
+                                        {addonNames.length > 0
+                                          ? addonNames.join(', ')
+                                          : 'Thành phẩm tiêu chuẩn từ trải nghiệm'}
+                                      </strong>
+                                    </p>
+
+                                    <div className="space-y-1">
+                                      <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                                        <span>Tiến độ hoàn thiện</span>
+                                        <span className="font-mono font-semibold text-ink tabular-nums">
+                                          {pct}%
+                                        </span>
+                                      </div>
+                                      <div
+                                        role="progressbar"
+                                        aria-valuenow={pct}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
+                                        aria-label={`Tiến độ hoàn thiện đơn ${bk.code}`}
+                                        className="h-2 rounded-full bg-surface-muted overflow-hidden"
+                                      >
+                                        <div
+                                          className="h-full rounded-full bg-moss transition-all duration-300"
+                                          style={{ width: `${pct}%` }}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {bk.craftNote && (
+                                      <p className="text-xs text-ink-muted bg-canvas border border-border-warm rounded-xl px-3 py-2">
+                                        Ghi chú: {bk.craftNote}
+                                      </p>
+                                    )}
+                                  </Card>
+                                );
+                              })}
+                            </ScrollableArea>
+                          )}
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Heritage Stamp Showcase */}
+                <Card tone="cream" padding="lg" className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+                  <div className="md:col-span-4 flex flex-col items-center">
+                    <HeritageStampSeal
+                      title={provider.stampTitle}
+                      location={provider.stampLocation}
+                      size="lg"
+                      tilted
+                    />
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
+                      <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Ấn triện Hộ chiếu Di sản</span>
+                    </span>
+                  </div>
+
+                  <div className="md:col-span-8 space-y-3">
+                    <p className="eyebrow-pill">Con dấu định danh</p>
+                    <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink">
+                      Ấn &ldquo;{provider.stampTitle}&rdquo; — {provider.stampLocation}
+                    </h2>
+                    <p className="text-sm sm:text-base text-ink-body leading-relaxed">
+                      Mỗi khi bạn hoàn thành trải nghiệm và check-in bằng mã QR tại xưởng{' '}
+                      <strong>{provider.name}</strong>, hệ thống tự động đóng con dấu chính thức này vào Hộ chiếu Di sản của bạn để tích lũy cấp độ và mở khóa ưu đãi.
+                    </p>
+                    <div className="pt-2 flex flex-wrap items-center gap-3">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setActiveTab('experiences')}
+                      >
+                        Đặt suất để nhận ấn triện
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onNavigate('/passport')}
+                      >
+                        Mở Hộ chiếu Di sản
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+
+                {/* Real Tour Add-ons / Craft Products */}
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.14em] text-moss">
+                      Dịch vụ &amp; thành phẩm đi kèm
+                    </p>
+                    <h3 className="mt-1 font-display font-bold text-2xl text-ink">
+                      Sản phẩm / gói tùy chọn từ trải nghiệm ({addonsShowcase.length})
+                    </h3>
+                  </div>
+
+                  {addonsShowcase.length === 0 ? (
+                    <EmptyState
+                      icon={<Sparkles className="w-6 h-6" />}
+                      title="Chưa có gói sản phẩm đính kèm riêng"
+                      description="Thành phẩm thủ công thường đã bao gồm trong gói trải nghiệm. Hãy xem chi tiết từng trải nghiệm để biết thêm quyền lợi."
+                      action={
+                        <Button variant="outline" onClick={() => setActiveTab('experiences')}>
+                          Xem danh sách trải nghiệm
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <HorizontalScrollArea
+                      variant="carousel"
+                      tone="canvas"
+                      ariaLabel="Sản phẩm và gói tùy chọn của xưởng"
+                      contentClassName="flex items-stretch gap-4 pb-3 pt-1 px-0.5 snap-x snap-proximity"
+                    >
+                      {addonsShowcase.map((addon) => (
+                        <Card
+                          key={addon.id}
+                          tone="default"
+                          padding="md"
+                          className="w-[280px] sm:w-[325px] shrink-0 snap-start flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-1.5">
+                            <StatusBadge tone="gold">{provider.craft}</StatusBadge>
+                            <h4 className="font-display font-bold text-lg text-ink leading-snug">
+                              {addon.name}
+                            </h4>
+                            {addon.description && (
+                              <p className="text-xs text-ink-body leading-relaxed">
+                                {addon.description}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-ink-muted">
+                              Đi kèm: <span className="font-medium text-ink-body">{addon.tourTitle}</span>
+                            </p>
+                          </div>
+                          <div className="pt-3 border-t border-dashed border-border-warm flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-lg text-accent tabular-nums">
+                              {formatVND(addon.price)}
+                            </span>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => onNavigate(`/tours/${addon.tourId}`)}
+                            >
+                              Xem tour
+                            </Button>
+                          </div>
+                        </Card>
+                      ))}
+                    </HorizontalScrollArea>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         )}
 
         {activeTab === 'reviews' && (
-          <section className="space-y-6 tab-enter">
+          <section
+            role="tabpanel"
+            aria-labelledby="village-tab-reviews"
+            className="space-y-6 tab-enter"
+          >
             {/* Summary Header */}
             <Card tone="cream" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -734,11 +1261,17 @@ export function ProviderPublicPage({
               <EmptyState
                 icon={<Star className="w-6 h-6" />}
                 title="Chưa có đánh giá công khai"
-                description="Hãy trở thành một trong những du khách đầu tiên trải nghiệm và chia sẻ cảm nhận về xưởng."
+                description={
+                  isProviderRole
+                    ? 'Khi du khách hoàn tất check-in thực tế và gửi nhận xét, đánh giá sẽ hiển thị tại đây.'
+                    : 'Hãy trở thành một trong những du khách đầu tiên trải nghiệm và chia sẻ cảm nhận về xưởng.'
+                }
                 action={
-                  <Button variant="primary" onClick={() => setActiveTab('experiences')}>
-                    Đặt trải nghiệm ngay
-                  </Button>
+                  !isProviderRole ? (
+                    <Button variant="primary" onClick={() => setActiveTab('experiences')}>
+                      Đặt trải nghiệm ngay
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (

@@ -43,6 +43,14 @@ export function mapProvider(raw: any): Provider {
     bankOwner: raw.bank_owner || '',
     stampTitle: raw.stamp_title || '',
     stampLocation: raw.stamp_location || '',
+    stampedVisitorsCount:
+      raw.stamped_visitors_count !== undefined ? Number(raw.stamped_visitors_count) : undefined,
+    totalStampsIssued:
+      raw.total_stamps_issued !== undefined ? Number(raw.total_stamps_issued) : undefined,
+    craftStatusCounts:
+      raw.craft_status_counts && typeof raw.craft_status_counts === 'object'
+        ? raw.craft_status_counts
+        : undefined,
   };
 }
 

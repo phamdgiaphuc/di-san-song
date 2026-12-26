@@ -31,7 +31,10 @@ import {
   getSlotRefundTier,
   getVisibleNavTags,
   isSlotBookableNow,
+  isSlotCompleted,
+  isSlotEnded,
   isSlotExpired,
+  parseSlotEndDate,
   resolveBookingSlotSnapshot,
   validateProviderSlotReschedule,
 } from './workflow';
@@ -629,10 +632,10 @@ test('sanitizeAssistantText strips leaked tour_card XML/fences, formats bullets,
   assert.ok(!cleanedUnclosed.includes('tour_id'), 'Must strip unclosed leaked tail fence');
 });
 
-test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editable & reschedulable >= +1 day', () => {
+test('provider slot lifecycle rules: upcoming lock-only, expired unbooked & completed editable & reschedulable >= +1 day', () => {
   assert.equal(
     PROVIDER_OPEN_SLOT_POLICY_NOTICE,
-    'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa được thông tin của suất này nếu suất hết hạn và không có người đặt suất này!'
+    'Để đảm bảo trách nhiệm và trải nghiệm giữa Làng nghề với Du khách, bạn chỉ có thể chỉnh sửa thông tin của suất này khi suất hết hạn mà chưa có người đặt hoặc khi suất đã hoàn thành!'
   );
 
   // Matches screenshot scenario: now is 2026-12-23 22:02 VN (+07:00)
@@ -645,6 +648,15 @@ test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editab
     startTime: '21:30',
     capacity: 8,
     bookedSeats: 0,
+    status: 'closed',
+  };
+  const inProgressBooked: TourSlot = {
+    id: 'slot-prog-2',
+    tourId: 't-1',
+    date: '2026-12-23',
+    startTime: '21:30',
+    capacity: 12,
+    bookedSeats: 2,
     status: 'closed',
   };
   const upcomingBooked: TourSlot = {
@@ -665,8 +677,8 @@ test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editab
     bookedSeats: 0,
     status: 'open',
   };
-  const expiredBooked: TourSlot = {
-    id: 'slot-exp-2',
+  const completedBooked: TourSlot = {
+    id: 'slot-done-2',
     tourId: 't-1',
     date: '2026-12-23',
     startTime: '14:00',
@@ -680,21 +692,54 @@ test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editab
     status: 'cancelled',
   };
 
-  // Expired + 0 bookings => editable & reschedulable, not lockable
+  // Expired + 0 bookings => editable & reschedulable, not completed, not lockable
   assert.equal(isSlotExpired(expiredUnbooked, now), true);
-  assert.equal(canProviderEditExpiredSlot(expiredUnbooked, now), true);
+  assert.equal(isSlotCompleted(expiredUnbooked, now, 120), false);
+  assert.equal(canProviderEditExpiredSlot(expiredUnbooked, now, 120), true);
   assert.equal(canProviderToggleSlotLock(expiredUnbooked, now), false);
 
+  // In-progress (started 21:30, duration 120m => ends 23:30 > 22:02) + booked => NOT editable/completed/lockable
+  assert.equal(isSlotExpired(inProgressBooked, now), true);
+  assert.equal(isSlotEnded(inProgressBooked, now, 120), false);
+  assert.equal(isSlotCompleted(inProgressBooked, now, 120), false);
+  assert.equal(canProviderEditExpiredSlot(inProgressBooked, now, 120), false);
+  assert.equal(canProviderToggleSlotLock(inProgressBooked, now), false);
+  assert.equal(
+    validateProviderSlotReschedule(inProgressBooked, '2026-12-25', '09:00', now, 120).valid,
+    false
+  );
+
   // Upcoming (whether booked or empty) => lock-only, NOT editable
-  assert.equal(canProviderEditExpiredSlot(upcomingBooked, now), false);
+  assert.equal(canProviderEditExpiredSlot(upcomingBooked, now, 120), false);
   assert.equal(canProviderToggleSlotLock(upcomingBooked, now), true);
-  assert.equal(canProviderEditExpiredSlot(upcomingEmpty, now), false);
+  assert.equal(canProviderEditExpiredSlot(upcomingEmpty, now, 120), false);
   assert.equal(canProviderToggleSlotLock(upcomingEmpty, now), true);
 
-  // Expired + booked OR cancelled => neither editable nor lockable
-  assert.equal(canProviderEditExpiredSlot(expiredBooked, now), false);
-  assert.equal(canProviderToggleSlotLock(expiredBooked, now), false);
-  assert.equal(canProviderEditExpiredSlot(cancelledExpired, now), false);
+  // Completed (started 14:00, duration 120m => ended 16:00 <= 22:02) + booked => editable & reschedulable >= +24h
+  assert.equal(
+    parseSlotEndDate(completedBooked, 120).toISOString(),
+    new Date('2026-12-23T16:00:00+07:00').toISOString()
+  );
+  assert.equal(isSlotEnded(completedBooked, now, 120), true);
+  assert.equal(isSlotCompleted(completedBooked, now, 120), true);
+  assert.equal(canProviderEditExpiredSlot(completedBooked, now, 120), true);
+  assert.equal(canProviderToggleSlotLock(completedBooked, now), false);
+  assert.equal(
+    validateProviderSlotReschedule(completedBooked, '2026-12-24', '13:59', now, 120).valid,
+    false
+  );
+  assert.equal(
+    validateProviderSlotReschedule(completedBooked, '2026-12-24', '14:00', now, 120).valid,
+    true
+  );
+  assert.equal(
+    validateProviderSlotReschedule(completedBooked, '2026-12-25', '09:00', now, 120).valid,
+    true
+  );
+
+  // Cancelled => neither completed, editable, nor lockable
+  assert.equal(isSlotCompleted(cancelledExpired, now, 120), false);
+  assert.equal(canProviderEditExpiredSlot(cancelledExpired, now, 120), false);
   assert.equal(canProviderToggleSlotLock(cancelledExpired, now), false);
 
   // Reschedule +1 day (24h) validation relative to 2026-12-23 21:30
@@ -704,7 +749,6 @@ test('provider slot lifecycle rules: upcoming lock-only, expired unbooked editab
   assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-12-25', '09:00', now).valid, true);
   assert.equal(validateProviderSlotReschedule(expiredUnbooked, '2026-02-31', '09:00', now).valid, false);
   assert.equal(validateProviderSlotReschedule(upcomingEmpty, '2026-12-27', '09:00', now).valid, false);
-  assert.equal(validateProviderSlotReschedule(expiredBooked, '2026-12-25', '09:00', now).valid, false);
 
   // Default reschedule prefill: recently expired => +1 day same time; old expired => tomorrow same time
   assert.deepEqual(getDefaultRescheduleSlotDateTime(expiredUnbooked, now), {

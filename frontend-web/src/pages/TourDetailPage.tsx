@@ -19,6 +19,7 @@ import {
   calculateBookingTotal,
   getSlotRefundTier,
   isSlotBookableNow,
+  resolveBookingSlotSnapshot,
 } from '../utils/workflow';
 import { ActiveBookingCard } from '../components/tour/ActiveBookingCard';
 import { BookingForm } from '../components/tour/BookingForm';
@@ -230,14 +231,10 @@ export function TourDetailPage({
     ? data.bookings.find((b) => b.id === activeBookingId) || null
     : null;
   const activeBookingSlot = activeBooking
-    ? slots.find((s) => s.id === activeBooking.slotId) ||
-      (activeBooking.slotDate && activeBooking.slotStartTime
-        ? {
-            date: activeBooking.slotDate,
-            startTime: activeBooking.slotStartTime,
-            startAt: activeBooking.slotStartAt,
-          }
-        : undefined)
+    ? resolveBookingSlotSnapshot(
+        activeBooking,
+        slots.find((s) => s.id === activeBooking.slotId)
+      )
     : undefined;
   const footerRefundTier = activeBooking
     ? activeBookingSlot

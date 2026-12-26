@@ -37,6 +37,17 @@ def _cancel_active_bookings_for_sessions(
 
     for bk in active_bookings:
         sess = session_map.get(bk.session_id)
+        rescheduled_forward = (
+            sess is not None
+            and bk.slot_start_at is not None
+            and ensure_utc(sess.start_at) > ensure_utc(bk.slot_start_at)
+        )
+        eff_end = (
+            bk.slot_end_at
+            if (rescheduled_forward or sess is None) and bk.slot_end_at is not None
+            else (sess.end_at if sess is not None else None)
+        )
+        on_live_cycle = sess is not None and not rescheduled_forward
         if bk.status == "pending":
             claim = db.execute(
                 update(Booking)
@@ -53,7 +64,8 @@ def _cancel_active_bookings_for_sessions(
             if claim.rowcount != 1:
                 continue
             db.refresh(bk)
-            release_seats(db, bk.session_id, bk.guest_count)
+            if on_live_cycle:
+                release_seats(db, bk.session_id, bk.guest_count)
             pending_pay = (
                 db.query(Payment)
                 .filter(Payment.booking_id == bk.id, Payment.status == "pending")
@@ -65,7 +77,7 @@ def _cancel_active_bookings_for_sessions(
         elif (
             include_confirmed
             and bk.status == "confirmed"
-            and (sess is None or ensure_utc(sess.end_at) + checkin_grace >= now)
+            and (eff_end is None or ensure_utc(eff_end) + checkin_grace >= now)
         ):
             claim = db.execute(
                 update(Booking)
@@ -83,7 +95,8 @@ def _cancel_active_bookings_for_sessions(
             if claim.rowcount != 1:
                 continue
             db.refresh(bk)
-            release_seats(db, bk.session_id, bk.guest_count)
+            if on_live_cycle:
+                release_seats(db, bk.session_id, bk.guest_count)
             paid_pay = (
                 db.query(Payment)
                 .filter(Payment.booking_id == bk.id, Payment.status == "paid")

@@ -49,6 +49,9 @@ export interface Provider {
   bankOwner: string;
   stampTitle: string;
   stampLocation: string;
+  stampedVisitorsCount?: number;
+  totalStampsIssued?: number;
+  craftStatusCounts?: Partial<Record<CraftDeliveryStatus, number>>;
 }
 
 export interface TourAddon {

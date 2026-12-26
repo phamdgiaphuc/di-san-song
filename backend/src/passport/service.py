@@ -9,7 +9,7 @@ from src.auth.models import User
 from src.common.errors import AppError
 from src.common.time_utils import ensure_utc, get_current_week_start_vn, to_utc_iso, utc_now
 from src.tour.models import Provider, Tour
-from src.tour.service import serialize_provider
+from src.tour.service import get_provider_stamp_stats_map, serialize_provider
 
 from .models import Interaction, PassportStamp, Review, WeeklyRanking
 
@@ -359,6 +359,7 @@ def compute_weekly_rankings(
         .all()
     }
 
+    stamp_map = get_provider_stamp_stats_map(db, active_provider_ids)
     result: list[dict[str, Any]] = []
     for pos, (p, social, exp_s, total, avg_r, rev_cnt, comp_cnt, flags) in enumerate(
         computed_rows, start=1
@@ -401,7 +402,7 @@ def compute_weekly_rankings(
             {
                 "rank": pos,
                 "week_start": target_week,
-                "provider": serialize_provider(p),
+                "provider": serialize_provider(p, stamp_stats=stamp_map.get(p.id)),
                 "social_score": social,
                 "experience_score": exp_s,
                 "weekly_score": total,
@@ -434,11 +435,12 @@ def get_ranking_snapshot(db: Session, week_start: str | None = None) -> dict[str
         .order_by(WeeklyRanking.rank_position.asc())
         .all()
     )
+    stamp_map = get_provider_stamp_stats_map(db, [p.id for _, p in rows])
     entries = [
         {
             "rank": r.rank_position,
             "week_start": target_week,
-            "provider": serialize_provider(p),
+            "provider": serialize_provider(p, stamp_stats=stamp_map.get(p.id)),
             "social_score": r.social_score,
             "experience_score": r.experience_score,
             "weekly_score": r.total_score,

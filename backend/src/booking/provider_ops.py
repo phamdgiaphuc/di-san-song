@@ -74,9 +74,24 @@ def provider_checkin_booking(
         )
     now = utc_now()
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if session:
+    rescheduled_forward = (
+        session is not None
+        and booking.slot_start_at is not None
+        and ensure_utc(session.start_at) > ensure_utc(booking.slot_start_at)
+    )
+    eff_start = (
+        ensure_utc(booking.slot_start_at)
+        if rescheduled_forward or session is None and booking.slot_start_at is not None
+        else (ensure_utc(session.start_at) if session is not None else None)
+    )
+    eff_end = (
+        ensure_utc(booking.slot_end_at)
+        if (rescheduled_forward or session is None) and booking.slot_end_at is not None
+        else (ensure_utc(session.end_at) if session is not None else None)
+    )
+    if eff_start is not None and eff_end is not None:
         grace = timedelta(minutes=int(get_config_value(db, "checkin_grace_minutes", 60)))
-        if not (ensure_utc(session.start_at) - grace <= now <= ensure_utc(session.end_at) + grace):
+        if not (eff_start - grace <= now <= eff_end + grace):
             raise AppError(
                 409,
                 "CHECKIN_WINDOW",
@@ -130,7 +145,17 @@ def provider_complete_booking(
     assert_booking_transition(booking.status, "completed")
     now = utc_now()
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if session and now < ensure_utc(session.start_at):
+    rescheduled_forward = (
+        session is not None
+        and booking.slot_start_at is not None
+        and ensure_utc(session.start_at) > ensure_utc(booking.slot_start_at)
+    )
+    eff_start = (
+        ensure_utc(booking.slot_start_at)
+        if rescheduled_forward or (session is None and booking.slot_start_at is not None)
+        else (ensure_utc(session.start_at) if session is not None else None)
+    )
+    if eff_start is not None and now < eff_start:
         raise AppError(409, "COMPLETE_WINDOW", "Chưa thể hoàn tất khi suất trải nghiệm chưa bắt đầu.")
     complete_vals: dict[str, Any] = {
         "status": "completed",

@@ -18,6 +18,7 @@ import {
   BOOKING_STATUS_META,
   formatHoursRemainingVi,
   getSlotRefundTier,
+  resolveBookingSlotSnapshot,
 } from '../../utils/workflow';
 import { QrCodeSvg } from '../QrCodeSvg';
 import { Button, StatusBadge } from '../ui/DesignSystem';
@@ -59,15 +60,10 @@ export function ActiveBookingCard({
   }, [activeBooking.id, activeBooking.status, activeBooking.holdExpiresAt]);
 
   const isPaymentLocked = activeBooking.status === 'expired' || (activeBooking.status === 'pending' && holdExpired);
-  const bookingSlot =
-    data.slots.find((s) => s.id === activeBooking.slotId) ||
-    (activeBooking.slotDate && activeBooking.slotStartTime
-      ? {
-          date: activeBooking.slotDate,
-          startTime: activeBooking.slotStartTime,
-          startAt: activeBooking.slotStartAt,
-        }
-      : undefined);
+  const bookingSlot = resolveBookingSlotSnapshot(
+    activeBooking,
+    data.slots.find((s) => s.id === activeBooking.slotId)
+  );
   const bookingSlotTier = bookingSlot ? getSlotRefundTier(bookingSlot) : null;
 
   const handleQrBypass = async () => {

@@ -58,6 +58,40 @@ def _compute_request_hash(body_dict: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _booking_session_rescheduled_forward(b: Booking, s: TourSession | None) -> bool:
+    return (
+        s is not None
+        and b.slot_start_at is not None
+        and ensure_utc(s.start_at) > ensure_utc(b.slot_start_at)
+    )
+
+
+def _eff_booking_start(b: Booking, s: TourSession | None):
+    if _booking_session_rescheduled_forward(b, s):
+        return ensure_utc(b.slot_start_at)
+    if s is not None:
+        return ensure_utc(s.start_at)
+    if b.slot_start_at is not None:
+        return ensure_utc(b.slot_start_at)
+    return None
+
+
+def _eff_booking_end(b: Booking, s: TourSession | None):
+    if _booking_session_rescheduled_forward(b, s) and b.slot_end_at is not None:
+        return ensure_utc(b.slot_end_at)
+    if s is not None:
+        return ensure_utc(s.end_at)
+    if b.slot_end_at is not None:
+        return ensure_utc(b.slot_end_at)
+    return None
+
+
+def _booking_on_live_session_cycle(b_slot_start_at: Any, s: TourSession | None) -> bool:
+    return s is not None and (
+        b_slot_start_at is None or ensure_utc(s.start_at) <= ensure_utc(b_slot_start_at)
+    )
+
+
 def _compute_effective_cancel_refund_percent(
     db: Session,
     booking: Booking,
@@ -74,9 +108,10 @@ def _compute_effective_cancel_refund_percent(
     prov = provider or db.query(Provider).filter(Provider.id == booking.provider_id).first()
     if not prov or not prov.is_active or prov.verification_status != "approved":
         return 100, True
+    eff_start = _eff_booking_start(booking, session)
     hours_until = (
-        (ensure_utc(session.start_at) - now).total_seconds() / 3600.0
-        if session
+        (eff_start - now).total_seconds() / 3600.0
+        if eff_start is not None
         else 48.0
     )
     refund_percent = get_refund_percent_for_hours(db, hours_until)
@@ -140,14 +175,19 @@ def _build_booking_dict(
     latest_payment = payments[0] if payments else None
     latest_refund = refunds[0] if refunds else None
 
+    snap_date = b.slot_date or (session.date if session else None)
+    snap_start_time = b.slot_start_time or (session.start_time if session else None)
+    snap_start_at = b.slot_start_at or (session.start_at if session else None)
+    snap_end_at = b.slot_end_at or (session.end_at if session else None)
+
     checkin_token: str | None = None
-    if include_checkin_token and b.status == "confirmed" and b.checkin_jti and session:
+    if include_checkin_token and b.status == "confirmed" and b.checkin_jti and snap_end_at is not None:
         checkin_token = sign_checkin_token(
             booking_id=b.id,
             booking_code=b.code,
             session_id=b.session_id,
             checkin_jti=b.checkin_jti,
-            session_end_at=session.end_at,
+            session_end_at=snap_end_at,
             grace_minutes=checkin_grace_minutes,
         )
 
@@ -184,11 +224,6 @@ def _build_booking_dict(
                 }
                 for c in companions_out
             ]
-
-    snap_date = b.slot_date or (session.date if session else None)
-    snap_start_time = b.slot_start_time or (session.start_time if session else None)
-    snap_start_at = b.slot_start_at or (session.start_at if session else None)
-    snap_end_at = b.slot_end_at or (session.end_at if session else None)
 
     return {
         "id": b.id,
@@ -787,7 +822,8 @@ def cancel_booking_by_user(
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
     now = utc_now()
-    if booking.status == "confirmed" and session and ensure_utc(session.start_at) <= now:
+    eff_start = _eff_booking_start(booking, session)
+    if booking.status == "confirmed" and eff_start is not None and eff_start <= now:
         raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu nên không thể hủy đơn.")
 
     refund_percent = 0
@@ -800,6 +836,7 @@ def cancel_booking_by_user(
         refund_amount = round(booking.total_price * refund_percent / 100)
 
     old_status = booking.status
+    old_booking_slot_start_at = booking.slot_start_at
     assert_booking_transition(old_status, "cancelled")
     claim = db.execute(
         update(Booking)
@@ -818,7 +855,8 @@ def cancel_booking_by_user(
         raise AppError(409, "BAD_STATE", "Trạng thái đơn đã thay đổi, vui lòng tải lại.")
     db.refresh(booking)
 
-    release_seats(db, booking.session_id, booking.guest_count)
+    if _booking_on_live_session_cycle(old_booking_slot_start_at, session):
+        release_seats(db, booking.session_id, booking.guest_count)
 
     if old_status == "pending":
         pending_pay = (
@@ -901,7 +939,8 @@ def reschedule_booking_by_user(
     now = utc_now()
     if booking.status == "pending" and ensure_utc(booking.hold_expires_at) <= now:
         raise AppError(409, "BAD_STATE", "Đơn đã hết hạn giữ chỗ nên không thể đổi lịch.")
-    if old_slot and ensure_utc(old_slot.start_at) <= now:
+    eff_old_start = _eff_booking_start(booking, old_slot)
+    if eff_old_start is not None and eff_old_start <= now:
         raise AppError(409, "BAD_STATE", "Suất hiện tại đã bắt đầu nên không thể đổi lịch.")
     if ensure_utc(new_slot.start_at) <= now:
         raise AppError(409, "SLOT_UNAVAILABLE", "Suất mới đã bắt đầu hoặc đã qua.")
@@ -920,8 +959,8 @@ def reschedule_booking_by_user(
     ):
         raise AppError(409, "BAD_STATE", "Làng nghề hiện không còn hoạt động.")
     hours_until = (
-        (ensure_utc(old_slot.start_at) - now).total_seconds() / 3600.0
-        if old_slot
+        (eff_old_start - now).total_seconds() / 3600.0
+        if eff_old_start is not None
         else 48.0
     )
     if booking.reschedule_count >= MAX_RESCHEDULES_PER_BOOKING:
@@ -938,6 +977,7 @@ def reschedule_booking_by_user(
         )
 
     old_slot_id = booking.session_id
+    old_booking_slot_start_at = booking.slot_start_at
     old_status = booking.status
     old_reschedule_count = booking.reschedule_count
     old_refund_pct = (
@@ -979,7 +1019,8 @@ def reschedule_booking_by_user(
             "BAD_STATE",
             "Đơn đặt suất vừa thay đổi trạng thái, vui lòng tải lại và thử lại.",
         )
-    release_seats(db, old_slot_id, booking.guest_count)
+    if _booking_on_live_session_cycle(old_booking_slot_start_at, old_slot):
+        release_seats(db, old_slot_id, booking.guest_count)
     if old_status == "confirmed":
         sync_booking_reminder(
             db,
@@ -1030,11 +1071,12 @@ def list_booking_reschedule_slots(
         return []
 
     old_slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if old_slot and ensure_utc(old_slot.start_at) <= now:
+    eff_old_start = _eff_booking_start(booking, old_slot)
+    if eff_old_start is not None and eff_old_start <= now:
         return []
     hours_until = (
-        (ensure_utc(old_slot.start_at) - now).total_seconds() / 3600.0
-        if old_slot
+        (eff_old_start - now).total_seconds() / 3600.0
+        if eff_old_start is not None
         else 48.0
     )
     if booking.status == "confirmed" and hours_until < 24 and booking.reschedule_count >= 1:
@@ -1125,7 +1167,8 @@ def retry_booking_payment(
         raise AppError(409, "BAD_STATE", "Làng nghề đã ngừng hoạt động nên không thể thanh toán.")
 
     slot = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
-    if not slot or slot.status == "cancelled" or ensure_utc(slot.start_at) <= now:
+    eff_slot_start = _eff_booking_start(booking, slot)
+    if not slot or slot.status == "cancelled" or (eff_slot_start is not None and eff_slot_start <= now):
         raise AppError(409, "SLOT_UNAVAILABLE", "Suất trải nghiệm đã bắt đầu hoặc đã bị hủy.")
 
     payments = (

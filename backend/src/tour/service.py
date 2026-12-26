@@ -1,10 +1,11 @@
 import re
 import unicodedata
 import uuid
+from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import case, update
+from sqlalchemy import case, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -48,7 +49,39 @@ def slugify(text: str) -> str:
     return slug or "tour"
 
 
-def serialize_provider(p: Provider, include_private: bool = False) -> dict[str, Any]:
+def get_provider_stamp_stats_map(
+    db: Session, provider_ids: Iterable[str]
+) -> dict[str, tuple[int, int]]:
+    """Return {provider_id: (total_stamps_issued, distinct_stamped_visitors)} in one batched query."""
+    ids = list(dict.fromkeys(pid for pid in provider_ids if pid))
+    if not ids:
+        return {}
+    from src.passport.models import PassportStamp
+
+    rows = (
+        db.query(
+            PassportStamp.provider_id,
+            func.count(PassportStamp.id),
+            func.count(func.distinct(PassportStamp.user_id)),
+        )
+        .join(User, User.id == PassportStamp.user_id)
+        .filter(
+            PassportStamp.provider_id.in_(ids),
+            User.deleted_at.is_(None),
+        )
+        .group_by(PassportStamp.provider_id)
+        .all()
+    )
+    return {str(pid): (int(total or 0), int(distinct_users or 0)) for pid, total, distinct_users in rows}
+
+
+def serialize_provider(
+    p: Provider,
+    include_private: bool = False,
+    *,
+    stamp_stats: tuple[int, int] | None = None,
+    craft_status_counts: dict[str, int] | None = None,
+) -> dict[str, Any]:
     """Public view by default. include_private=True is for the owner and admins only."""
     data: dict[str, Any] = {
         "id": p.id,
@@ -64,6 +97,8 @@ def serialize_provider(p: Provider, include_private: bool = False) -> dict[str, 
         "experience_score": p.experience_score,
         "stamp_title": p.stamp_title,
         "stamp_location": p.stamp_location,
+        "total_stamps_issued": int(stamp_stats[0]) if stamp_stats else 0,
+        "stamped_visitors_count": int(stamp_stats[1]) if stamp_stats else 0,
         "is_active": p.is_active,
         "created_at": to_utc_iso(p.created_at),
     }
@@ -75,6 +110,8 @@ def serialize_provider(p: Provider, include_private: bool = False) -> dict[str, 
         data["bank_name"] = p.bank_name
         data["bank_account"] = p.bank_account
         data["bank_owner"] = p.bank_owner
+        if craft_status_counts is not None:
+            data["craft_status_counts"] = craft_status_counts
     return data
 
 
@@ -193,8 +230,9 @@ def list_public_catalog(
         if tour_ids
         else []
     )
+    stamp_map = get_provider_stamp_stats_map(db, approved_ids)
     return {
-        "providers": [serialize_provider(p) for p in providers],
+        "providers": [serialize_provider(p, stamp_stats=stamp_map.get(p.id)) for p in providers],
         "tours": [serialize_tour(t) for t in tours],
         "slots": [serialize_session(s) for s in slots],
     }

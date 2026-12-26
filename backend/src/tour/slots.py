@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timedelta
 from typing import Any
-from sqlalchemy import case, update
+from sqlalchemy import and_, case, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from src.common.errors import AppError
@@ -42,10 +42,14 @@ def _has_blocking_bookings(db: Session, slot_id: str) -> bool:
     )
 
 
-def _assert_slot_editable_expired_unbooked(
+def _assert_slot_editable(
     db: Session, slot: TourSession, tour: Tour, now: datetime
 ) -> None:
-    """Provider may edit/reschedule a slot ONLY when it has reached start time and has zero bookings."""
+    """Provider may edit/reschedule a slot when it has started with zero bookings, or once it has ended (completed)."""
+    from src.booking.models import Booking
+    from src.outbox.service import relay_pending_events
+    from src.scheduler.jobs import expire_bookings_in_list
+
     if tour.status in ("archived", "suspended", "rejected"):
         raise AppError(
             409,
@@ -60,11 +64,34 @@ def _assert_slot_editable_expired_unbooked(
             "BAD_STATE",
             "Suất còn hạn chỉ được phép khóa/mở khóa suất, không thể chỉnh sửa thông tin hoặc số chỗ.",
         )
-    if slot.booked_count > 0 or _has_blocking_bookings(db, slot.id):
+
+    pending_rows = (
+        db.query(Booking)
+        .filter(Booking.session_id == slot.id, Booking.status == "pending")
+        .all()
+    )
+    if pending_rows:
+        if expire_bookings_in_list(db, pending_rows) > 0:
+            relay_pending_events(db)
+            db.flush()
+            db.refresh(slot)
+        active_pending = any(
+            b.status == "pending" and ensure_utc(b.hold_expires_at) > now
+            for b in pending_rows
+        )
+        if active_pending:
+            raise AppError(
+                409,
+                "BAD_STATE",
+                "Đang có đơn giữ chỗ chờ thanh toán trên suất này, vui lòng đợi hết thời gian giữ chỗ.",
+            )
+
+    has_bookings = slot.booked_count > 0 or _has_blocking_bookings(db, slot.id)
+    if has_bookings and ensure_utc(slot.end_at) > now:
         raise AppError(
             409,
             "BAD_STATE",
-            "Chỉ có thể chỉnh sửa suất khi suất đã hết hạn và không có người đặt.",
+            "Suất đang diễn ra và đã có khách đặt; chỉ có thể chỉnh sửa hoặc dời lịch sau khi suất đã hoàn thành.",
         )
 
 
@@ -241,17 +268,21 @@ def update_slot_capacity(
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
 
     now = utc_now()
-    _assert_slot_editable_expired_unbooked(db, slot, tour, now)
+    _assert_slot_editable(db, slot, tour, now)
 
-    # Atomic SQL update guarantees capacity stays clamped within [1, tour.max_capacity]
-    # and only mutates expired unbooked slots.
+    # Atomic SQL update guarantees capacity stays clamped within [max(1, booked_count), tour.max_capacity]
+    # and only mutates expired unbooked slots or completed slots (end_at <= now).
+    min_cap = case(
+        (TourSession.booked_count > 1, TourSession.booked_count),
+        else_=1,
+    )
     raw_cap = TourSession.capacity + int(delta)
     capped_upper = case(
         (raw_cap > tour.max_capacity, tour.max_capacity),
         else_=raw_cap,
     )
     new_cap = case(
-        (capped_upper < 1, 1),
+        (capped_upper < min_cap, min_cap),
         else_=capped_upper,
     )
     res = db.execute(
@@ -259,8 +290,10 @@ def update_slot_capacity(
         .where(
             TourSession.id == slot.id,
             TourSession.status != "cancelled",
-            TourSession.start_at <= now,
-            TourSession.booked_count == 0,
+            or_(
+                and_(TourSession.start_at <= now, TourSession.booked_count == 0),
+                TourSession.end_at <= now,
+            ),
         )
         .values(capacity=new_cap, updated_at=now)
         .execution_options(synchronize_session=False)
@@ -269,7 +302,7 @@ def update_slot_capacity(
         raise AppError(
             409,
             "BAD_STATE",
-            "Chỉ có thể chỉnh sửa số chỗ cho suất đã hết hạn và không có người đặt.",
+            "Chỉ có thể chỉnh sửa số chỗ cho suất hết hạn chưa có khách hoặc suất đã hoàn thành.",
         )
     db.commit()
     db.refresh(slot)
@@ -285,7 +318,7 @@ def reschedule_provider_slot(
     start_time: str,
     capacity: int | None = None,
 ) -> dict[str, Any]:
-    from src.booking.models import ensure_booking_schema
+    from src.booking.models import Booking, ensure_booking_schema
 
     ensure_booking_schema(db.get_bind())
     slot = db.query(TourSession).filter(TourSession.id == slot_id).first()
@@ -298,7 +331,7 @@ def reschedule_provider_slot(
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
 
     now = utc_now()
-    _assert_slot_editable_expired_unbooked(db, slot, tour, now)
+    _assert_slot_editable(db, slot, tour, now)
 
     new_start_at = _parse_slot_datetime(date_str, start_time)
     if new_start_at <= now:
@@ -330,12 +363,34 @@ def reschedule_provider_slot(
     if conflict:
         raise AppError(409, "CONFLICT", "Khung giờ này đã tồn tại cho tour.")
 
+    # Preserve historical booking snapshots before reusing this session row for a future cycle.
+    db.execute(
+        update(Booking)
+        .where(
+            Booking.session_id == slot.id,
+            or_(
+                Booking.slot_date.is_(None),
+                Booking.slot_start_time.is_(None),
+                Booking.slot_start_at.is_(None),
+                Booking.slot_end_at.is_(None),
+            ),
+        )
+        .values(
+            slot_date=func.coalesce(Booking.slot_date, slot.date),
+            slot_start_time=func.coalesce(Booking.slot_start_time, slot.start_time),
+            slot_start_at=func.coalesce(Booking.slot_start_at, slot.start_at),
+            slot_end_at=func.coalesce(Booking.slot_end_at, slot.end_at),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
     new_end_at = new_start_at + timedelta(minutes=tour.duration_minutes)
     values: dict[str, Any] = {
         "date": date_str,
         "start_time": start_time,
         "start_at": new_start_at,
         "end_at": new_end_at,
+        "booked_count": 0,
         "status": "open",
         "is_locked": False,
         "updated_at": now,
@@ -348,8 +403,10 @@ def reschedule_provider_slot(
         .where(
             TourSession.id == slot.id,
             TourSession.status != "cancelled",
-            TourSession.start_at <= now,
-            TourSession.booked_count == 0,
+            or_(
+                and_(TourSession.start_at <= now, TourSession.booked_count == 0),
+                TourSession.end_at <= now,
+            ),
         )
         .values(**values)
         .execution_options(synchronize_session=False)
@@ -358,7 +415,7 @@ def reschedule_provider_slot(
         raise AppError(
             409,
             "BAD_STATE",
-            "Chỉ có thể dời lịch khi suất đã hết hạn và không có người đặt.",
+            "Chỉ có thể dời lịch khi suất hết hạn chưa có khách hoặc suất đã hoàn thành.",
         )
     try:
         db.commit()

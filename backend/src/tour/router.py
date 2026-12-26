@@ -5,6 +5,7 @@ from pathlib import Path
 
 import anyio
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from vercel.api import session as vercel_session
 from vercel.blob import (
@@ -51,6 +52,7 @@ from .schemas import (
 )
 from .service import (
     create_provider_tour,
+    get_provider_stamp_stats_map,
     list_public_catalog,
     serialize_provider,
     serialize_session,
@@ -264,8 +266,9 @@ def get_provider_public(
             )
             .all()
         )
+        stamp_stats = get_provider_stamp_stats_map(db, [provider.id]).get(provider.id, (0, 0))
         return {
-            "provider": serialize_provider(provider),
+            "provider": serialize_provider(provider, stamp_stats=stamp_stats),
             "tours": [serialize_tour(t) for t in tours],
         }
 
@@ -308,8 +311,35 @@ def get_my_provider_dashboard_data(
         .filter(TourRevision.provider_id == provider.id, TourRevision.status == "pending")
         .all()
     }
+    from src.booking.models import Booking
+
+    stamp_stats = get_provider_stamp_stats_map(db, [provider.id]).get(provider.id, (0, 0))
+    craft_counts = {
+        "none": 0,
+        "crafting": 0,
+        "ready_pickup": 0,
+        "shipped": 0,
+        "delivered": 0,
+    }
+    for st, cnt in (
+        db.query(Booking.craft_status, func.count(Booking.id))
+        .filter(
+            Booking.provider_id == provider.id,
+            Booking.status.in_(["checked_in", "completed"]),
+        )
+        .group_by(Booking.craft_status)
+        .all()
+    ):
+        key = str(st or "none")
+        craft_counts[key] = int(cnt or 0)
+
     return {
-        "provider": serialize_provider(provider, include_private=True),
+        "provider": serialize_provider(
+            provider,
+            include_private=True,
+            stamp_stats=stamp_stats,
+            craft_status_counts=craft_counts,
+        ),
         "tours": [
             {
                 **serialize_tour(t, include_private=True),

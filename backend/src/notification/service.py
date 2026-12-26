@@ -169,6 +169,7 @@ def _sync_pending_reminders(db: Session) -> None:
         else {}
     )
 
+    now = utc_now()
     for row in pending_rows:
         bid = row.payload.get("booking_id") if isinstance(row.payload, dict) else None
         booking = bookings_by_id.get(bid) if bid else None
@@ -180,6 +181,13 @@ def _sync_pending_reminders(db: Session) -> None:
         if session is None:
             db.delete(row)
         else:
+            if (
+                booking.slot_start_at is not None
+                and ensure_utc(booking.slot_start_at) <= now
+                and ensure_utc(session.start_at) > ensure_utc(booking.slot_start_at)
+            ):
+                db.delete(row)
+                continue
             new_send_after = ensure_utc(session.start_at) - timedelta(hours=24)
             if row.send_after is None or ensure_utc(row.send_after) != new_send_after:
                 row.send_after = new_send_after

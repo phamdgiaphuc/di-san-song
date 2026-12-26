@@ -28,6 +28,7 @@ import {
   getDefaultRescheduleSlotDateTime,
   getMinRescheduleSlotDate,
   getVnDateString,
+  isSlotCompleted,
   isSlotExpired,
   parseSlotStartDate,
   validateProviderSlotReschedule,
@@ -501,19 +502,20 @@ export function ProviderToursTab({
     setSlotError(null);
     setActionMsg(null);
 
+    const targetTour = tours.find((t) => t.id === rescheduleTarget.tourId);
     const nowDate = new Date();
     const check = validateProviderSlotReschedule(
       rescheduleTarget,
       rescheduleDate.trim(),
       rescheduleTime.trim(),
-      nowDate
+      nowDate,
+      targetTour?.durationMinutes ?? 120
     );
     if (!check.valid) {
       setRescheduleError(check.error || 'Thời gian dời lịch không hợp lệ.');
       return;
     }
 
-    const targetTour = tours.find((t) => t.id === rescheduleTarget.tourId);
     const maxCap = targetTour?.maxCapacity || 100;
     const rawCap = rescheduleCapacity.trim();
     const parsedCap = Number(rawCap);
@@ -1073,14 +1075,17 @@ export function ProviderToursTab({
               const nowDate = new Date(nowMs);
               const tour = tours.find((t) => t.id === s.tourId);
               const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
+              const durationMin = tour?.durationMinutes ?? 120;
               const expired = isSlotExpired(s, nowDate);
+              const completed = isSlotCompleted(s, nowDate, durationMin);
               const tourAllowsSlotEdit =
                 !tour ||
                 (tour.status !== 'archived' &&
                   tour.status !== 'suspended' &&
                   tour.status !== 'rejected' &&
                   tour.status !== 'deleted');
-              const canEditExpired = tourAllowsSlotEdit && canProviderEditExpiredSlot(s, nowDate);
+              const canEditExpired =
+                tourAllowsSlotEdit && canProviderEditExpiredSlot(s, nowDate, durationMin);
               const canLock = canProviderToggleSlotLock(s, nowDate);
               return (
                 <div
@@ -1094,7 +1099,11 @@ export function ProviderToursTab({
                         <span className="px-2 py-0.5 rounded-full bg-danger-soft text-danger text-[10px] font-bold">
                           Đã hủy
                         </span>
-                      ) : canEditExpired ? (
+                      ) : completed ? (
+                        <span className="px-2 py-0.5 rounded-full bg-success-soft text-success-strong border border-success-border text-[10px] font-bold">
+                          Đã hoàn thành
+                        </span>
+                      ) : expired && s.bookedSeats === 0 ? (
                         <span className="px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border text-[10px] font-bold">
                           Hết hạn · Chưa có khách
                         </span>
@@ -1129,7 +1138,10 @@ export function ProviderToursTab({
                       <>
                         <button
                           type="button"
-                          disabled={busyActionId === `slot-${s.id}` || s.capacity <= 1}
+                          disabled={
+                            busyActionId === `slot-${s.id}` ||
+                            s.capacity <= Math.max(1, s.bookedSeats)
+                          }
                           onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
                           className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
                         >
@@ -1262,7 +1274,7 @@ export function ProviderToursTab({
           if (!reschedulingSlot) setRescheduleTarget(null);
         }}
         title="Dời lịch suất trải nghiệm"
-        description="Áp dụng cho suất đã tới thời gian bắt đầu và chưa có du khách đặt chỗ."
+        description="Áp dụng cho suất hết hạn chưa có khách hoặc suất đã hoàn thành."
         size="md"
         footer={
           <>
@@ -1303,8 +1315,17 @@ export function ProviderToursTab({
                   <span className="font-mono text-ink">
                     {formatSlotDate(rescheduleTarget.date)} · {rescheduleTarget.startTime}
                   </span>{' '}
-                  · Đã đặt <span className="font-mono text-ink">0/{rescheduleTarget.capacity}</span>
+                  · Đã đặt{' '}
+                  <span className="font-mono text-ink">
+                    {rescheduleTarget.bookedSeats}/{rescheduleTarget.capacity}
+                  </span>
                 </p>
+                {rescheduleTarget.bookedSeats > 0 && (
+                  <p className="text-[11px] text-success-strong pt-0.5">
+                    Suất đã hoàn thành. Khi dời sang lịch mới, suất sẽ mở lại với 0 khách đặt và
+                    toàn bộ đơn cũ vẫn giữ nguyên lịch sử gốc.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
