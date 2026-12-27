@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import logging
+import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -52,9 +53,60 @@ from src.tour.service import (
 )
 
 
+_JOBS_THREAD_LOCK = threading.Lock()
+_JOBS_ADVISORY_LOCK_KEY = 918273645
+
+
+def execute_jobs_exclusively() -> dict:
+    """Run all scheduler jobs under both an in-process lock and a dedicated Postgres advisory lock connection.
+
+    Holding pg_try_advisory_xact_lock on a dedicated connection's transaction keeps the lock alive across
+    every intermediate db.commit() inside run_all_jobs(db), while still auto-releasing safely on PgBouncer
+    transaction pooling when the block exits.
+    """
+    if not _JOBS_THREAD_LOCK.acquire(blocking=False):
+        return {"status": "skipped", "reason": "jobs already running"}
+    try:
+        target_eng = db_mod.engine
+        if target_eng is not None and target_eng.dialect.name == "postgresql":
+            with target_eng.connect() as lock_conn:
+                with lock_conn.begin():
+                    try:
+                        lock_conn.exec_driver_sql(
+                            "SET LOCAL idle_in_transaction_session_timeout = '300s'"
+                        )
+                    except Exception:
+                        pass
+                    acquired = lock_conn.execute(
+                        text("SELECT pg_try_advisory_xact_lock(:k)"),
+                        {"k": _JOBS_ADVISORY_LOCK_KEY},
+                    ).scalar()
+                    if not acquired:
+                        return {"status": "skipped", "reason": "jobs already running"}
+                    with db_mod.open_oltp_session() as db:
+                        ensure_ai_schema(db.get_bind())
+                        result = run_all_jobs(db)
+                        pgvector_enabled = has_pgvector_column(db)
+                    logger.info(
+                        "run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled
+                    )
+                    return {
+                        "status": "ok",
+                        "pgvector_enabled": pgvector_enabled,
+                        **result,
+                    }
+        with db_mod.open_oltp_session() as db:
+            ensure_ai_schema(db.get_bind())
+            result = run_all_jobs(db)
+            pgvector_enabled = has_pgvector_column(db)
+        logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
+        return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
+    finally:
+        _JOBS_THREAD_LOCK.release()
+
+
 def _run_scheduler_tick() -> None:
-    with SessionLocal() as db:
-        run_all_jobs(db)
+    execute_jobs_exclusively()
 
 
 async def _scheduler_loop() -> None:
@@ -79,7 +131,8 @@ async def lifespan(_app: FastAPI):
         init_db()
         with SessionLocal() as db:
             seed_if_dev(db)
-        task = asyncio.create_task(_scheduler_loop())
+        if getattr(settings, "BACKGROUND_SCHEDULER_ENABLED", True) and settings.APP_ENV != "test":
+            task = asyncio.create_task(_scheduler_loop())
     try:
         yield
     finally:
@@ -184,24 +237,7 @@ def create_public_app() -> FastAPI:
             )
             raise HTTPException(401, "invalid jobs secret")
 
-        def _execute_jobs() -> dict:
-            # Serialize concurrent pings: transaction-scoped advisory lock works on
-            # Postgres/PgBouncer and is released by the commit inside run_all_jobs.
-            with db_mod.open_oltp_session() as db:
-                ensure_ai_schema(db.get_bind())
-                if db.get_bind().dialect.name == "postgresql":
-                    acquired = db.execute(
-                        text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
-                    ).scalar()
-                    if not acquired:
-                        db.rollback()
-                        return {"status": "skipped", "reason": "jobs already running"}
-                result = run_all_jobs(db)
-                pgvector_enabled = has_pgvector_column(db)
-                logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
-                return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
-
-        return await anyio.to_thread.run_sync(_execute_jobs)
+        return await anyio.to_thread.run_sync(execute_jobs_exclusively)
 
     @app.get("/api/v1/bootstrap")
     def get_public_bootstrap(

@@ -93,22 +93,30 @@ def test_bug2_checkin_and_complete_strict_provider_ownership_and_single_use_qr(t
         == 403
     )
 
-    # 2. Other provider gets 403 NOT_OWNER
-    other_res = pub.post(
-        "/api/v1/provider/checkin",
-        headers={"Authorization": f"Bearer {prov2['access_token']}"},
-        json={"code": "DSS-849201"},
-    )
-    assert other_res.status_code == 403
-    assert other_res.json()["code"] == "NOT_OWNER"
-
-    # 3. Customer reads signed ES256 QR token for confirmed bk-101
+    # 2. Customer reads signed ES256 QR token for confirmed bk-101 (code-only check-in is forbidden per REPORT #13)
     bk_detail = pub.get(
         "/api/v1/bookings/bk-101",
         headers={"Authorization": f"Bearer {cust['access_token']}"},
     ).json()["booking"]
     qr_token = bk_detail["checkin_token"]
     assert qr_token
+
+    code_only_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers={"Authorization": f"Bearer {prov1['access_token']}"},
+        json={"code": "DSS-849201"},
+    )
+    assert code_only_res.status_code == 422
+    assert code_only_res.json()["code"] == "QR_TOKEN_REQUIRED"
+
+    # 3. Other provider gets 403 NOT_OWNER even with customer's QR token
+    other_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers={"Authorization": f"Bearer {prov2['access_token']}"},
+        json={"token": qr_token},
+    )
+    assert other_res.status_code == 403
+    assert other_res.json()["code"] == "NOT_OWNER"
 
     # 4. Cannot complete before check-in (BAD_STATE)
     bad_comp = pub.post(

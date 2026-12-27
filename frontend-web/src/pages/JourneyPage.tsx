@@ -911,6 +911,20 @@ export function JourneyPage({
                           <Maximize2 className="w-3 h-3" />
                           <span>Phóng to vé QR</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => copyCode(bk.checkinToken!)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:border-moss hover:text-moss text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                        >
+                          {copiedCode === bk.checkinToken ? (
+                            <Check className="w-3 h-3 text-success" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-ink-muted" />
+                          )}
+                          <span>
+                            {copiedCode === bk.checkinToken ? 'Đã chép token QR' : 'Chép mã vé QR'}
+                          </span>
+                        </button>
                       </div>
                     </div>
                   )}

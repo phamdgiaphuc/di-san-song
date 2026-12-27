@@ -101,11 +101,14 @@ export function AdminLoginPage() {
   const { login } = useAdminAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaPrompted, setMfaPrompted] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const mfaInputRef = useRef<HTMLInputElement | null>(null);
 
   // Restore remembered email only (NEVER tokens — per G-09 Single Active Session security)
   useEffect(() => {
@@ -133,6 +136,10 @@ export function AdminLoginPage() {
       setError('Vui lòng nhập mật khẩu quản trị.');
       return;
     }
+    if (mfaPrompted && !/^\d{6}$/.test(mfaCode.trim())) {
+      setError('Vui lòng nhập mã xác thực 2 bước (MFA) gồm 6 chữ số.');
+      return;
+    }
     submittingRef.current = true;
     setSubmitting(true);
 
@@ -147,8 +154,12 @@ export function AdminLoginPage() {
     }
 
     try {
-      const res = await login(cleanEmail, password);
+      const res = await login(cleanEmail, password, mfaCode);
       if ('error' in res) {
+        if (res.mfaRequired) {
+          setMfaPrompted(true);
+          setTimeout(() => mfaInputRef.current?.focus(), 40);
+        }
         setError(res.error);
       }
     } finally {
@@ -266,6 +277,35 @@ export function AdminLoginPage() {
                   </button>
                 </div>
               </div>
+
+              {mfaPrompted && (
+                <div>
+                  <label
+                    htmlFor="admin-mfa-code"
+                    className="block text-xs font-semibold text-ink-body mb-1.5"
+                  >
+                    Mã xác thực 2 bước (TOTP 6 số)
+                  </label>
+                  <div className="relative">
+                    <ShieldCheck
+                      className="w-4 h-4 text-moss absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      ref={mfaInputRef}
+                      id="admin-mfa-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="Nhập 6 chữ số từ ứng dụng Authenticator"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className={`${inputCls} font-mono tracking-widest`}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Remember login checkbox (G-09: client-side email convenience only, never stores tokens) */}
               <div className="flex items-center justify-between gap-2 pt-0.5">

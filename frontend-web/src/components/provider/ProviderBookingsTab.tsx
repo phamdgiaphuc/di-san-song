@@ -32,13 +32,42 @@ export function ProviderBookingsTab({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [busyAction, setBusyAction] = useState(false);
   const busyActionRef = useRef(false);
+  const qrInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const extractBookingIdOrCodeFromQrOrRaw = (val: string): string => {
+    const parts = val.split('.');
+    if (parts.length === 3) {
+      try {
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = JSON.parse(atob(b64));
+        if (typeof decoded?.sub === 'string' && decoded.sub) return decoded.sub;
+        if (typeof decoded?.code === 'string' && decoded.code) return decoded.code;
+      } catch {
+        // fall through to raw value
+      }
+    }
+    return val;
+  };
 
   const handleQrSubmit = async (rawValue: string, mode: 'checkin' | 'stamp') => {
     if (busyActionRef.current) return;
     const val = rawValue.trim();
     if (!val) {
-      setFeedback({ ok: false, text: 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc dán token QR.' });
+      setFeedback({
+        ok: false,
+        text:
+          mode === 'checkin'
+            ? 'Vui lòng quét mã QR trên vé của khách hoặc dán token vé ES256 từ khách hàng.'
+            : 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc quét vé QR để đóng dấu hoàn tất.',
+      });
+      return;
+    }
+    if (mode === 'checkin' && val.split('.').length !== 3) {
+      setFeedback({
+        ok: false,
+        text: 'Check-in bắt buộc dùng mã QR ký số ES256 do khách xuất trình tại xưởng (không nhận tự nhập mã đơn DSS-XXXXXX).',
+      });
       return;
     }
     busyActionRef.current = true;
@@ -46,11 +75,11 @@ export function ProviderBookingsTab({
     setFeedback(null);
     try {
       if (mode === 'checkin') {
-        const isJwt = val.split('.').length === 3;
-        const res = await checkInBooking(isJwt ? { token: val } : { code: val });
+        const res = await checkInBooking({ token: val });
         setFeedback({ ok: res.ok, text: res.message });
       } else {
-        const res = await stampBookingComplete(val);
+        const targetIdOrCode = extractBookingIdOrCodeFromQrOrRaw(val);
+        const res = await stampBookingComplete(targetIdOrCode);
         setFeedback({ ok: res.ok, text: res.message });
       }
     } finally {
@@ -121,7 +150,7 @@ export function ProviderBookingsTab({
                 Bàn đón khách &amp; Quét vé QR ES256
               </h2>
               <p className="text-xs text-white/75">
-                Quét camera trực tiếp hoặc dán token QR / mã đơn `DSS-XXXXXX` để xác thực vé 1 lần.
+                Quét camera trực tiếp hoặc dán token vé QR ES256 từ khách hàng để xác thực có mặt 1 lần.
               </p>
             </div>
           </div>
@@ -141,10 +170,11 @@ export function ProviderBookingsTab({
 
           <div className="flex flex-col sm:flex-row gap-2.5">
             <input
+              ref={qrInputRef}
               type="text"
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
-              placeholder="Dán token QR ES256 hoặc gõ mã đơn DSS-XXXXXX..."
+              placeholder="Dán token vé QR ES256 của khách (hoặc mã DSS-XXXXXX khi đóng dấu hoàn tất)..."
               className="flex-1 h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-xs text-ink focus:border-accent"
             />
             <button
@@ -188,19 +218,14 @@ export function ProviderBookingsTab({
         slots={slots}
         bookings={bookings}
         busy={busyAction}
-        onCheckIn={async (id) => {
-          if (busyActionRef.current) return;
-          busyActionRef.current = true;
-          setBusyAction(true);
-          setFeedback(null);
-          try {
-            const b = bookings.find((x) => x.id === id);
-            const res = await checkInBooking({ code: b?.code || id });
-            setFeedback({ ok: res.ok, text: res.message });
-          } finally {
-            busyActionRef.current = false;
-            setBusyAction(false);
-          }
+        onCheckIn={(id) => {
+          const b = bookings.find((x) => x.id === id);
+          setFeedback({
+            ok: false,
+            text: `Vui lòng quét mã QR hoặc dán mã vé ES256 trên điện thoại của khách ${b ? `${b.visitorName} (${b.code})` : ''} tại bàn đón khách phía trên.`,
+          });
+          qrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          qrInputRef.current?.focus();
         }}
         onStamp={async (id) => {
           if (busyActionRef.current) return;

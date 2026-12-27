@@ -16,6 +16,8 @@ export interface AdminUser {
   email: string;
   fullName: string;
   roles: AdminRole[];
+  mfaEnabled: boolean;
+  mfaSetupRequired: boolean;
 }
 
 interface ConfirmPromptState {
@@ -27,7 +29,12 @@ interface AdminAuthContextValue {
   adminUser: AdminUser | null;
   isSuperAdmin: boolean;
   loading: boolean;
-  login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  login: (
+    email: string,
+    password: string,
+    mfaCode?: string
+  ) => Promise<{ ok: true } | { ok: false; error: string; mfaRequired?: boolean }>;
+  refreshAdminProfile: () => Promise<void>;
   logout: () => Promise<void>;
   confirmAction: (actionTitle: string) => Promise<boolean>;
 }
@@ -62,6 +69,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         email: res.user.email,
         fullName: res.user.full_name,
         roles: res.roles || res.user.roles || [],
+        mfaEnabled: Boolean(res.mfa_enabled ?? res.user?.mfa_enabled),
+        mfaSetupRequired: Boolean(res.mfa_setup_required),
       });
     } catch {
       clearAdminSession();
@@ -94,12 +103,16 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmPrompt, settleConfirm]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, mfaCode?: string) => {
     try {
+      const payload: Record<string, string> = { email, password };
+      if (mfaCode && mfaCode.trim()) {
+        payload.mfa_code = mfaCode.trim();
+      }
       const res = await adminFetch('/api/v1/admin/login', {
         method: 'POST',
         skipAuth: true,
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(payload),
       });
       saveAdminSession(res.access_token);
       setAdminUser({
@@ -107,11 +120,14 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         email: res.user.email,
         fullName: res.user.full_name,
         roles: res.user.roles || [],
+        mfaEnabled: Boolean(res.mfa_enabled),
+        mfaSetupRequired: Boolean(res.mfa_setup_required),
       });
       return { ok: true as const };
     } catch (err) {
+      const isMfaReq = err instanceof AdminApiError && err.code === 'MFA_REQUIRED';
       const msg = err instanceof AdminApiError ? err.message : 'Đăng nhập Admin thất bại.';
-      return { ok: false as const, error: msg };
+      return { ok: false as const, error: msg, mfaRequired: isMfaReq };
     }
   };
 
@@ -147,6 +163,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         isSuperAdmin,
         loading,
         login,
+        refreshAdminProfile: restoreSession,
         logout,
         confirmAction,
       }}

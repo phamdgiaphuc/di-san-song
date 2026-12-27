@@ -134,7 +134,7 @@ def call_chat(
 ) -> Any:
     ensure_enabled()
     if db is not None:
-        ensure_quota(db, user_id)
+        ensure_quota(db, user_id, feature=feature)
         _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
@@ -182,7 +182,7 @@ def call_structured(
     max_tokens: int = 1200,
 ) -> TModel:
     ensure_enabled()
-    ensure_quota(db, user_id)
+    ensure_quota(db, user_id, feature=feature)
     _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
@@ -244,7 +244,7 @@ def call_embeddings(
     if not inputs:
         return []
     ensure_enabled()
-    ensure_quota(db, user_id)
+    ensure_quota(db, user_id, feature=feature)
     _release_read_txn(db)
     s = get_settings()
     kwargs: dict[str, Any] = {
@@ -307,13 +307,15 @@ def _parse_structured_response(
             raise AIUnavailable() from exc
 
 
-def _check_quota_and_release(db: Session | None, user_id: str | None) -> None:
+def _check_quota_and_release(
+    db: Session | None, user_id: str | None, feature: str | None = None
+) -> None:
     if db is not None:
-        ensure_quota(db, user_id)
+        ensure_quota(db, user_id, feature=feature)
         _release_read_txn(db)
     else:
         with _open_usage_session() as qdb:
-            ensure_quota(qdb, user_id)
+            ensure_quota(qdb, user_id, feature=feature)
 
 
 def _record_usage_target(
@@ -348,7 +350,7 @@ async def acall_chat(
 ) -> Any:
     ensure_enabled()
     if not skip_quota_check:
-        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id)
+        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id, feature)
     elif db is not None:
         await anyio.to_thread.run_sync(_release_read_txn, db)
 
@@ -409,7 +411,7 @@ async def acall_structured(
 ) -> TModel:
     ensure_enabled()
     if not skip_quota_check:
-        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id)
+        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id, feature)
     elif db is not None:
         await anyio.to_thread.run_sync(_release_read_txn, db)
 
@@ -459,7 +461,7 @@ async def acall_embeddings(
         return []
     ensure_enabled()
     if not skip_quota_check:
-        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id)
+        await anyio.to_thread.run_sync(_check_quota_and_release, db, user_id, feature)
     elif db is not None:
         await anyio.to_thread.run_sync(_release_read_txn, db)
 

@@ -2,10 +2,26 @@ const ACCESS_TOKEN_KEY = 'disansong_access_token_v4';
 const REFRESH_TOKEN_KEY = 'disansong_refresh_token_v4';
 const SESSION_ACCESS_TOKEN_KEY = 'disansong_session_access_token_v1';
 const SESSION_REFRESH_TOKEN_KEY = 'disansong_session_refresh_token_v1';
+const AUTH_SYNC_CHANNEL = 'disansong_auth_sync_v1';
+const REFRESH_WEB_LOCK_NAME = 'disansong_token_refresh_v1';
+
+type AuthSyncMessage =
+  | {
+      type: 'TOKEN_ROTATED';
+      prevRefreshToken: string;
+      accessToken: string;
+      refreshToken?: string | null;
+    }
+  | {
+      type: 'SESSION_INVALIDATED';
+      prevRefreshToken: string;
+    };
 
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
 let onAuthInvalidated: (() => void) | null = null;
+let authBroadcastChannel: BroadcastChannel | null = null;
+let authChannelCtorUsed: unknown = null;
 
 export function setOnAuthInvalidated(handler: (() => void) | null) {
   onAuthInvalidated = handler;
@@ -89,7 +105,48 @@ export function getStoredTokens(): {
   };
 }
 
+function ensureAuthSyncChannel(): BroadcastChannel | null {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return null;
+    if (authBroadcastChannel && authChannelCtorUsed === BroadcastChannel) {
+      return authBroadcastChannel;
+    }
+    authBroadcastChannel?.close();
+    authChannelCtorUsed = BroadcastChannel;
+    const ch = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+    ch.onmessage = (ev: MessageEvent<AuthSyncMessage>) => {
+      const msg = ev?.data;
+      if (!msg || typeof msg !== 'object') return;
+      const current = getStoredTokens();
+      if (!current.refreshToken || current.refreshToken !== msg.prevRefreshToken) {
+        return;
+      }
+      if (msg.type === 'TOKEN_ROTATED' && msg.accessToken) {
+        storeTokens(msg.accessToken, msg.refreshToken);
+      } else if (msg.type === 'SESSION_INVALIDATED') {
+        clearStoredTokens();
+        onAuthInvalidated?.();
+      }
+    };
+    authBroadcastChannel = ch;
+    return ch;
+  } catch {
+    return null;
+  }
+}
+
+function broadcastAuthSync(msg: AuthSyncMessage) {
+  try {
+    ensureAuthSyncChannel()?.postMessage(msg);
+  } catch {
+    // ignore BroadcastChannel errors in restricted contexts
+  }
+}
+
+ensureAuthSyncChannel();
+
 export function storeTokens(accessToken: string, refreshToken?: string | null) {
+  ensureAuthSyncChannel();
   memoryAccessToken = accessToken;
   writeSessionToken(SESSION_ACCESS_TOKEN_KEY, accessToken);
   if (refreshToken) {
@@ -106,20 +163,47 @@ export function clearStoredTokens() {
   clearLegacyPersistedTokens();
 }
 
-// Refresh tokens rotate (one use only), so concurrent 401s must share a single refresh call.
+function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (locks && typeof locks.request === 'function') {
+      return locks.request(REFRESH_WEB_LOCK_NAME, async () => fn()) as Promise<T>;
+    }
+  } catch {
+    // fall back to single-tab mutex
+  }
+  return fn();
+}
+
+// Refresh tokens rotate (one use only), so concurrent 401s within and across duplicated tabs share one refresh.
 let refreshInFlight: Promise<string | null> | null = null;
 
-function tryRefreshAccessToken(): Promise<string | null> {
+function tryRefreshAccessToken(failedAccessToken?: string | null): Promise<string | null> {
+  ensureAuthSyncChannel();
   if (!refreshInFlight) {
-    refreshInFlight = requestNewAccessToken().finally(() => {
+    refreshInFlight = withCrossTabRefreshLock(() =>
+      requestNewAccessToken(failedAccessToken)
+    ).finally(() => {
       refreshInFlight = null;
     });
   }
   return refreshInFlight;
 }
 
-async function requestNewAccessToken(): Promise<string | null> {
-  const { refreshToken } = getStoredTokens();
+async function requestNewAccessToken(failedAccessToken?: string | null): Promise<string | null> {
+  if (typeof BroadcastChannel !== 'undefined') {
+    // Allow queued BroadcastChannel messages from a sibling tab that just released the Web Lock to settle.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  const latest = getStoredTokens();
+  if (
+    failedAccessToken &&
+    latest.accessToken &&
+    latest.accessToken !== failedAccessToken
+  ) {
+    return latest.accessToken;
+  }
+  const refreshToken = latest.refreshToken;
   if (!refreshToken) return null;
   try {
     const res = await fetch('/api/v1/auth/refresh', {
@@ -128,12 +212,23 @@ async function requestNewAccessToken(): Promise<string | null> {
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
     if (!res.ok) {
+      const after = getStoredTokens();
+      if (after.refreshToken && after.refreshToken !== refreshToken && after.accessToken) {
+        return after.accessToken;
+      }
       clearStoredTokens();
+      broadcastAuthSync({ type: 'SESSION_INVALIDATED', prevRefreshToken: refreshToken });
       return null;
     }
     const data = await res.json();
     if (data.access_token) {
       storeTokens(data.access_token, data.refresh_token);
+      broadcastAuthSync({
+        type: 'TOKEN_ROTATED',
+        prevRefreshToken: refreshToken,
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token,
+      });
       return data.access_token;
     }
     return null;
@@ -188,10 +283,12 @@ export async function fetchWithAuth(
     headers.set('Content-Type', 'application/json');
   }
   let hadAuthToken = false;
+  let sentAccessToken: string | null = null;
   if (!skipAuth) {
     const { accessToken, refreshToken } = getStoredTokens();
     if (accessToken) {
       hadAuthToken = true;
+      sentAccessToken = accessToken;
       headers.set('Authorization', `Bearer ${accessToken}`);
     } else if (refreshToken) {
       hadAuthToken = true;
@@ -202,7 +299,7 @@ export async function fetchWithAuth(
   try {
     let res = await fetch(path, { ...restOptions, headers, signal });
     if (res.status === 401 && !skipAuth) {
-      const nextToken = await tryRefreshAccessToken();
+      const nextToken = await tryRefreshAccessToken(sentAccessToken);
       if (nextToken) {
         headers.set('Authorization', `Bearer ${nextToken}`);
         res = await fetch(path, { ...restOptions, headers, signal });

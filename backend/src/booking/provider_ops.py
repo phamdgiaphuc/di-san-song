@@ -14,40 +14,31 @@ from src.booking.service import serialize_booking
 
 
 def provider_checkin_booking(
-    db: Session, *, provider: Provider, token: str | None, code: str | None
+    db: Session, *, provider: Provider, token: str | None, code: str | None = None
 ) -> dict[str, Any]:
-    """Fix Bug #2: Strictly requires Provider ownership + valid ES256 token or booking code + single-use jti."""
-    booking: Booking | None = None
-    if token and token.strip():
-        payload = verify_checkin_token(token.strip())
-        booking_id = payload["sub"]
-        jti = payload["jti"]
-        booking = db.query(Booking).filter(Booking.id == booking_id).first()
-        if not booking:
-            raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất từ mã QR.")
-        if booking.provider_id != provider.id:
-            raise AppError(403, "NOT_OWNER", "Đơn đặt suất này thuộc một làng nghề khác.")
-        if payload.get("sid") != booking.session_id:
-            raise AppError(
-                409,
-                "TOKEN_STALE",
-                "Mã QR không khớp suất học hiện tại (đơn có thể đã được đổi lịch).",
-            )
-        if booking.checkin_jti != jti or booking.checkin_jti_used:
-            raise AppError(409, "TOKEN_REUSED", "Mã QR này đã được sử dụng để check-in trước đó.")
-    elif code and code.strip():
-        clean = code.strip().upper()
-        booking = (
-            db.query(Booking)
-            .filter((Booking.code == clean) | (Booking.id == code.strip()))
-            .first()
+    """Strictly requires Provider ownership + customer-held ES256 signed QR token + single-use jti."""
+    if not token or not token.strip():
+        raise AppError(
+            422,
+            "QR_TOKEN_REQUIRED",
+            "Bắt buộc quét mã QR hoặc nhập mã vé ký số ES256 từ khách hàng để check-in (không chấp nhận tự nhập mã đơn).",
         )
-        if not booking:
-            raise AppError(404, "NOT_FOUND", "Không tìm thấy mã đặt suất.")
-        if booking.provider_id != provider.id:
-            raise AppError(403, "NOT_OWNER", "Đơn đặt suất này thuộc một làng nghề khác.")
-    else:
-        raise AppError(422, "VALIDATION_ERROR", "Vui lòng cung cấp mã QR hoặc mã đơn đặt suất.")
+    payload = verify_checkin_token(token.strip())
+    booking_id = payload["sub"]
+    jti = payload["jti"]
+    booking = db.query(Booking).filter(Booking.id == booking_id).first()
+    if not booking:
+        raise AppError(404, "NOT_FOUND", "Không tìm thấy đơn đặt suất từ mã QR.")
+    if booking.provider_id != provider.id:
+        raise AppError(403, "NOT_OWNER", "Đơn đặt suất này thuộc một làng nghề khác.")
+    if payload.get("sid") != booking.session_id:
+        raise AppError(
+            409,
+            "TOKEN_STALE",
+            "Mã QR không khớp suất học hiện tại (đơn có thể đã được đổi lịch).",
+        )
+    if booking.checkin_jti != jti or booking.checkin_jti_used:
+        raise AppError(409, "TOKEN_REUSED", "Mã QR này đã được sử dụng để check-in trước đó.")
 
     if booking.status in ("checked_in", "completed") or booking.checkin_jti_used:
         raise AppError(409, "TOKEN_REUSED", f"Đơn {booking.code} đã được check-in trước đó.")

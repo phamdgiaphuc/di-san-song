@@ -38,6 +38,7 @@ export function ActiveBookingCard({
 }: ActiveBookingCardProps) {
   const { data, demoPayBooking, retryBookingPayment } = useApp();
   const [copied, setCopied] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [demoPaying, setDemoPaying] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
@@ -285,6 +286,24 @@ export function ActiveBookingCard({
             <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
             <span>{activeBooking.code} · Ký số ES256 dùng 1 lần</span>
           </p>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(activeBooking.checkinToken!).catch(() => undefined);
+                setCopiedToken(true);
+                setTimeout(() => setCopiedToken(false), 1800);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-success-border bg-surface text-xs font-semibold text-ink hover:border-moss hover:text-moss transition-colors cursor-pointer"
+            >
+              {copiedToken ? (
+                <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+              )}
+              <span>{copiedToken ? 'Đã chép mã vé QR' : 'Sao chép mã vé QR'}</span>
+            </button>
+          </div>
         </div>
       )}
 

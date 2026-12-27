@@ -125,3 +125,90 @@ test('aiChatStream invokes onError when SSE stream closes abruptly without event
   assert.equal(gotDone, false);
   assert.ok(gotError.length > 0);
 });
+
+test('duplicated browser tab syncs rotated refresh token via BroadcastChannel + Web Locks without replay logout', async () => {
+  const peers = new Set<(ev: { data: any }) => void>();
+  class FakeBroadcastChannel {
+    name: string;
+    onmessage: ((ev: { data: any }) => void) | null = null;
+    constructor(name: string) {
+      this.name = name;
+      peers.add((ev) => this.onmessage?.(ev));
+    }
+    postMessage(data: any) {
+      for (const listener of peers) {
+        listener({ data });
+      }
+    }
+    close() {}
+  }
+
+  let lockChain: Promise<unknown> = Promise.resolve();
+  const fakeLocks = {
+    request: <T>(_name: string, fn: () => Promise<T>): Promise<T> => {
+      const next = lockChain.then(() => fn());
+      lockChain = next.catch(() => undefined);
+      return next;
+    },
+  };
+
+  const prevBC = (globalThis as any).BroadcastChannel;
+  const prevNav = (globalThis as any).navigator;
+  (globalThis as any).BroadcastChannel = FakeBroadcastChannel;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { ...(prevNav || {}), locks: fakeLocks },
+    configurable: true,
+  });
+
+  try {
+    const tabB = await import('./client');
+    tabB.storeTokens('cloned-expired-access', 'cloned-refresh-1');
+
+    // Simulate Tab A (another tab cloned from the same sessionStorage) rotating first
+    let refreshCalls = 0;
+    (globalThis as any).fetch = async (path: string, init: RequestInit = {}) => {
+      const json = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      if (path === '/api/v1/auth/refresh') {
+        refreshCalls += 1;
+        return json(401, { code: 'UNAUTHORIZED', message: 'replay detected' });
+      }
+      const auth = new Headers(init.headers).get('Authorization');
+      return auth === 'Bearer tabA-fresh-access'
+        ? json(200, { ok: true })
+        : json(401, { code: 'UNAUTHORIZED', message: 'stale token' });
+    };
+
+    // Tab A finishes rotating cloned-refresh-1 -> (tabA-fresh-access, tabA-refresh-2) while Tab B hits 401
+    const tabAChannel = new FakeBroadcastChannel('disansong_auth_sync_v1');
+    const tabBRequest = fakeLocks.request('disansong_token_refresh_v1', async () => {
+      tabAChannel.postMessage({
+        type: 'TOKEN_ROTATED',
+        prevRefreshToken: 'cloned-refresh-1',
+        accessToken: 'tabA-fresh-access',
+        refreshToken: 'tabA-refresh-2',
+      });
+    });
+
+    const [, res] = await Promise.all([tabBRequest, tabB.apiFetch('/api/v1/bookings/me')]);
+    assert.deepEqual(res, { ok: true });
+    assert.equal(refreshCalls, 0);
+    assert.deepEqual(tabB.getStoredTokens(), {
+      accessToken: 'tabA-fresh-access',
+      refreshToken: 'tabA-refresh-2',
+    });
+  } finally {
+    (globalThis as any).BroadcastChannel = prevBC;
+    if (prevNav === undefined) {
+      delete (globalThis as any).navigator;
+    } else {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: prevNav,
+        configurable: true,
+      });
+    }
+  }
+});

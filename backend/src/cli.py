@@ -11,12 +11,14 @@ import getpass
 import os
 import sys
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
 from src.auth.models import Role, User, UserRole
 from src.auth.service import assign_role, normalize_phone
 from src.common.db import SessionLocal, init_db
+from src.security.crypto import needs_pii_reencryption, reencrypt_pii_value
 from src.security.passwords import hash_password
 from src.seed import seed_reference_data
 
@@ -59,6 +61,38 @@ def create_first_super_admin(db: Session, *, email: str, phone: str, name: str, 
     return {"user_id": user.id}
 
 
+_ENCRYPTED_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("users", "cccd"),
+    ("users", "mfa_secret"),
+    ("bookings", "visitor_cccd"),
+    ("providers", "bank_account"),
+)
+
+
+def rotate_pii_keys(db: Session) -> dict[str, int]:
+    """Re-encrypt all PII/MFA columns under the current primary PII_ENCRYPTION_KEY."""
+    counts: dict[str, int] = {}
+    total = 0
+    for table, col in _ENCRYPTED_COLUMNS:
+        rows = db.execute(
+            text(f"SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL AND {col} != ''")
+        ).fetchall()
+        updated = 0
+        for row_id, raw_val in rows:
+            if needs_pii_reencryption(raw_val):
+                new_ct = reencrypt_pii_value(raw_val)
+                db.execute(
+                    text(f"UPDATE {table} SET {col} = :val WHERE id = :id"),
+                    {"val": new_ct, "id": row_id},
+                )
+                updated += 1
+        counts[f"{table}.{col}"] = updated
+        total += updated
+    db.commit()
+    counts["total_reencrypted"] = total
+    return counts
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -66,7 +100,18 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--email", required=True)
     b.add_argument("--phone", required=True)
     b.add_argument("--name", required=True)
+    sub.add_parser(
+        "rotate-pii",
+        help="re-encrypt PII & MFA secrets under current PII_ENCRYPTION_KEY (using PII_PREVIOUS_ENCRYPTION_KEYS)",
+    )
     args = parser.parse_args(argv)
+
+    if args.command == "rotate-pii":
+        init_db()
+        with SessionLocal() as db:
+            stats = rotate_pii_keys(db)
+        print(f"PII key rotation complete: {stats['total_reencrypted']} field(s) re-encrypted.")
+        return 0
 
     password = os.environ.get("FIRST_SUPER_ADMIN_PASSWORD") or getpass.getpass("Password: ")
     init_db()

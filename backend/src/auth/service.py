@@ -494,24 +494,17 @@ def login_public_user(
     ip_tag = ip_address or "unknown"
     rl_key = f"pub_login:{ip_tag}:{clean}"
     rl_ip_key = f"pub_login_ip:{ip_tag}"
-    rl_acct_key = f"pub_login_acct:{clean}"
-    rate_limiter.check(
+    rate_limiter.hit(
         rl_key,
         limit=PUBLIC_LOGIN_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
-    rate_limiter.check(
+    rate_limiter.hit(
         rl_ip_key,
         limit=PUBLIC_LOGIN_IP_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Quá nhiều lần đăng nhập thất bại từ địa chỉ IP này. Vui lòng thử lại sau 5 phút.",
-    )
-    rate_limiter.check(
-        rl_acct_key,
-        limit=PUBLIC_LOGIN_ACCT_MAX_FAILS,
-        window_seconds=LOGIN_WINDOW_SECONDS,
-        message="Tài khoản đang tạm khóa đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
     user_rows = (
         db.query(User, Role.code)
@@ -531,9 +524,6 @@ def login_public_user(
         else []
     )
     if not user or not verify_password(password, user.password_hash):
-        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-        rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
-        rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
         security_logger.warning(
             "security_event action=USER_LOGIN_FAILED actor_id=%s identifier_type=%s ip=%s",
             user.id if user else "-",
@@ -543,7 +533,7 @@ def login_public_user(
         raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
 
     rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-    rate_limiter.clear(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
+    rate_limiter.release(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản đang bị khóa hoặc đã xóa.")
@@ -773,6 +763,12 @@ def disable_admin_mfa(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
+    if getattr(get_settings(), "admin_mfa_required", False):
+        raise AppError(
+            403,
+            "MFA_REQUIRED_POLICY",
+            "Chính sách bảo mật bắt buộc duy trì MFA cho tài khoản Super Admin.",
+        )
     target = _attach_user(db, user)
     if not target.mfa_enabled:
         raise AppError(409, "BAD_STATE", "MFA hiện chưa được bật.")
@@ -814,24 +810,17 @@ def login_admin_user(
     ip_tag = ip_address or "unknown"
     rl_key = f"adm_login:{ip_tag}:{clean_email}"
     rl_ip_key = f"adm_login_ip:{ip_tag}"
-    rl_acct_key = f"adm_login_acct:{clean_email}"
-    rate_limiter.check(
+    rate_limiter.hit(
         rl_key,
         limit=ADMIN_LOGIN_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Đăng nhập Admin thất bại quá nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
-    rate_limiter.check(
+    rate_limiter.hit(
         rl_ip_key,
         limit=ADMIN_LOGIN_IP_MAX_FAILS,
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Quá nhiều lần đăng nhập Admin thất bại từ IP này. Vui lòng thử lại sau 5 phút.",
-    )
-    rate_limiter.check(
-        rl_acct_key,
-        limit=ADMIN_LOGIN_ACCT_MAX_FAILS,
-        window_seconds=LOGIN_WINDOW_SECONDS,
-        message="Tài khoản Admin tạm khóa đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau 5 phút.",
     )
     user = (
         db.query(User)
@@ -843,9 +832,6 @@ def login_admin_user(
         .first()
     )
     if not user or not verify_password(password, user.password_hash):
-        rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-        rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
-        rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
         write_audit_log(
             db,
             actor_id=user.id if user else None,
@@ -880,15 +866,14 @@ def login_admin_user(
 
     if user.mfa_enabled:
         if not mfa_code or not mfa_code.strip():
+            rate_limiter.release(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
+            rate_limiter.release(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
             raise AppError(
                 401,
                 "MFA_REQUIRED",
                 "Tài khoản Admin yêu cầu mã xác thực 2 bước (MFA).",
             )
         if not user.mfa_secret or not verify_totp(user.mfa_secret, mfa_code.strip()):
-            rate_limiter.record(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-            rate_limiter.record(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
-            rate_limiter.record(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
             write_audit_log(
                 db,
                 actor_id=user.id,
@@ -906,7 +891,7 @@ def login_admin_user(
             )
 
     rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
-    rate_limiter.clear(rl_acct_key, window_seconds=LOGIN_WINDOW_SECONDS)
+    rate_limiter.release(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
 
     now = utc_now()
     # Architecture §11: Serialize concurrent admin logins and revoke prior active admin sessions atomically
@@ -951,5 +936,6 @@ def login_admin_user(
         "access_token": access_token,
         "token_type": "Bearer",
         "mfa_enabled": bool(user.mfa_enabled),
+        "mfa_setup_required": bool(getattr(get_settings(), "admin_mfa_required", False) and not user.mfa_enabled),
         "user": build_user_profile(db, user),
     }

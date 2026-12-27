@@ -144,6 +144,13 @@ def handle_payment_webhook(
             .first()
         )
         if not existing_pay_refund:
+            prior_non_rejected = sum(
+                int(r.amount or 0)
+                for r in db.query(Refund)
+                .filter(Refund.booking_id == booking.id, Refund.status != "rejected")
+                .all()
+            )
+            booking.refund_amount = prior_non_rejected + verified.amount
             db.add(
                 Refund(
                     booking_id=booking.id,
@@ -236,11 +243,11 @@ def handle_payment_webhook(
     payment.gateway_response = verified.raw_data
     booking.paid_at = booking.paid_at or now
 
-    # Create pending refund (Super Admin approves per D22) if no non-rejected refund exists yet
+    # Create pending refund per Payment (Super Admin approves per D22) so multiple late payments each get refunded
     existing_refund = (
         db.query(Refund)
         .filter(
-            Refund.booking_id == booking.id,
+            Refund.payment_id == payment.id,
             Refund.status != "rejected",
         )
         .first()
@@ -255,7 +262,13 @@ def handle_payment_webhook(
         else:
             refund_reason = "provider_cancel"
             refund_notes = "Tour hoặc tài khoản đã ngưng hoạt động trong lúc thanh toán đang xử lý."
-        booking.refund_amount = verified.amount
+        prior_non_rejected = sum(
+            int(r.amount or 0)
+            for r in db.query(Refund)
+            .filter(Refund.booking_id == booking.id, Refund.status != "rejected")
+            .all()
+        )
+        booking.refund_amount = prior_non_rejected + verified.amount
         db.add(
             Refund(
                 booking_id=booking.id,

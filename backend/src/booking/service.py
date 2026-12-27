@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 import uuid
 from collections import defaultdict
 from datetime import timedelta
@@ -25,7 +26,10 @@ from src.passport.models import Review
 from src.passport.service import validate_voucher_for_user
 from src.payment.adapter import get_payment_adapter
 from src.payment.models import Payment, Refund, RefundPolicy
-from src.payment.service import get_refund_percent_for_hours
+from src.payment.service import (
+    create_cancellation_refunds_for_booking,
+    get_refund_percent_for_hours,
+)
 from src.security.checkin_qr import sign_checkin_token
 from src.security.pii import mask_cccd, mask_email, mask_phone
 from src.tour.models import Provider, Tour, TourSession
@@ -41,6 +45,12 @@ from .state_machine import (
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 MAX_RESCHEDULES_PER_BOOKING = 2
 MAX_PAYMENT_ATTEMPTS_PER_BOOKING = 5
+_USER_HOLD_LOCKS: tuple[threading.Lock, ...] = tuple(threading.Lock() for _ in range(256))
+
+
+def _get_user_hold_lock(user_id: str) -> threading.Lock:
+    idx = int.from_bytes(hashlib.sha256(user_id.encode("utf-8")).digest()[:2], "big") % len(_USER_HOLD_LOCKS)
+    return _USER_HOLD_LOCKS[idx]
 
 
 def _generate_unique_booking_code(db: Session) -> str:
@@ -365,10 +375,11 @@ def serialize_bookings_batch(
 
         for b in bookings:
             sess = sessions_by_id.get(b.session_id)
+            eff_start = _eff_booking_start(b, sess)
             tour_info = tours_by_id.get(b.tour_id)
             prov_info = providers_by_id.get(b.provider_id)
             provider_ok = bool(prov_info and prov_info[1] and prov_info[2] == "approved")
-            if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
+            if b.status == "confirmed" and (eff_start is None or eff_start > now):
                 if tour_info and tour_info[1] not in ("suspended", "archived", "deleted") and provider_ok:
                     need_policy_bookings.append(b)
                     if b.reschedule_count > 0:
@@ -378,7 +389,7 @@ def serialize_bookings_batch(
                 if checkin_token_predicate is not None
                 else include_checkin_token
             )
-            if want_qr and b.status == "confirmed" and b.checkin_jti and sess:
+            if want_qr and b.status == "confirmed" and b.checkin_jti and (b.slot_end_at is not None or sess is not None):
                 need_checkin_grace = True
 
         policies: list[RefundPolicy] = (
@@ -420,8 +431,9 @@ def serialize_bookings_batch(
             provider_name = prov_info[0] if prov_info else None
             provider_ok = bool(prov_info and prov_info[1] and prov_info[2] == "approved")
 
+            eff_start = _eff_booking_start(b, sess)
             effective_refund_percent: int | None = None
-            if b.status == "confirmed" and (not sess or ensure_utc(sess.start_at) > now):
+            if b.status == "confirmed" and (eff_start is None or eff_start > now):
                 if (
                     not tour_info
                     or tour_status in ("suspended", "archived", "deleted")
@@ -430,8 +442,8 @@ def serialize_bookings_batch(
                     effective_refund_percent = 100
                 else:
                     hours_until = (
-                        (ensure_utc(sess.start_at) - now).total_seconds() / 3600.0
-                        if sess
+                        (eff_start - now).total_seconds() / 3600.0
+                        if eff_start is not None
                         else 48.0
                     )
                     pct = _refund_percent_from_policies(policies, hours_until)
@@ -659,86 +671,128 @@ def create_booking(
     except Exception as exc:
         raise AppError(502, "PAYMENT_FAILED", "Không thể khởi tạo cổng thanh toán.") from exc
 
-    # 7. Atomic seat reservation + booking + payment in ONE transaction
-    reserve_seats(db, slot_id_val, body.guests)
-    booking_code = _generate_unique_booking_code(db)
-
-    craft_status = "none"
-    if any(
-        kw in str(a.get("name", "")).lower()
-        for a in selected_addons
-        for kw in ("nung", "gửi", "sơn")
-    ):
-        craft_status = "crafting"
-
-    clean_companions = [
-        {"name": c.name.strip(), "phone": normalize_phone(c.phone)}
-        for c in body.companions
-        if len(c.name.strip()) >= 2 or len(c.phone.strip()) >= 9
-    ]
-
-    booking = Booking(
-        code=booking_code,
-        user_id=user_id,
-        session_id=slot_id_val,
-        tour_id=tour_id_val,
-        provider_id=provider_id_val,
-        slot_date=slot_date_val,
-        slot_start_time=slot_start_time_val,
-        slot_start_at=slot_start_at_val,
-        slot_end_at=slot_end_at_val,
-        visitor_name=clean_name,
-        visitor_cccd=clean_cccd,
-        visitor_phone=clean_phone,
-        visitor_email=clean_email,
-        status="pending",
-        guest_count=body.guests,
-        total_price=total_price,
-        discount_amount=total_discount,
-        voucher_code=valid_voucher,
-        selected_addons=selected_addons,
-        companions=clean_companions,
-        idempotency_key=idempotency_key,
-        request_hash=req_hash,
-        hold_expires_at=hold_expires_at,
-        craft_status=craft_status,
-        special_requests=body.special_requests,
-        created_at=now,
-    )
-    db.add(booking)
-    db.flush()
-
-    payment = Payment(
-        booking_id=booking.id,
-        gateway=adapter.gateway_name,
-        order_ref=order_ref,
-        amount=total_price,
-        currency="VND",
-        status="pending",
-        payment_url=pay_res.payment_url,
-        created_at=now,
-    )
-    db.add(payment)
+    # 7. Atomic per-user hold-limit serialization + seat reservation + booking + payment in ONE transaction
+    user_lock = _get_user_hold_lock(user_id)
+    user_lock.acquire()
     try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        existing_after = (
+        if db.get_bind().dialect.name == "postgresql":
+            db.query(User.id).filter(User.id == user_id).with_for_update().first()
+
+        existing_in_txn = (
             db.query(Booking)
             .filter(Booking.user_id == user_id, Booking.idempotency_key == idempotency_key)
             .first()
         )
-        if existing_after:
-            if existing_after.request_hash != req_hash:
+        if existing_in_txn:
+            if existing_in_txn.request_hash != req_hash:
+                db.rollback()
                 raise AppError(
                     422,
                     "IDEMPOTENCY_KEY_REUSED",
                     "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
-                ) from exc
-            return serialize_booking(db, existing_after, include_payment_url=True), True
-        if valid_voucher:  # lost the race on the single-use voucher index
-            raise AppError(409, "VOUCHER_ALREADY_USED", f"Mã {valid_voucher} chỉ được dùng 1 lần cho mỗi tài khoản.") from exc
-        raise
+                )
+            return serialize_booking(db, existing_in_txn, include_payment_url=True), True
+
+        now_commit = utc_now()
+        active_holds_locked = (
+            db.query(Booking)
+            .filter(
+                Booking.user_id == user_id,
+                Booking.status == "pending",
+                Booking.hold_expires_at > now_commit,
+            )
+            .count()
+        )
+        if active_holds_locked >= max_holds:
+            db.rollback()
+            raise AppError(
+                429,
+                "RATE_LIMITED",
+                f"Bạn đang có {active_holds_locked} đơn chờ thanh toán chưa hoàn tất (tối đa {max_holds}).",
+                details={"reason": "pending_holds", "limit": max_holds},
+            )
+
+        reserve_seats(db, slot_id_val, body.guests)
+        booking_code = _generate_unique_booking_code(db)
+
+        craft_status = "none"
+        if any(
+            kw in str(a.get("name", "")).lower()
+            for a in selected_addons
+            for kw in ("nung", "gửi", "sơn")
+        ):
+            craft_status = "crafting"
+
+        clean_companions = [
+            {"name": c.name.strip(), "phone": normalize_phone(c.phone)}
+            for c in body.companions
+            if len(c.name.strip()) >= 2 or len(c.phone.strip()) >= 9
+        ]
+
+        booking = Booking(
+            code=booking_code,
+            user_id=user_id,
+            session_id=slot_id_val,
+            tour_id=tour_id_val,
+            provider_id=provider_id_val,
+            slot_date=slot_date_val,
+            slot_start_time=slot_start_time_val,
+            slot_start_at=slot_start_at_val,
+            slot_end_at=slot_end_at_val,
+            visitor_name=clean_name,
+            visitor_cccd=clean_cccd,
+            visitor_phone=clean_phone,
+            visitor_email=clean_email,
+            status="pending",
+            guest_count=body.guests,
+            total_price=total_price,
+            discount_amount=total_discount,
+            voucher_code=valid_voucher,
+            selected_addons=selected_addons,
+            companions=clean_companions,
+            idempotency_key=idempotency_key,
+            request_hash=req_hash,
+            hold_expires_at=hold_expires_at,
+            craft_status=craft_status,
+            special_requests=body.special_requests,
+            created_at=now,
+        )
+        db.add(booking)
+        db.flush()
+
+        payment = Payment(
+            booking_id=booking.id,
+            gateway=adapter.gateway_name,
+            order_ref=order_ref,
+            amount=total_price,
+            currency="VND",
+            status="pending",
+            payment_url=pay_res.payment_url,
+            created_at=now,
+        )
+        db.add(payment)
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            existing_after = (
+                db.query(Booking)
+                .filter(Booking.user_id == user_id, Booking.idempotency_key == idempotency_key)
+                .first()
+            )
+            if existing_after:
+                if existing_after.request_hash != req_hash:
+                    raise AppError(
+                        422,
+                        "IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
+                    ) from exc
+                return serialize_booking(db, existing_after, include_payment_url=True), True
+            if valid_voucher:  # lost the race on the single-use voucher index
+                raise AppError(409, "VOUCHER_ALREADY_USED", f"Mã {valid_voucher} chỉ được dùng 1 lần cho mỗi tài khoản.") from exc
+            raise
+    finally:
+        user_lock.release()
     return (
         _build_booking_dict(
             booking,
@@ -867,32 +921,18 @@ def cancel_booking_by_user(
         if pending_pay:
             pending_pay.status = "failed"
     elif refund_amount > 0:
-        existing_refund = (
-            db.query(Refund)
-            .filter(Refund.booking_id == booking.id, Refund.status != "rejected")
-            .first()
+        create_cancellation_refunds_for_booking(
+            db,
+            booking=booking,
+            target_refund_amount=refund_amount,
+            reason="provider_cancel" if waived_by_tour else "customer",
+            requested_by=None if waived_by_tour else user_id,
+            notes=(
+                "Hoàn 100% do tour đang tạm đình chỉ hoặc ngưng hoạt động."
+                if waived_by_tour
+                else f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền)."
+            ),
         )
-        if not existing_refund:
-            paid_pay = (
-                db.query(Payment)
-                .filter(Payment.booking_id == booking.id, Payment.status == "paid")
-                .first()
-            )
-            db.add(
-                Refund(
-                    booking_id=booking.id,
-                    payment_id=paid_pay.id if paid_pay else None,
-                    amount=refund_amount,
-                    reason="provider_cancel" if waived_by_tour else "customer",
-                    status="pending",
-                    requested_by=None if waived_by_tour else user_id,
-                    notes=(
-                        "Hoàn 100% do tour đang tạm đình chỉ hoặc ngưng hoạt động."
-                        if waived_by_tour
-                        else f"Khách hủy đơn trước giờ học ({refund_percent}% theo chính sách hoàn tiền)."
-                    ),
-                )
-            )
 
     enqueue_event(
         db,

@@ -286,6 +286,16 @@ class _UpstashRestBackend:
                 await self._acmd("EXPIRE", curr_key, safe_ttl)
             return val
 
+    def rate_release(self, curr_key: str) -> None:
+        val = self._to_int(self._cmd("DECR", curr_key))
+        if val <= 0:
+            self._cmd("DEL", curr_key)
+
+    async def arate_release(self, curr_key: str) -> None:
+        val = self._to_int(await self._acmd("DECR", curr_key))
+        if val <= 0:
+            await self._acmd("DEL", curr_key)
+
     def rate_delete_keys(self, keys: list[str]) -> None:
         if not keys:
             return
@@ -377,6 +387,11 @@ class _RedisClientBackend:
 
     def rate_record(self, curr_key: str, ttl: int) -> int:
         return self.incr(curr_key, ttl=ttl)
+
+    def rate_release(self, curr_key: str) -> None:
+        val = self._to_int(self._client.decr(curr_key))
+        if val <= 0:
+            self._client.delete(curr_key)
 
     def rate_delete_keys(self, keys: list[str]) -> None:
         if keys:
@@ -643,6 +658,22 @@ class CacheStore:
         if isinstance(backend, _UpstashRestBackend):
             return await backend.arate_record(c_key, ttl_seconds)
         return await anyio.to_thread.run_sync(backend.rate_record, c_key, ttl_seconds)
+
+    def rate_release(self, curr_key: str) -> None:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return
+        backend.rate_release(f"dss:v1:rl:{curr_key}")
+
+    async def arate_release(self, curr_key: str) -> None:
+        backend = self._ensure_backend()
+        if backend is self._memory:
+            return
+        c_key = f"dss:v1:rl:{curr_key}"
+        if isinstance(backend, _UpstashRestBackend):
+            await backend.arate_release(c_key)
+            return
+        await anyio.to_thread.run_sync(backend.rate_release, c_key)
 
     def rate_delete_keys(self, keys: list[str]) -> None:
         backend = self._ensure_backend()

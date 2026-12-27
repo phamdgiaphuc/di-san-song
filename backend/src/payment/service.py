@@ -81,31 +81,106 @@ def _is_large_refund(db: Session, amount: int) -> bool:
     return amount > threshold
 
 
+def create_cancellation_refunds_for_booking(
+    db: Session,
+    *,
+    booking: Any,
+    target_refund_amount: int,
+    reason: str,
+    requested_by: str | None,
+    notes: str,
+) -> int:
+    """Queue per-payment pending Refund row(s) for uncovered captured payments on a cancelled booking."""
+    needed = max(0, int(target_refund_amount or 0))
+    if needed <= 0:
+        return 0
+
+    paid_payments = (
+        db.query(Payment)
+        .filter(
+            Payment.booking_id == booking.id,
+            Payment.status.in_(["paid", "partially_refunded", "refunded"]),
+        )
+        .order_by(Payment.created_at.asc())
+        .all()
+    )
+    active_refunds = (
+        db.query(Refund)
+        .filter(Refund.booking_id == booking.id, Refund.status != "rejected")
+        .all()
+    )
+    existing_non_rejected_total = sum(int(r.amount or 0) for r in active_refunds)
+
+    covered_by_pid: dict[str, int] = {}
+    unassigned_refund_total = 0
+    for r in active_refunds:
+        amt = max(0, int(r.amount or 0))
+        if r.payment_id:
+            covered_by_pid[r.payment_id] = covered_by_pid.get(r.payment_id, 0) + amt
+        else:
+            unassigned_refund_total += amt
+
+    created_total = 0
+    if paid_payments:
+        rem_unassigned = unassigned_refund_total
+        rem_needed = needed
+        for p in paid_payments:
+            if rem_needed <= 0:
+                break
+            uncovered = max(0, int(p.amount or 0) - covered_by_pid.get(p.id, 0))
+            if rem_unassigned > 0 and uncovered > 0:
+                consume = min(uncovered, rem_unassigned)
+                uncovered -= consume
+                rem_unassigned -= consume
+            if uncovered <= 0:
+                continue
+            alloc = min(rem_needed, uncovered)
+            db.add(
+                Refund(
+                    booking_id=booking.id,
+                    payment_id=p.id,
+                    amount=alloc,
+                    reason=reason,
+                    status="pending",
+                    requested_by=requested_by,
+                    notes=notes,
+                )
+            )
+            created_total += alloc
+            rem_needed -= alloc
+    elif not active_refunds:
+        db.add(
+            Refund(
+                booking_id=booking.id,
+                payment_id=None,
+                amount=needed,
+                reason=reason,
+                status="pending",
+                requested_by=requested_by,
+                notes=notes,
+            )
+        )
+        created_total = needed
+
+    cumulative = existing_non_rejected_total + created_total
+    if cumulative > 0:
+        booking.refund_amount = cumulative
+    return created_total
+
+
 def _compute_refundable_remaining(db: Session, refund: Refund) -> tuple[int, int]:
-    """Return (captured_amount, refundable_remaining) for a refund's booking/payment."""
-    payment = None
-    if refund.payment_id:
-        payment = (
-            db.query(Payment)
-            .filter(
-                Payment.id == refund.payment_id,
-                Payment.status.in_(["paid", "partially_refunded", "refunded"]),
-            )
-            .first()
+    """Return (captured_amount, refundable_remaining) enforcing both per-payment and booking-total bounds."""
+    paid_payments = (
+        db.query(Payment)
+        .filter(
+            Payment.booking_id == refund.booking_id,
+            Payment.status.in_(["paid", "partially_refunded", "refunded"]),
         )
-    if not payment:
-        payment = (
-            db.query(Payment)
-            .filter(
-                Payment.booking_id == refund.booking_id,
-                Payment.status.in_(["paid", "partially_refunded", "refunded"]),
-            )
-            .first()
-        )
-    captured_amount = payment.amount if payment else 0
-    other_non_rejected = sum(
-        r.amount
-        for r in db.query(Refund)
+        .all()
+    )
+    total_booking_captured = sum(int(p.amount or 0) for p in paid_payments)
+    other_refunds = (
+        db.query(Refund)
         .filter(
             Refund.booking_id == refund.booking_id,
             Refund.id != refund.id,
@@ -113,8 +188,20 @@ def _compute_refundable_remaining(db: Session, refund: Refund) -> tuple[int, int
         )
         .all()
     )
-    refundable_remaining = max(0, captured_amount - other_non_rejected)
-    return captured_amount, refundable_remaining
+    total_other_non_rejected = sum(int(r.amount or 0) for r in other_refunds)
+    booking_remaining = max(0, total_booking_captured - total_other_non_rejected)
+
+    if refund.payment_id:
+        payment = next((p for p in paid_payments if p.id == refund.payment_id), None)
+        if payment is not None:
+            captured_amount = int(payment.amount or 0)
+            payment_other = sum(
+                int(r.amount or 0) for r in other_refunds if r.payment_id == payment.id
+            )
+            payment_remaining = max(0, captured_amount - payment_other)
+            return captured_amount, min(payment_remaining, booking_remaining)
+
+    return total_booking_captured, booking_remaining
 
 
 def dry_run_refund(
@@ -330,12 +417,23 @@ def decide_refund(
 def _sync_payment_refund_status(db: Session, payment: Payment | None, booking_id: str) -> None:
     if not payment:
         return
-    total_done = sum(
-        x.amount
-        for x in db.query(Refund)
+    done_refunds = (
+        db.query(Refund)
         .filter(Refund.booking_id == booking_id, Refund.status == "done")
         .all()
     )
+    total_done = sum(int(x.amount or 0) for x in done_refunds if x.payment_id == payment.id)
+    if total_done == 0 and any(x.payment_id is None for x in done_refunds):
+        paid_count = (
+            db.query(Payment.id)
+            .filter(
+                Payment.booking_id == booking_id,
+                Payment.status.in_(["paid", "partially_refunded", "refunded"]),
+            )
+            .count()
+        )
+        if paid_count <= 1:
+            total_done = sum(int(x.amount or 0) for x in done_refunds if x.payment_id is None)
     if total_done >= payment.amount:
         payment.status = "refunded"
     elif total_done > 0:

@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -17,7 +18,7 @@ MIN_SECRET_LENGTH = 32
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
-        env_file_encoding="utf-8",
+        env_file_encoding="utf-8-sig",
         extra="ignore",
     )
 
@@ -69,6 +70,7 @@ class Settings(BaseSettings):
     # Serverless (e.g. Vercel): no in-process scheduler and no local-disk uploads.
     # Jobs are triggered externally via POST /internal/run-jobs (X-Jobs-Secret).
     SERVERLESS: bool = False
+    BACKGROUND_SCHEDULER_ENABLED: bool = True
     JOBS_SECRET: str = ""
     BLOB_STORE_ID: str = ""
     BLOB_READ_WRITE_TOKEN: str = ""
@@ -78,9 +80,12 @@ class Settings(BaseSettings):
     ADMIN_JWT_SECRET_KEY: str = "dev-admin-jwt-secret-change-in-production-32bytes"
     REFUND_PREVIEW_SECRET: str = "dev-refund-preview-hmac-secret-change-in-prod"
     MOCK_GATEWAY_SECRET: str = "dev-mock-gateway-webhook-hmac-secret"
-    # Optional dedicated key (>= 32 chars) for AES-256-GCM PII encryption at rest.
-    # Falls back to HKDF-derived subkey from JWT_SECRET_KEY when unset.
+    # Dedicated key (>= 32 chars) for AES-256-GCM PII encryption at rest (decoupled from JWT_SECRET_KEY).
+    # Comma-separated PII_PREVIOUS_ENCRYPTION_KEYS allows zero-downtime key rotation.
     PII_ENCRYPTION_KEY: str = ""
+    PII_PREVIOUS_ENCRYPTION_KEYS: str = ""
+    # None -> auto: True in staging/production (mandatory Admin TOTP MFA), False in dev/test unless set.
+    ADMIN_MFA_REQUIRED: bool | None = None
 
     CHECKIN_KEY_ID: str = "checkin-key-v1"
     CHECKIN_SIGNING_PRIVATE_KEY_PEM: str = ""
@@ -105,6 +110,8 @@ class Settings(BaseSettings):
     AI_EMBED_MODEL: str = ""
     AI_EMBED_DIM: int = 1536
     AI_DAILY_TOKEN_LIMIT_PER_USER: int = 20000
+    AI_ANONYMOUS_DAILY_TOKEN_LIMIT: int = 40000
+    AI_ANONYMOUS_IP_DAILY_SEARCH_LIMIT: int = 60
     AI_GLOBAL_DAILY_TOKEN_LIMIT: int = 400000
     AI_TIMEOUT_SECONDS: int = 25
 
@@ -131,6 +138,12 @@ class Settings(BaseSettings):
         if self.RATE_LIMIT_FAIL_CLOSED is not None:
             return bool(self.RATE_LIMIT_FAIL_CLOSED)
         return self.APP_ENV == "production"
+
+    @property
+    def admin_mfa_required(self) -> bool:
+        if self.ADMIN_MFA_REQUIRED is not None:
+            return bool(self.ADMIN_MFA_REQUIRED)
+        return self.APP_ENV in STRICT_ENVS
 
     @property
     def demo_pay_allowed(self) -> bool:
@@ -218,6 +231,17 @@ class Settings(BaseSettings):
                 problems.append(f"{name} is a default value or shorter than {MIN_SECRET_LENGTH} chars")
         if self.JWT_SECRET_KEY == self.ADMIN_JWT_SECRET_KEY:
             problems.append("ADMIN_JWT_SECRET_KEY must differ from JWT_SECRET_KEY")
+        pii_key = (self.PII_ENCRYPTION_KEY or "").strip()
+        if pii_key:
+            if len(pii_key) < MIN_SECRET_LENGTH or pii_key.startswith("replace-with-"):
+                problems.append(
+                    f"PII_ENCRYPTION_KEY is a placeholder or shorter than {MIN_SECRET_LENGTH} chars"
+                )
+        else:
+            logging.getLogger("disansong.security").warning(
+                "security_event action=PII_KEY_FALLBACK env=%s msg='PII_ENCRYPTION_KEY is unset; set a dedicated key so rotating JWT_SECRET_KEY never breaks PII decryption'",
+                self.APP_ENV,
+            )
         if problems:
             raise ValueError(f"Unsafe secrets for APP_ENV={self.APP_ENV}: " + "; ".join(problems))
 

@@ -14,6 +14,7 @@ from src.common.time_utils import ensure_utc, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
 from src.passport.models import PassportStamp, Review
 from src.payment.models import Payment, Refund
+from src.payment.service import create_cancellation_refunds_for_booking
 
 from .models import Tour, TourRevision, TourSession, Wishlist, ensure_tour_schema
 from .service import release_seats
@@ -97,27 +98,14 @@ def _cancel_active_bookings_for_sessions(
             db.refresh(bk)
             if on_live_cycle:
                 release_seats(db, bk.session_id, bk.guest_count)
-            paid_pay = (
-                db.query(Payment)
-                .filter(Payment.booking_id == bk.id, Payment.status == "paid")
-                .first()
-            )
-            existing_ref = (
-                db.query(Refund)
-                .filter(Refund.booking_id == bk.id, Refund.status != "rejected")
-                .first()
-            )
-            if not existing_ref and bk.total_price > 0:
-                db.add(
-                    Refund(
-                        booking_id=bk.id,
-                        payment_id=paid_pay.id if paid_pay else None,
-                        amount=bk.total_price,
-                        reason="provider_cancel",
-                        status="pending",
-                        requested_by=None,
-                        notes=refund_notes,
-                    )
+            if bk.total_price > 0:
+                create_cancellation_refunds_for_booking(
+                    db,
+                    booking=bk,
+                    target_refund_amount=bk.total_price,
+                    reason="provider_cancel",
+                    requested_by=None,
+                    notes=refund_notes,
                 )
             enqueue_event(
                 db,

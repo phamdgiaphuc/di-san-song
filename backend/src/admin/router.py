@@ -5,7 +5,9 @@ from src.auth.deps import (
     AuthPrincipal,
     check_admin_source_ip,
     get_current_admin,
+    get_current_admin_allow_mfa_setup,
 )
+from src.common.config import get_settings
 from src.auth.schemas import (
     AdminLoginRequest,
     AdminMfaDisableRequest,
@@ -42,7 +44,7 @@ def admin_login(body: AdminLoginRequest, request: Request, db: Session = Depends
 
 @router.post("/mfa/setup")
 def admin_mfa_setup(
-    principal: AuthPrincipal = Depends(get_current_admin),
+    principal: AuthPrincipal = Depends(get_current_admin_allow_mfa_setup),
     db: Session = Depends(get_admin_db),
 ):
     return setup_admin_mfa(
@@ -56,7 +58,7 @@ def admin_mfa_setup(
 @router.post("/mfa/verify-enable")
 def admin_mfa_verify_enable(
     body: AdminMfaVerifyRequest,
-    principal: AuthPrincipal = Depends(get_current_admin),
+    principal: AuthPrincipal = Depends(get_current_admin_allow_mfa_setup),
     db: Session = Depends(get_admin_db),
 ):
     return enable_admin_mfa(
@@ -86,7 +88,7 @@ def admin_mfa_disable(
 
 @router.post("/logout")
 def admin_logout(
-    principal: AuthPrincipal = Depends(get_current_admin),
+    principal: AuthPrincipal = Depends(get_current_admin_allow_mfa_setup),
     db: Session = Depends(get_admin_db),
 ):
     logout_session(db, principal.session_id, principal.user.id, is_admin=True)
@@ -95,10 +97,16 @@ def admin_logout(
 
 @router.get("/me")
 def admin_me(
-    principal: AuthPrincipal = Depends(get_current_admin),
+    principal: AuthPrincipal = Depends(get_current_admin_allow_mfa_setup),
     db: Session = Depends(get_admin_db),
 ):
-    return {"user": build_user_profile(db, principal.user), "roles": principal.roles}
+    mfa_enabled = bool(principal.user.mfa_enabled)
+    return {
+        "user": build_user_profile(db, principal.user),
+        "roles": principal.roles,
+        "mfa_enabled": mfa_enabled,
+        "mfa_setup_required": bool(getattr(get_settings(), "admin_mfa_required", False) and not mfa_enabled),
+    }
 
 router.include_router(routes_moderation.router)
 router.include_router(routes_finance.router)

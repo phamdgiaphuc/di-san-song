@@ -363,10 +363,14 @@ def test_admin_suspend_tour_cancels_confirmed_with_refund_and_blocks_checkin(tes
         sn.end_at = now + timedelta(hours=2)
         db.commit()
 
+    legacy_qr = pub.get(
+        f"/api/v1/bookings/{bk_legacy['id']}", headers=h_cust
+    ).json()["booking"]["checkin_token"]
+    assert legacy_qr
     chk = pub.post(
         "/api/v1/provider/checkin",
         headers=h_prov,
-        json={"code": bk_legacy["code"]},
+        json={"token": legacy_qr},
     )
     assert chk.status_code == 409, chk.text
 

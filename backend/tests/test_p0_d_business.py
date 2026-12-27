@@ -71,19 +71,29 @@ def test_disan_voucher_is_single_use_per_user_and_freed_on_cancel(test_env):
 
 
 # ---------------- check-in / complete windows ----------------
+def _checkin_token(pub, booking_id="bk-101"):
+    cust = _customer(pub)
+    res = pub.get(f"/api/v1/bookings/{booking_id}", headers=cust)
+    assert res.status_code == 200, res.text
+    tok = res.json()["booking"]["checkin_token"]
+    assert tok
+    return tok
+
+
 def test_checkin_only_inside_window(test_env):
     pub, prov = test_env["public"], _provider(test_env, test_env["public"])
-    code = _booking_code(test_env, "bk-101")
-    far = pub.post("/api/v1/provider/checkin", headers=prov, json={"code": code})
+    qr_tok = _checkin_token(pub, "bk-101")
+    far = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
     assert far.status_code == 409 and far.json()["code"] == "CHECKIN_WINDOW"
     _set_slot_times(test_env, "slot-1", start_delta_min=30)  # starts in 30 min: inside the 60-min early window
-    assert pub.post("/api/v1/provider/checkin", headers=prov, json={"code": code}).status_code == 200
+    assert pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok}).status_code == 200
 
 
 def test_checkin_rejected_long_after_session_end(test_env):
     pub, prov = test_env["public"], _provider(test_env, test_env["public"])
     _set_slot_times(test_env, "slot-1", start_delta_min=-600, duration_min=120)  # ended 8h ago
-    res = pub.post("/api/v1/provider/checkin", headers=prov, json={"code": _booking_code(test_env, "bk-101")})
+    qr_tok = _checkin_token(pub, "bk-101")
+    res = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
     assert res.status_code == 409 and res.json()["code"] == "CHECKIN_WINDOW"
 
 

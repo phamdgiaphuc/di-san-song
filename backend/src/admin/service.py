@@ -14,8 +14,9 @@ from src.common.errors import AppError
 from src.common.models import get_all_latest_configs, get_config_value, set_config_value
 from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 from src.outbox.service import enqueue_event, relay_pending_events
-from src.passport.models import WeeklyRanking
+from src.passport.models import Review, WeeklyRanking
 from src.payment.models import Payment, Refund, RefundPolicy
+from src.payment.service import create_cancellation_refunds_for_booking
 from src.scheduler.jobs import expire_booking_if_past_hold
 from src.security.pii import mask_email, mask_phone
 from src.tour.deletion import (
@@ -469,13 +470,17 @@ def admin_user_action(
         user.email_verified = False
         user.phone_verified = False
 
-        # Past bookings keep their money trail but no longer identify the visitor.
+        # Past bookings & reviews keep their money/rating trail but scrub all personal & health notes.
         for bk in db.query(Booking).filter(Booking.user_id == user.id).all():
             bk.visitor_name = "Đã xóa"
             bk.visitor_cccd = ""
             bk.visitor_phone = ""
             bk.visitor_email = None
             bk.companions = []
+            bk.special_requests = None
+
+        for rev in db.query(Review).filter(Review.user_id == user.id).all():
+            rev.visitor_name = "Đã xóa"
 
         revoked_sessions = revoke_user_sessions(db, user.id, now=now)
         db.query(UserRole).filter(UserRole.user_id == user.id).delete()
@@ -561,30 +566,14 @@ def admin_user_action(
                 db.refresh(bk)
                 if on_live_cycle:
                     release_seats(db, bk.session_id, bk.guest_count)
-                paid_pay = (
-                    db.query(Payment)
-                    .filter(Payment.booking_id == bk.id, Payment.status == "paid")
-                    .first()
-                )
-                existing_ref = (
-                    db.query(Refund)
-                    .filter(
-                        Refund.booking_id == bk.id,
-                        Refund.status != "rejected",
-                    )
-                    .first()
-                )
-                if not existing_ref and bk.total_price > 0:
-                    db.add(
-                        Refund(
-                            booking_id=bk.id,
-                            payment_id=paid_pay.id if paid_pay else None,
-                            amount=bk.total_price,
-                            reason="customer",
-                            status="pending",
-                            requested_by=None,
-                            notes="Tài khoản khách hàng đã bị xóa bởi Super Admin.",
-                        )
+                if bk.total_price > 0:
+                    create_cancellation_refunds_for_booking(
+                        db,
+                        booking=bk,
+                        target_refund_amount=bk.total_price,
+                        reason="customer",
+                        requested_by=None,
+                        notes="Tài khoản khách hàng đã bị xóa bởi Super Admin.",
                     )
                 enqueue_event(
                     db,

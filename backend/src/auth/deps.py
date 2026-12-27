@@ -286,7 +286,7 @@ async def require_provider_profile(
     return principal, provider
 
 
-async def get_current_admin(
+async def get_current_admin_allow_mfa_setup(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> AuthPrincipal:
@@ -322,6 +322,18 @@ async def get_current_admin(
         ip_address=client_ip,
         user_agent=request.headers.get("User-Agent"),
     )
+
+
+async def get_current_admin(
+    principal: AuthPrincipal = Depends(get_current_admin_allow_mfa_setup),
+) -> AuthPrincipal:
+    if getattr(get_settings(), "admin_mfa_required", False) and not principal.user.mfa_enabled:
+        raise AppError(
+            403,
+            "MFA_SETUP_REQUIRED",
+            "Tài khoản Admin bắt buộc bật xác thực 2 bước (MFA) trước khi thực hiện thao tác quản trị.",
+        )
+    return principal
 
 
 def require_admin_roles(*allowed_roles: str):

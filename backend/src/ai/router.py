@@ -101,6 +101,14 @@ async def ai_search(
         window_seconds=60,
         message="Bạn tìm kiếm quá nhanh. Vui lòng thử lại sau giây lát.",
     )
+    if principal is None:
+        anon_day_limit = int(getattr(get_settings(), "AI_ANONYMOUS_IP_DAILY_SEARCH_LIMIT", 60))
+        await rate_limiter.ahit(
+            f"ai:search_anon_day:{client_ip}",
+            limit=anon_day_limit,
+            window_seconds=86400,
+            message="Bạn đã dùng hết lượt tìm kiếm AI miễn phí trong ngày. Vui lòng đăng nhập để tiếp tục sử dụng.",
+        )
     return await asemantic_search_tours(
         None,
         q,
@@ -157,6 +165,14 @@ async def ai_tour_review_summary(
         window_seconds=60,
         message="Bạn thao tác quá nhanh. Vui lòng thử lại sau giây lát.",
     )
+    if principal is None:
+        anon_day_limit = int(getattr(get_settings(), "AI_ANONYMOUS_IP_DAILY_SEARCH_LIMIT", 60))
+        await rate_limiter.ahit(
+            f"ai:revsum_anon_day:{client_ip}",
+            limit=anon_day_limit,
+            window_seconds=86400,
+            message="Bạn đã dùng hết lượt tóm tắt AI miễn phí trong ngày. Vui lòng đăng nhập để tiếp tục sử dụng.",
+        )
     return await aget_tour_review_summary(
         None,
         tour_id=tour_id,

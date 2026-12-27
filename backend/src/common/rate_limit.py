@@ -271,6 +271,43 @@ class SlidingWindowRateLimiter:
 
         self._hit_memory(key, limit=limit, window_seconds=window_seconds, message=message)
 
+    def release(self, key: str, *, window_seconds: int = 300) -> None:
+        """Refund one pre-reserved hit slot (e.g. after a login attempt succeeds)."""
+        if cache_store.is_distributed:
+            try:
+                curr_k, _prev_k, _prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                if hasattr(cache_store, "rate_release"):
+                    cache_store.rate_release(curr_k)
+            except Exception as exc:
+                logger.warning("distributed rate_limit.release fallback: %s", exc)
+        with self._lock:
+            dq = self._buckets.get(key)
+            if dq:
+                dq.pop()
+                if not dq:
+                    self._buckets.pop(key, None)
+                    self._bucket_expiry.pop(key, None)
+
+    async def arelease(self, key: str, *, window_seconds: int = 300) -> None:
+        if cache_store.is_distributed:
+            if not hasattr(cache_store, "arate_release"):
+                await anyio.to_thread.run_sync(
+                    lambda: self.release(key, window_seconds=window_seconds)
+                )
+                return
+            try:
+                curr_k, _prev_k, _prev_weight, _ttl = self._sliding_window_coords(key, window_seconds)
+                await cache_store.arate_release(curr_k)
+            except Exception as exc:
+                logger.warning("distributed rate_limit.arelease fallback: %s", exc)
+        with self._lock:
+            dq = self._buckets.get(key)
+            if dq:
+                dq.pop()
+                if not dq:
+                    self._buckets.pop(key, None)
+                    self._bucket_expiry.pop(key, None)
+
     def clear(self, key: str, *, window_seconds: int = 300) -> None:
         if cache_store.is_distributed:
             try:

@@ -20,6 +20,7 @@ SECRET_NAMES = (
     "REFUND_PREVIEW_SECRET",
     "MOCK_GATEWAY_SECRET",
     "JOBS_SECRET",
+    "PII_ENCRYPTION_KEY",
 )
 OUT_FILE = BACKEND_ROOT / ".secrets" / "secrets.env"
 

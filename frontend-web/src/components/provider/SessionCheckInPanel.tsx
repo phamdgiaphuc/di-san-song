@@ -40,10 +40,10 @@ export function SessionCheckInPanel({
     <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
       <div>
         <h2 className="font-display font-bold text-lg text-ink">
-          Đoàn khách theo ca học (Điểm danh 1 chạm tại xưởng)
+          Đoàn khách theo ca học (Quét vé QR &amp; Cấp ấn triện tại xưởng)
         </h2>
         <p className="text-xs text-ink-muted mt-0.5">
-          Gom danh sách khách theo từng khung giờ để nghệ nhân đón khách và cấp ấn triện nhanh.
+          Gom danh sách khách theo từng khung giờ: quét vé QR ES256 khi khách đến và đóng dấu hoàn tất sau buổi học.
         </p>
       </div>
 
@@ -108,7 +108,7 @@ export function SessionCheckInPanel({
                         className="px-3 min-h-9 py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <QrCode className="w-3 h-3" />
-                        <span>Check-in</span>
+                        <span>Quét vé QR</span>
                       </button>
                     )}
                     {bk.status === 'checked_in' && (

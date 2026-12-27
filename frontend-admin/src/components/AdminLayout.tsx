@@ -2,20 +2,25 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpenCheck,
+  Check,
   ChevronRight,
+  Copy,
   CreditCard,
   FileCheck2,
+  KeyRound,
   LogOut,
   Menu,
   RotateCcw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Store,
   Users,
   X,
 } from 'lucide-react';
+import { adminFetch } from '../api/adminApi';
 import { useAdminAuth } from '../context/AdminAuthContext';
-import { AdminThemeToggle, LotusLogoIcon, Skeleton } from './ui';
+import { AdminThemeToggle, Button, LotusLogoIcon, Skeleton } from './ui';
 
 const AnalyticsOverviewTab = lazy(() =>
   import('./tabs/AnalyticsOverviewTab').then((m) => ({ default: m.AnalyticsOverviewTab }))
@@ -79,8 +84,163 @@ function readTabFromUrl(): AdminTabId {
   return VALID_TABS.includes(param as AdminTabId) ? (param as AdminTabId) : 'analytics';
 }
 
+function MandatoryMfaSetupGate({
+  email,
+  onCompleted,
+  onLogout,
+}: {
+  email: string;
+  onCompleted: () => Promise<void>;
+  onLogout: () => Promise<void>;
+}) {
+  const [secret, setSecret] = useState<string | null>(null);
+  const [otpauthUri, setOtpauthUri] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [loadingSetup, setLoadingSetup] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const initSetup = useCallback(async () => {
+    setLoadingSetup(true);
+    setError(null);
+    try {
+      const res = await adminFetch('/api/v1/admin/mfa/setup', { method: 'POST' });
+      setSecret(res.secret);
+      setOtpauthUri(res.otpauth_uri);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể khởi tạo khóa TOTP MFA.');
+    } finally {
+      setLoadingSetup(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void initSetup();
+  }, [initSetup]);
+
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError('Vui lòng nhập đúng 6 chữ số từ ứng dụng xác thực.');
+      return;
+    }
+    setVerifying(true);
+    setError(null);
+    try {
+      await adminFetch('/api/v1/admin/mfa/verify-enable', {
+        method: 'POST',
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      await onCompleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Mã xác thực 2 bước chưa hợp lệ.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-canvas paper-grain p-4">
+      <div className="w-full max-w-md rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-xs font-semibold text-accent">
+            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Bắt buộc kích hoạt MFA</span>
+          </div>
+          <AdminThemeToggle />
+        </div>
+
+        <div className="space-y-1.5">
+          <h1 className="font-display font-bold text-xl text-ink">
+            Thiết lập xác thực 2 bước (TOTP)
+          </h1>
+          <p className="text-xs text-ink-muted leading-relaxed">
+            Để bảo vệ quyền quản trị tối cao (<strong className="font-mono text-ink">{email}</strong>),
+            hệ thống yêu cầu bật xác thực 2 bước trước khi truy cập dữ liệu và phê duyệt tài chính.
+          </p>
+        </div>
+
+        {loadingSetup ? (
+          <Skeleton className="h-28 w-full" />
+        ) : (
+          secret && (
+            <div className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-2.5">
+              <p className="text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
+                Khóa bí mật Base32 (Google Authenticator / Authy / 1Password)
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-xs font-bold text-ink break-all">{secret}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(secret).catch(() => undefined);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1800);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-border bg-surface hover:border-moss text-xs font-semibold text-ink inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-moss" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+                </button>
+              </div>
+              {otpauthUri && (
+                <p className="text-[11px] text-ink-muted break-all">
+                  URI: <span className="font-mono">{otpauthUri}</span>
+                </p>
+              )}
+            </div>
+          )
+        )}
+
+        <form onSubmit={handleVerify} className="space-y-3.5">
+          <div>
+            <label htmlFor="enroll-mfa-code" className="block text-xs font-semibold text-ink-body mb-1.5">
+              Nhập mã 6 chữ số để kích hoạt
+            </label>
+            <input
+              id="enroll-mfa-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              className="w-full h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-sm tracking-widest text-ink focus:border-moss"
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5 pt-1">
+            <Button type="submit" variant="moss" size="md" loading={verifying} className="flex-1">
+              {verifying ? 'Đang kích hoạt...' : 'Xác nhận & Kích hoạt MFA'}
+            </Button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="px-3.5 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
+            >
+              Đăng xuất
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export function AdminLayout() {
-  const { adminUser, logout } = useAdminAuth();
+  const { adminUser, refreshAdminProfile, logout } = useAdminAuth();
   const [activeTab, setActiveTabState] = useState<AdminTabId>(() => readTabFromUrl());
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -114,6 +274,16 @@ export function AdminLayout() {
   }, [drawerOpen]);
 
   if (!adminUser) return null;
+
+  if (adminUser.mfaSetupRequired && !adminUser.mfaEnabled) {
+    return (
+      <MandatoryMfaSetupGate
+        email={adminUser.email}
+        onCompleted={refreshAdminProfile}
+        onLogout={logout}
+      />
+    );
+  }
 
   const navItems: Array<{
     id: AdminTabId;

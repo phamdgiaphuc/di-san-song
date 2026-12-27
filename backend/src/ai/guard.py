@@ -45,7 +45,7 @@ def _vn_day_start_utc() -> datetime:
     return start_vn.astimezone(timezone.utc)
 
 
-def ensure_quota(db: Session, user_id: str | None) -> None:
+def ensure_quota(db: Session, user_id: str | None, *, feature: str | None = None) -> None:
     ensure_ai_schema(db.get_bind())
     s = get_settings()
     day_start = _vn_day_start_utc()
@@ -65,6 +65,20 @@ def ensure_quota(db: Session, user_id: str | None) -> None:
             or 0
         )
         if user_used >= s.AI_DAILY_TOKEN_LIMIT_PER_USER:
+            raise AIUnavailable()
+    elif feature != "tour_embeddings":
+        anon_limit = int(getattr(s, "AI_ANONYMOUS_DAILY_TOKEN_LIMIT", 40000))
+        anon_used = int(
+            db.query(total_expr)
+            .filter(
+                AiUsage.created_at >= day_start,
+                AiUsage.user_id.is_(None),
+                AiUsage.feature != "tour_embeddings",
+            )
+            .scalar()
+            or 0
+        )
+        if anon_used >= anon_limit:
             raise AIUnavailable()
 
 
