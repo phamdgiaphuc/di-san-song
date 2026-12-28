@@ -1,11 +1,11 @@
+from __future__ import annotations
+
 import json
 import logging
-from typing import Any, AsyncIterator, TypeVar
+from typing import TYPE_CHECKING, Any, AsyncIterator, TypeVar
 
 import anyio
 import httpx
-import openai
-from openai import AsyncOpenAI, OpenAI
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,9 @@ from src.common import db as db_mod
 from src.common.config import get_settings
 
 from .guard import AIUnavailable, ensure_enabled, ensure_quota, record_usage
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI, OpenAI
 
 logger = logging.getLogger(__name__)
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -32,6 +35,8 @@ def get_ai_client() -> OpenAI:
     s = get_settings()
     key = (s.AI_BASE_URL, s.AI_API_KEY, int(s.AI_TIMEOUT_SECONDS))
     if _client_cache is None or _client_cache[0] != key:
+        from openai import OpenAI
+
         http_client = httpx.Client(
             follow_redirects=False,
             timeout=float(s.AI_TIMEOUT_SECONDS),
@@ -59,6 +64,8 @@ def get_async_ai_client() -> AsyncOpenAI:
     s = get_settings()
     key = (s.AI_BASE_URL, s.AI_API_KEY, int(s.AI_TIMEOUT_SECONDS))
     if _async_client_cache is None or _async_client_cache[0] != key:
+        from openai import AsyncOpenAI
+
         http_client = httpx.AsyncClient(
             follow_redirects=False,
             timeout=float(s.AI_TIMEOUT_SECONDS),
@@ -95,6 +102,8 @@ def _gateway_extra_body(feature: str) -> dict[str, Any] | None:
 
 
 def _map_openai_error(exc: Exception) -> None:
+    import openai
+
     logger.warning("Upstream AI error (%s): %s", type(exc).__name__, exc)
     if isinstance(
         exc,

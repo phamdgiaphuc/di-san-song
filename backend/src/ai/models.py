@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, inspect, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.common.config import get_settings
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import Base
 from src.common.time_utils import utc_now
 
@@ -24,6 +24,10 @@ def ensure_ai_schema(eng) -> bool:
         return False
     eid = id(eng)
     if eid in _ensured_engines:
+        return True
+    settings = get_settings()
+    if settings.SERVERLESS and settings.APP_ENV in STRICT_ENVS:
+        _ensured_engines.add(eid)
         return True
 
     ai_tables = [AiUsage.__table__, AiCache.__table__, TourEmbedding.__table__]

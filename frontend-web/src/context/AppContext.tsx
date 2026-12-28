@@ -13,13 +13,17 @@ import {
   mapBooking,
   mapPassportSummary,
   mapProvider,
-  mapReview,
   mapSlot,
   mapTour,
   mapUser,
 } from '../api/mappers';
 import type { Booking, CraftDeliveryStatus, PassportSummary, Provider, Tour, TourSlot, User } from '../types/domain';
-import type { LeaderboardEntry } from '../utils/business';
+import {
+  applyProviderOverlay,
+  applyPublicData,
+  mapPublicBootstrapPayload,
+  type ProviderOverlay,
+} from './bootstrapMerge';
 import type {
   AppDataset,
   RegisterPayload,
@@ -72,12 +76,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentProvider, setCurrentProvider] = useState<Provider | null>(null);
   const [aiStatusState, setAiStatusState] = useState<AiStatus>({ enabled: false, features: [] });
-  const [loading, setLoading] = useState<boolean>(true);
+  const [publicLoading, setPublicLoading] = useState<boolean>(true);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => {
+    const { accessToken, refreshToken } = getStoredTokens();
+    return Boolean(accessToken || refreshToken);
+  });
   const [error, setError] = useState<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const lastAuthCheckAtRef = useRef<number>(0);
+  const refreshSeqRef = useRef<number>(0);
   const currentUserRef = useRef<User | null>(null);
   const currentProviderRef = useRef<Provider | null>(null);
+  const providerOverlayRef = useRef<ProviderOverlay | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
@@ -95,26 +105,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) => {
       const fresh = Boolean(options?.fresh);
       const pub = options?.prefetchedPublic ?? (await fetchPublicBootstrap(fresh));
-
-      let providers = (pub.providers || []).map(mapProvider);
-      let tours = (pub.tours || []).map(mapTour);
-      let slots = (pub.slots || []).map(mapSlot);
-      const reviews = (pub.reviews || []).map(mapReview);
-      const leaderboard: LeaderboardEntry[] = (pub.rankings?.entries || []).map((e: any) => ({
-        rank: e.rank,
-        provider: mapProvider(e.provider),
-        socialScore: Number(e.social_score ?? 0),
-        experienceScore: Number(e.experience_score ?? 0),
-        weeklyScore: Number(e.weekly_score ?? 0),
-        avgRating: Number(e.avg_rating ?? 0),
-        reviewCount: Number(e.review_count ?? 0),
-        completedBookings: Number(e.completed_bookings ?? 0),
-        antiCheatFlags: e.anti_cheat_flags || [],
-      }));
+      const pubMapped = mapPublicBootstrapPayload(pub);
 
       let bookings: Booking[] = [];
       let passport: PassportSummary | null = null;
       let myProvider: Provider | null = null;
+      let overlay: ProviderOverlay | null = null;
 
       if (user?.role === 'customer') {
         const [bkRes, ppRes] = await Promise.all([
@@ -139,29 +135,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? provBkRes.bookings || []
             : [];
         myProvider = mapProvider(provMeRes.provider);
-        const myTours = (provMeRes.tours || []).map(mapTour);
-        const mySlots = (provMeRes.slots || []).map(mapSlot);
-        // Merge provider's own draft/pending tours & slots with public catalog
-        const tourIds = new Set(myTours.map((t: Tour) => t.id));
-        tours = [...myTours, ...tours.filter((t) => !tourIds.has(t.id))];
-        const slotIds = new Set(mySlots.map((s: TourSlot) => s.id));
-        slots = [...mySlots, ...slots.filter((s) => !slotIds.has(s.id))];
-        if (!providers.some((p: Provider) => p.id === myProvider!.id)) {
-          providers = [myProvider, ...providers];
-        }
-        bookings = verifiedBookings.map(mapBooking);
+        overlay = {
+          provider: myProvider,
+          tours: (provMeRes.tours || []).map(mapTour),
+          slots: (provMeRes.slots || []).map(mapSlot),
+          bookings: verifiedBookings.map(mapBooking),
+        };
+        bookings = overlay.bookings;
       }
 
+      providerOverlayRef.current = overlay;
       lastFetchedAtRef.current = Date.now();
       setCurrentProvider(myProvider);
-      setData({
-        providers,
-        tours,
-        slots,
-        bookings,
-        reviews,
-        passport,
-        leaderboard,
+      setData((prev) => {
+        const base = applyPublicData(prev, pubMapped, overlay);
+        if (overlay) return base;
+        return { ...base, bookings, passport };
       });
     },
     []
@@ -173,46 +162,137 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return inFlightRef.current;
       }
 
+      const seq = ++refreshSeqRef.current;
+      const isCurrent = () => seq === refreshSeqRef.current;
+
       const task = (async () => {
         setError(null);
-        try {
-          const publicPromise = fetchPublicBootstrap(fresh);
-          const aiStatusPromise = fetchAiStatus().catch(() => ({ enabled: false, features: [] }));
-          const { accessToken, refreshToken } = getStoredTokens();
-          const authPromise: Promise<User | null> =
-            accessToken || refreshToken
-              ? apiFetch('/api/v1/auth/me')
-                  .then((meRes) => mapUser(meRes.user))
-                  .catch((err) => {
-                    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-                      clearStoredTokens();
-                      return null;
+
+        // 1. Public bootstrap updates UI immediately without waiting on auth or AI status.
+        const publicTask = fetchPublicBootstrap(fresh)
+          .then((pub) => {
+            if (!isCurrent()) return;
+            const pubMapped = mapPublicBootstrapPayload(pub);
+            lastFetchedAtRef.current = Date.now();
+            setData((prev) => applyPublicData(prev, pubMapped, providerOverlayRef.current));
+            setPublicLoading(false);
+          })
+          .catch((err) => {
+            if (!isCurrent()) return;
+            const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
+            setError(msg);
+            setPublicLoading(false);
+          });
+
+        // 2. AI status is strictly non-blocking and never delays public or auth rendering.
+        void fetchAiStatus()
+          .catch(() => ({ enabled: false, features: [] }))
+          .then((nextAiStatus) => {
+            if (isCurrent()) {
+              setAiStatusState(nextAiStatus);
+            }
+          });
+
+        // 3. Auth + private data load independently; RoleGuard waits only on authLoading.
+        const { accessToken, refreshToken } = getStoredTokens();
+        let authTask: Promise<void>;
+        if (!accessToken && !refreshToken) {
+          providerOverlayRef.current = null;
+          setCurrentUser(null);
+          setCurrentProvider(null);
+          setData((prev) =>
+            prev.bookings.length === 0 && prev.passport === null
+              ? prev
+              : { ...prev, bookings: [], passport: null }
+          );
+          setAuthLoading(false);
+          authTask = Promise.resolve();
+        } else {
+          authTask = (async () => {
+            try {
+              const user = await apiFetch('/api/v1/auth/me')
+                .then((meRes) => mapUser(meRes.user))
+                .catch((err) => {
+                  if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+                    clearStoredTokens();
+                    return null;
+                  }
+                  throw err;
+                });
+
+              if (!isCurrent()) return;
+              if (!user) {
+                providerOverlayRef.current = null;
+                setCurrentUser(null);
+                setCurrentProvider(null);
+                setData((prev) => ({ ...prev, bookings: [], passport: null }));
+                return;
+              }
+
+              setCurrentUser(user);
+              if (user.role === 'customer') {
+                const [bkRes, ppRes] = await Promise.all([
+                  apiFetch('/api/v1/bookings/me'),
+                  apiFetch('/api/v1/passport/me'),
+                ]);
+                if (!isCurrent()) return;
+                providerOverlayRef.current = null;
+                setCurrentProvider(null);
+                setData((prev) => ({
+                  ...prev,
+                  bookings: (bkRes.bookings || []).map(mapBooking),
+                  passport: mapPassportSummary(ppRes),
+                }));
+              } else if (user.role === 'provider') {
+                const [provMeRes, provBkRes] = await Promise.all([
+                  apiFetch('/api/v1/provider/me'),
+                  apiFetch('/api/v1/provider/bookings').catch((err) => {
+                    if (err instanceof ApiError && err.status === 403) {
+                      return { bookings: [] };
                     }
                     throw err;
-                  })
-              : Promise.resolve(null);
+                  }),
+                ]);
+                if (!isCurrent()) return;
+                const verifiedBookings =
+                  provMeRes.provider.verification_status === 'approved'
+                    ? provBkRes.bookings || []
+                    : [];
+                const overlay: ProviderOverlay = {
+                  provider: mapProvider(provMeRes.provider),
+                  tours: (provMeRes.tours || []).map(mapTour),
+                  slots: (provMeRes.slots || []).map(mapSlot),
+                  bookings: verifiedBookings.map(mapBooking),
+                };
+                providerOverlayRef.current = overlay;
+                setCurrentProvider(overlay.provider);
+                setData((prev) => applyProviderOverlay(prev, overlay));
+              }
+            } catch (err) {
+              if (!isCurrent()) return;
+              const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
+              setError((prev) => prev || msg);
+            } finally {
+              if (isCurrent()) {
+                setAuthLoading(false);
+              }
+            }
+          })();
+        }
 
-          const [user, prefetchedPublic, nextAiStatus] = await Promise.all([
-            authPromise,
-            publicPromise,
-            aiStatusPromise,
-          ]);
-          setAiStatusState(nextAiStatus);
-          setCurrentUser(user);
-          await loadForUser(user, { fresh, prefetchedPublic });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Không thể kết nối máy chủ.';
-          setError(msg);
+        try {
+          await Promise.allSettled([publicTask, authTask]);
         } finally {
-          inFlightRef.current = null;
-          setLoading(false);
+          if (isCurrent()) {
+            inFlightRef.current = null;
+          }
         }
       })();
 
       inFlightRef.current = task;
       return task;
     },
-    [loadForUser]
+    []
   );
 
   const loadProviderOverlay = useCallback(async () => {
@@ -229,22 +309,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       provMeRes.provider.verification_status === 'approved'
         ? provBkRes.bookings || []
         : [];
-    const myProvider = mapProvider(provMeRes.provider);
-    const myTours = (provMeRes.tours || []).map(mapTour);
-    const mySlots = (provMeRes.slots || []).map(mapSlot);
-    const bookings = verifiedBookings.map(mapBooking);
-    const myTourIds = new Set(myTours.map((t: Tour) => t.id));
-    const mySlotIds = new Set(mySlots.map((s: TourSlot) => s.id));
-    setCurrentProvider(myProvider);
-    setData((prev) => ({
-      ...prev,
-      providers: prev.providers.some((p: Provider) => p.id === myProvider.id)
-        ? prev.providers.map((p: Provider) => (p.id === myProvider.id ? myProvider : p))
-        : [myProvider, ...prev.providers],
-      tours: [...myTours, ...prev.tours.filter((t) => !myTourIds.has(t.id))],
-      slots: [...mySlots, ...prev.slots.filter((s) => !mySlotIds.has(s.id))],
-      bookings,
-    }));
+    const overlay: ProviderOverlay = {
+      provider: mapProvider(provMeRes.provider),
+      tours: (provMeRes.tours || []).map(mapTour),
+      slots: (provMeRes.slots || []).map(mapSlot),
+      bookings: verifiedBookings.map(mapBooking),
+    };
+    providerOverlayRef.current = overlay;
+    setCurrentProvider(overlay.provider);
+    setData((prev) => applyProviderOverlay(prev, overlay));
   }, []);
 
   const refreshUserDataOnly = useCallback(async (user: User | null) => {
@@ -283,8 +356,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setOnAuthInvalidated(() => {
       const wasProvider = currentUserRef.current?.role === 'provider';
+      providerOverlayRef.current = null;
       setCurrentUser(null);
       setCurrentProvider(null);
+      setAuthLoading(false);
       setError('Phiên đăng nhập đã hết hiệu lực hoặc tài khoản đã bị khóa/xóa. Vui lòng đăng nhập lại.');
       if (wasProvider) {
         void loadForUser(null, { fresh: false }).catch(() => undefined);
@@ -397,8 +472,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
+    providerOverlayRef.current = null;
     setCurrentUser(null);
     setCurrentProvider(null);
+    setAuthLoading(false);
     if (wasProvider) {
       await loadForUser(null, { fresh: false });
     } else {
@@ -847,7 +924,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const contextValue = useMemo<AppContextValue>(
     () => ({
       data,
-      loading,
+      loading: publicLoading,
+      publicLoading,
+      authLoading,
       error,
       currentUser,
       currentProvider,
@@ -880,7 +959,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       data,
-      loading,
+      publicLoading,
+      authLoading,
       error,
       currentUser,
       currentProvider,

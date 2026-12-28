@@ -96,6 +96,8 @@ export interface RescheduleSlotInput {
 export interface AppContextValue {
   data: AppDataset;
   loading: boolean;
+  publicLoading: boolean;
+  authLoading: boolean;
   error: string | null;
   currentUser: User | null;
   currentProvider: Provider | null;

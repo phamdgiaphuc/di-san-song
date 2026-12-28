@@ -35,20 +35,47 @@ import {
 } from '../utils/workflow';
 import heroFlowerJpg from '../assets/images/hero_hoa_giay_thanh_tien.jpg';
 import heroFlowerWebp from '../assets/images/hero_hoa_giay_thanh_tien.webp';
+import heroFlower640 from '../assets/images/hero_hoa_giay_thanh_tien-640w.webp';
+import heroFlower960 from '../assets/images/hero_hoa_giay_thanh_tien-960w.webp';
+import heroFlower1440 from '../assets/images/hero_hoa_giay_thanh_tien-1440w.webp';
 import ceramicJpg from '../assets/images/tour_men_lam_ceramic_1796378783935.jpg';
 import ceramicWebp from '../assets/images/tour_men_lam_ceramic_1796378783935.webp';
+import ceramic480 from '../assets/images/tour_men_lam_ceramic_1796378783935-480w.webp';
+import ceramic800 from '../assets/images/tour_men_lam_ceramic_1796378783935-800w.webp';
 import silkJpg from '../assets/images/tour_van_phuc_silk_1796378785401.jpg';
 import silkWebp from '../assets/images/tour_van_phuc_silk_1796378785401.webp';
+import silk480 from '../assets/images/tour_van_phuc_silk_1796378785401-480w.webp';
+import silk800 from '../assets/images/tour_van_phuc_silk_1796378785401-800w.webp';
 import nonLaJpg from '../assets/images/tour_non_la_chuong_1796378784413.jpg';
 import nonLaWebp from '../assets/images/tour_non_la_chuong_1796378784413.webp';
+import nonLa480 from '../assets/images/tour_non_la_chuong_1796378784413-480w.webp';
+import nonLa800 from '../assets/images/tour_non_la_chuong_1796378784413-800w.webp';
 import toHeJpg from '../assets/images/tour_to_he_xuan_la_1796378784539.jpg';
 import toHeWebp from '../assets/images/tour_to_he_xuan_la_1796378784539.webp';
+import toHe480 from '../assets/images/tour_to_he_xuan_la_1796378784539-480w.webp';
+import toHe800 from '../assets/images/tour_to_he_xuan_la_1796378784539-800w.webp';
 
-const CRAFT_FALLBACK_MEDIA: Record<string, { jpg: string; webp: string }> = {
-  Gốm: { jpg: ceramicJpg, webp: ceramicWebp },
-  Dệt: { jpg: silkJpg, webp: silkWebp },
-  'Nón lá': { jpg: nonLaJpg, webp: nonLaWebp },
-  'Tò he': { jpg: toHeJpg, webp: toHeWebp },
+const CRAFT_FALLBACK_MEDIA: Record<string, { jpg: string; webp: string; webpSrcSet: string }> = {
+  Gốm: {
+    jpg: ceramicJpg,
+    webp: ceramicWebp,
+    webpSrcSet: `${ceramic480} 480w, ${ceramic800} 800w, ${ceramicWebp} 960w`,
+  },
+  Dệt: {
+    jpg: silkJpg,
+    webp: silkWebp,
+    webpSrcSet: `${silk480} 480w, ${silk800} 800w, ${silkWebp} 960w`,
+  },
+  'Nón lá': {
+    jpg: nonLaJpg,
+    webp: nonLaWebp,
+    webpSrcSet: `${nonLa480} 480w, ${nonLa800} 800w, ${nonLaWebp} 960w`,
+  },
+  'Tò he': {
+    jpg: toHeJpg,
+    webp: toHeWebp,
+    webpSrcSet: `${toHe480} 480w, ${toHe800} 800w, ${toHeWebp} 960w`,
+  },
 };
 
 const PODIUM_BADGES = [
@@ -231,7 +258,11 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         className="relative w-full overflow-hidden min-h-[580px] sm:min-h-[650px] lg:min-h-[min(84vh,780px)] flex items-start justify-center bg-[#18120E] border-b border-border"
       >
         <picture className="contents">
-          <source srcSet={heroFlowerWebp} type="image/webp" />
+          <source
+            type="image/webp"
+            srcSet={`${heroFlower640} 640w, ${heroFlower960} 960w, ${heroFlower1440} 1440w, ${heroFlowerWebp} 1920w`}
+            sizes="100vw"
+          />
           <img
             src={heroFlowerJpg}
             alt="Nghệ nhân làng nghề hoa giấy truyền thống Việt Nam giữa không gian hoa giấy rực rỡ"
@@ -409,6 +440,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   src={leadTour.imageUrl}
                   alt={leadTour.title}
                   craft={leadTour.craft}
+                  sizes="(max-width: 1024px) 100vw, 58vw"
                   priority
                   className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                 />
@@ -544,6 +576,8 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   <CraftImage
                     src={imageUrl || fallback?.jpg}
                     webpSrc={!imageUrl ? fallback?.webp : undefined}
+                    webpSrcSet={!imageUrl ? fallback?.webpSrcSet : undefined}
+                    sizes="(max-width: 1024px) 50vw, 25vw"
                     alt={`Danh mục nghề ${craft}`}
                     craft={craft}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"

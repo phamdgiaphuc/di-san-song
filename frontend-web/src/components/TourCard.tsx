@@ -74,6 +74,7 @@ export function TourCard({
         src={tour.imageUrl}
         alt={tour.title}
         craft={tour.craft}
+        sizes={isFeatured ? '(max-width: 1024px) 100vw, 50vw' : '(max-width: 768px) 100vw, 33vw'}
         className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
       />
       <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/95 text-[11px] font-semibold text-ink border border-border-warm">

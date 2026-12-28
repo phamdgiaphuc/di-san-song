@@ -49,7 +49,7 @@ export function ProviderPublicPage({
   providerId: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, currentProvider, loading, error, refreshAll } = useApp();
+  const { data, currentUser, currentProvider, loading, authLoading, error, refreshAll } = useApp();
   const [activeTab, setActiveTab] = useState<ProfileTab>('about');
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [interactMsg, setInteractMsg] = useState<{
@@ -219,7 +219,7 @@ export function ProviderPublicPage({
     return Array.from(set).slice(0, 6);
   }, [providerTours]);
 
-  if (loading && !provider) {
+  if ((loading || authLoading) && !provider) {
     return <SkeletonState variant="page" count={3} />;
   }
 

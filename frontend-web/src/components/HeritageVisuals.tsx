@@ -265,9 +265,21 @@ function CraftWoodcutArtwork({ craft }: { craft?: CraftCategory | string }) {
   );
 }
 
+const RESPONSIVE_LOCAL_TOUR_IMAGES: Record<string, { widths: number[]; fullWidth: number }> = {
+  tour_men_lam_ceramic_1796378783935: { widths: [480, 800], fullWidth: 960 },
+  tour_non_la_chuong_1796378784413: { widths: [480, 800], fullWidth: 960 },
+  tour_thanh_ha_kiln_1796378784281: { widths: [480, 800], fullWidth: 960 },
+  tour_to_he_xuan_la_1796378784539: { widths: [480, 800], fullWidth: 960 },
+  tour_van_phuc_silk_1796378785401: { widths: [480, 800], fullWidth: 960 },
+};
+
+const DEFAULT_IMAGE_SIZES = '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw';
+
 export function CraftImage({
   src,
   webpSrc,
+  webpSrcSet,
+  sizes,
   alt,
   className = '',
   craft,
@@ -275,6 +287,8 @@ export function CraftImage({
 }: {
   src?: string;
   webpSrc?: string;
+  webpSrcSet?: string;
+  sizes?: string;
   alt: string;
   className?: string;
   craft?: CraftCategory | string;
@@ -290,6 +304,27 @@ export function CraftImage({
     return <CraftWoodcutArtwork craft={craft} />;
   }
 
+  const localMatch = src.match(/^\/src\/assets\/images\/([a-z0-9_]+)\.(jpg|jpeg|webp)$/i);
+  const localStem = localMatch?.[1];
+  const localResponsive =
+    localStem && localStem in RESPONSIVE_LOCAL_TOUR_IMAGES
+      ? RESPONSIVE_LOCAL_TOUR_IMAGES[localStem]
+      : undefined;
+
+  const resolvedWebpSrcSet =
+    webpSrcSet ||
+    (localStem && localResponsive
+      ? [
+          ...localResponsive.widths.map((w) => `/src/assets/images/${localStem}-${w}w.webp ${w}w`),
+          `/src/assets/images/${localStem}.webp ${localResponsive.fullWidth}w`,
+        ].join(', ')
+      : undefined);
+
+  const resolvedWebp =
+    resolvedWebpSrcSet ||
+    webpSrc ||
+    (/^\/src\/assets\/images\/.+\.jpg$/i.test(src) ? src.replace(/\.jpg$/i, '.webp') : undefined);
+
   const imgEl = (
     <img
       src={src}
@@ -303,14 +338,14 @@ export function CraftImage({
     />
   );
 
-  const resolvedWebp =
-    webpSrc ||
-    (/^\/src\/assets\/images\/.+\.jpg$/i.test(src) ? src.replace(/\.jpg$/i, '.webp') : undefined);
-
   if (resolvedWebp) {
     return (
       <picture className="contents">
-        <source srcSet={resolvedWebp} type="image/webp" />
+        <source
+          srcSet={resolvedWebp}
+          sizes={resolvedWebpSrcSet ? sizes || DEFAULT_IMAGE_SIZES : undefined}
+          type="image/webp"
+        />
         {imgEl}
       </picture>
     );

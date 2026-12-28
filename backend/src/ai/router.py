@@ -1,5 +1,5 @@
 import anyio
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from src.auth.deps import (
     require_provider,
 )
 from src.common import db as db_mod
+from src.common.cache import apply_public_cache_headers
 from src.common.config import get_settings
 from src.common.errors import AppError
 from src.common.rate_limit import rate_limiter
@@ -40,7 +41,8 @@ AI_FEATURES = [
 
 
 @router.get("/status")
-async def ai_status():
+async def ai_status(response: Response):
+    apply_public_cache_headers(response, fresh=False, s_maxage=60, swr=600)
     s = get_settings()
     return {
         "enabled": bool(s.AI_ENABLED),

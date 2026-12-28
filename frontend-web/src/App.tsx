@@ -76,8 +76,8 @@ function RoleGuard({
   redirectTo: string;
   children: React.ReactNode;
 }) {
-  const { currentUser, loading } = useApp();
-  if (loading) {
+  const { currentUser, authLoading } = useApp();
+  if (authLoading) {
     return <SkeletonState variant="page" count={3} />;
   }
   if (!currentUser) {

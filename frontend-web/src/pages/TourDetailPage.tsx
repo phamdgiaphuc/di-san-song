@@ -97,7 +97,7 @@ export function TourDetailPage({
   initialSlotId?: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, currentProvider, createBooking, loading, error, refreshAll } = useApp();
+  const { data, currentUser, currentProvider, createBooking, loading, authLoading, error, refreshAll } = useApp();
 
   const tour = data.tours.find((t) => t.id === tourId);
   const provider = tour ? data.providers.find((p) => p.id === tour.providerId) : undefined;
@@ -184,7 +184,7 @@ export function TourDetailPage({
     bookingCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  if (loading && (!tour || !provider)) {
+  if ((loading || authLoading) && (!tour || !provider)) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10" aria-hidden="true">
         <div className="skeleton h-4 w-52 rounded mb-6" />

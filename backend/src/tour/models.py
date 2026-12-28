@@ -19,6 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import Base
 from src.common.time_utils import utc_now
 from src.security.crypto import EncryptedString
@@ -37,6 +38,10 @@ def ensure_tour_schema(eng) -> bool:
         return False
     eid = id(eng)
     if eid in _ensured_tour_engines:
+        return True
+    settings = get_settings()
+    if settings.SERVERLESS and settings.APP_ENV in STRICT_ENVS:
+        _ensured_tour_engines.add(eid)
         return True
 
     if eng.dialect.name == "postgresql":

@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.common.config import get_settings
+from src.common.config import STRICT_ENVS, get_settings
 from src.common.db import Base
 from src.common.time_utils import utc_now
 from src.security.crypto import EncryptedString
@@ -37,6 +37,10 @@ def ensure_booking_schema(eng) -> bool:
         return False
     eid = id(eng)
     if eid in _ensured_booking_engines:
+        return True
+    settings = get_settings()
+    if settings.SERVERLESS and settings.APP_ENV in STRICT_ENVS:
+        _ensured_booking_engines.add(eid)
         return True
 
     backfill_sql = text(
