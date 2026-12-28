@@ -633,9 +633,9 @@ export function ProviderToursTab({
       {showTourForm && (
         <form
           onSubmit={handleSaveTour}
-          className="rounded-3xl border border-accent bg-surface p-6 space-y-4 shadow-[var(--shadow-card)]"
+          className="rounded-2xl border border-border bg-surface p-6 space-y-4 shadow-[var(--shadow-soft)]"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-warm">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
             <h3 className="font-display font-bold text-lg text-ink">
               {editingTourId ? 'Chỉnh sửa nội dung trải nghiệm' : 'Thêm trải nghiệm thủ công mới'}
             </h3>
@@ -839,7 +839,7 @@ export function ProviderToursTab({
               />
             </div>
 
-            <div className="rounded-2xl overflow-hidden border border-border-warm bg-parchment aspect-[4/3]">
+            <div className="rounded-2xl overflow-hidden border border-border bg-parchment aspect-[4/3]">
               <CraftImage src={imageUrl} alt={title || craft} craft={craft} className="w-full h-full object-cover" />
             </div>
           </div>
@@ -880,10 +880,10 @@ export function ProviderToursTab({
           return (
             <div
               key={t.id}
-              className="rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)] flex flex-col"
+              className="rounded-2xl border border-border bg-surface overflow-hidden shadow-[var(--shadow-soft)] flex flex-col"
             >
               <div className="flex gap-4 p-4 sm:p-5">
-                <div className="w-24 h-24 rounded-xl overflow-hidden border border-border-warm bg-parchment shrink-0">
+                <div className="w-24 h-24 rounded-xl overflow-hidden border border-border bg-parchment shrink-0">
                   <CraftImage
                     src={t.imageUrl}
                     alt={t.title}
@@ -911,7 +911,7 @@ export function ProviderToursTab({
                   <h3 className="mt-1.5 font-display font-bold text-lg text-ink leading-snug line-clamp-2">
                     {t.title}
                   </h3>
-                  <p className="mt-1 text-xs text-ink-muted">
+                  <p className="mt-1 text-xs text-ink-muted tabular-nums">
                     {t.craft} · {formatDuration(t.durationMinutes)} · Tối đa {t.maxCapacity} khách ·{' '}
                     <strong className="font-mono text-accent">{formatVND(t.pricePerPerson)}</strong>
                   </p>
@@ -924,7 +924,7 @@ export function ProviderToursTab({
                 </div>
               )}
 
-              <div className="mt-auto px-5 py-3 bg-cream/60 border-t border-border-warm flex flex-wrap items-center justify-between gap-2">
+              <div className="mt-auto px-5 py-3 bg-cream/60 border-t border-border flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {t.status !== 'pending_review' &&
                     t.status !== 'rejected' &&
@@ -978,7 +978,7 @@ export function ProviderToursTab({
       </div>
 
       {/* Slots Schedule Management */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-soft)]">
+      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-soft)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
@@ -998,7 +998,7 @@ export function ProviderToursTab({
           </button>
         </div>
 
-        <form onSubmit={handleCreateSlot} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-4 rounded-2xl bg-canvas border border-border-warm">
+        <form onSubmit={handleCreateSlot} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-4 rounded-2xl bg-canvas border border-border">
           <div className="sm:col-span-5">
             <label className="block text-[11px] font-semibold text-ink-muted mb-1">
               Trải nghiệm
@@ -1134,7 +1134,7 @@ export function ProviderToursTab({
                 return (
                   <div
                     key={s.id}
-                    className="rounded-2xl border border-border-warm bg-canvas p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-border-strong/80 transition-colors"
+                    className="rounded-2xl border border-border bg-canvas p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-border-strong/80 transition-colors"
                   >
                     <div className="space-y-2 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1168,7 +1168,7 @@ export function ProviderToursTab({
                       </div>
                       <div className="flex items-center gap-2 max-w-xs">
                         <div
-                          className="h-2 flex-1 rounded-full bg-surface-muted overflow-hidden border border-border-warm"
+                          className="h-2 flex-1 rounded-full bg-surface-muted overflow-hidden border border-border"
                           role="progressbar"
                           aria-valuenow={fillPct}
                           aria-valuemin={0}
@@ -1176,7 +1176,7 @@ export function ProviderToursTab({
                           aria-label={`Tỷ lệ lấp đầy suất ${s.startTime}: ${s.bookedSeats}/${s.capacity} chỗ`}
                         >
                           <div
-                            className={`h-full rounded-full transition-all duration-300 ${
+                            className={`h-full rounded-full transition-[width] duration-300 ${
                               fillPct >= 100 ? 'bg-accent' : 'bg-moss'
                             }`}
                             style={{ width: `${fillPct}%` }}
@@ -1250,7 +1250,7 @@ export function ProviderToursTab({
                           <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
                         </button>
                       ) : (
-                        <span className="px-2.5 py-1.5 rounded-lg bg-surface border border-border-warm text-[11px] font-medium text-ink-muted">
+                        <span className="px-2.5 py-1.5 rounded-lg bg-surface border border-border text-[11px] font-medium text-ink-muted">
                           {s.status === 'cancelled'
                             ? 'Suất đã hủy'
                             : !tourAllowsSlotEdit
@@ -1306,7 +1306,7 @@ export function ProviderToursTab({
               <p className="leading-relaxed font-medium">{PROVIDER_OPEN_SLOT_POLICY_NOTICE}</p>
             </div>
 
-            <div className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-1.5 text-xs">
+            <div className="rounded-2xl border border-border bg-canvas p-4 space-y-1.5 text-xs">
               <p className="font-semibold text-ink">{pendingOpenSlot.tourTitle}</p>
               {pendingOpenSlot.kind === 'single' ? (
                 <p className="text-ink-muted font-mono">
@@ -1376,7 +1376,7 @@ export function ProviderToursTab({
               onSubmit={handleConfirmReschedule}
               className="space-y-4"
             >
-              <div className="rounded-2xl border border-border-warm bg-canvas p-3.5 text-xs space-y-1">
+              <div className="rounded-2xl border border-border bg-canvas p-3.5 text-xs space-y-1">
                 <p className="font-semibold text-ink">{targetTour?.title}</p>
                 <p className="text-ink-muted">
                   Lịch cũ:{' '}

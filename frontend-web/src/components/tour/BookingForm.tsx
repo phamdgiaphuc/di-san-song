@@ -147,7 +147,7 @@ export function BookingForm({
                   disabled={disabled}
                   aria-pressed={active}
                   onClick={() => setSelectedSlotId(slot.id)}
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between text-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                     active
                       ? 'border-accent bg-accent-soft shadow-2xs'
                       : 'border-border-warm bg-canvas hover:border-border-strong'
@@ -233,7 +233,7 @@ export function BookingForm({
                 type="button"
                 onClick={() => setGuests((g) => Math.max(1, g - 1))}
                 aria-label="Giảm số khách"
-                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-all active:scale-95"
+                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               >
                 <Minus className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -246,7 +246,7 @@ export function BookingForm({
                   setGuests((g) => Math.min(Math.max(1, slotRemaining), g + 1))
                 }
                 aria-label="Tăng số khách"
-                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-all active:scale-95"
+                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
               </button>

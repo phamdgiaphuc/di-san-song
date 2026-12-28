@@ -285,7 +285,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
       </div>
 
       {/* Burgundy Heritage Temple & Cloud Banner (ref-1.png) */}
-      <div className="relative bg-gradient-to-r from-[#5E1416] via-burgundy to-[#8F2425] text-white overflow-hidden">
+      <div className="relative bg-gradient-to-r from-[#5D181B] via-[#742125] to-[#8F292D] text-white overflow-hidden">
         <div className="pointer-events-none absolute inset-0 text-gold-bright opacity-90">
           <TempleCloudMotif className="w-full h-full" />
         </div>

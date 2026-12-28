@@ -50,12 +50,12 @@ export function SiteHeader({
   const totalStamps = isVisitor ? data.passport?.totalStamps || 0 : 0;
 
   const desktopLinkClass = (active: boolean, tone: 'crimson' | 'moss' = 'crimson') =>
-    `relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[13px] font-medium transition-all duration-200 whitespace-nowrap shrink-0 ${
+    `relative inline-flex items-center gap-1.5 px-2.5 py-2 text-[13px] transition-colors duration-200 whitespace-nowrap shrink-0 ${
       active
         ? tone === 'moss'
-          ? 'bg-moss-soft text-moss font-semibold shadow-2xs after:absolute after:bottom-0.5 after:left-1/2 after:-translate-x-1/2 after:h-[2px] after:w-4 after:rounded-full after:bg-moss'
-          : 'bg-accent-soft text-accent font-semibold shadow-2xs after:absolute after:bottom-0.5 after:left-1/2 after:-translate-x-1/2 after:h-[2px] after:w-4 after:rounded-full after:bg-accent'
-        : 'text-ink-body hover:text-accent hover:bg-cream/80'
+          ? 'text-moss font-semibold after:absolute after:-bottom-0.5 after:left-2.5 after:right-2.5 after:h-px after:bg-moss'
+          : 'text-accent font-semibold after:absolute after:-bottom-0.5 after:left-2.5 after:right-2.5 after:h-px after:bg-accent'
+        : 'text-ink-body font-medium hover:text-accent'
     }`;
 
   const providerHomeActive = currentPath === '/provider';
@@ -136,10 +136,10 @@ export function SiteHeader({
   return (
     <>
       <header
-        className={`sticky top-0 z-40 transition-all duration-300 border-b ${
+        className={`sticky top-0 z-40 transition-colors duration-200 border-b border-border ${
           scrolled
-            ? 'bg-surface/95 backdrop-blur-md border-border-warm shadow-[var(--shadow-soft)]'
-            : 'bg-canvas/90 backdrop-blur-sm border-border-warm/70'
+            ? 'bg-surface/95 backdrop-blur-md shadow-[var(--shadow-soft)]'
+            : 'bg-canvas/90 backdrop-blur-sm'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-3">
@@ -200,10 +200,10 @@ export function SiteHeader({
                     onNavigate('/provider');
                   }}
                   aria-current={providerHomeActive ? 'page' : undefined}
-                  className={`relative whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1.5 rounded-xl transition-colors ${
+                  className={`relative whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 text-[13px] px-2.5 py-2 transition-colors duration-200 ${
                     providerHomeActive
-                      ? 'bg-moss text-white shadow-xs after:absolute after:bottom-0.5 after:left-1/2 after:-translate-x-1/2 after:h-[2px] after:w-4 after:rounded-full after:bg-white/85'
-                      : 'bg-moss-soft text-moss hover:bg-moss/15'
+                      ? 'text-moss font-semibold after:absolute after:-bottom-0.5 after:left-2.5 after:right-2.5 after:h-px after:bg-moss'
+                      : 'text-moss font-medium hover:text-moss-hover'
                   }`}
                 >
                   <Store className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -382,7 +382,7 @@ export function SiteHeader({
       <nav
         key={isProvider ? 'mobile-bottom-nav-provider' : 'mobile-bottom-nav-user'}
         aria-label="Điều hướng nhanh di động"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border-warm bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgb(36_27_21/0.12)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-soft)]"
       >
         <div className="max-w-xl mx-auto flex items-stretch justify-around px-1">
           {mobileNavItems.map((item) => {

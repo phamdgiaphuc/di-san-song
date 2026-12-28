@@ -99,12 +99,12 @@ function JourneyStepper({ status }: { status: Booking['status'] }) {
     <div className="pt-1 pb-2" aria-label="Tiến trình hành trình">
       <div className="relative flex items-center justify-between max-w-md">
         <div
-          className="absolute left-9 right-9 top-3.5 -translate-y-1/2 h-0.5 bg-border-warm"
+          className="absolute left-9 right-9 top-3.5 -translate-y-1/2 h-0.5 bg-border"
           aria-hidden="true"
         />
         {!closed && step >= 2 && (
           <div
-            className={`absolute left-9 top-3.5 -translate-y-1/2 h-0.5 bg-moss transition-all duration-300 ${
+            className={`absolute left-9 top-3.5 -translate-y-1/2 h-0.5 bg-moss transition-[width,right] duration-300 ${
               step >= 3 ? 'right-9' : 'w-[calc(50%-2.25rem)]'
             }`}
             aria-hidden="true"
@@ -121,7 +121,7 @@ function JourneyStepper({ status }: { status: Booking['status'] }) {
                     ? 'bg-moss border-moss text-white shadow-xs'
                     : st.active
                       ? 'bg-surface border-moss text-moss'
-                      : 'bg-surface border-border-warm text-ink-muted'
+                      : 'bg-surface border-border text-ink-muted'
               }`}
             >
               {!closed && st.reached ? (
@@ -570,7 +570,7 @@ export function JourneyPage({
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 page-enter">
       {/* Header */}
-      <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-end justify-between gap-5">
+      <div className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-end justify-between gap-5">
         <div>
           <span className="eyebrow-pill-moss">Hành trình của {currentUser.name}</span>
           <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink tracking-tight">
@@ -691,7 +691,7 @@ export function JourneyPage({
         </div>
       ) : (
         <div className="space-y-5">
-          {visibleBookings.map((bk) => {
+          {visibleBookings.map((bk, idx) => {
             const { tour, slot, displayTourTitle, displayProviderName, slotLabel } =
               resolveBookingMeta(bk);
             const statusMeta = BOOKING_STATUS_META[bk.status];
@@ -719,12 +719,28 @@ export function JourneyPage({
               effectiveStatus === 'confirmed'
                 ? 'Đã xác nhận'
                 : BOOKING_STATUS_META[effectiveStatus]?.label || effectiveStatus;
+            const timelineDot =
+              effectiveStatus === 'confirmed' || effectiveStatus === 'completed'
+                ? 'bg-moss border-moss'
+                : effectiveStatus === 'pending'
+                  ? 'bg-gold-bright border-gold-bright'
+                  : effectiveStatus === 'checked_in'
+                    ? 'bg-accent border-accent'
+                    : 'bg-border-strong border-border-strong';
 
             return (
-              <article
-                key={bk.id}
-                className="rounded-3xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-card)] overflow-hidden transition-shadow hover:shadow-[var(--shadow-lift)]"
-              >
+              <div key={bk.id} className="relative pl-4 sm:pl-6">
+                {idx < visibleBookings.length - 1 && (
+                  <span
+                    className="absolute left-[5px] top-7 bottom-[-20px] w-px bg-border"
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className={`absolute left-[5px] top-6 -translate-x-1/2 w-2.5 h-2.5 rounded-full border-2 ${timelineDot}`}
+                  aria-hidden="true"
+                />
+                <article className="rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] overflow-hidden transition-shadow hover:shadow-[var(--shadow-card)]">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
                   {/* Left Ticket Info */}
                   <div className="space-y-3 flex-1 min-w-0">
@@ -733,7 +749,7 @@ export function JourneyPage({
                         type="button"
                         onClick={() => copyCode(bk.code)}
                         title="Sao chép mã đơn"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cream border border-border-warm font-mono text-xs font-bold text-ink hover:text-accent hover:border-accent-border transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cream border border-border font-mono text-xs font-bold text-ink hover:text-accent hover:border-accent-border transition-colors cursor-pointer"
                       >
                         <span>{bk.code}</span>
                         {copiedCode === bk.code ? (
@@ -823,7 +839,7 @@ export function JourneyPage({
                     </div>
 
                     {slot && (
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-border-warm text-xs font-medium text-ink tabular-nums">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-border border-l-2 border-l-moss text-xs font-medium text-ink tabular-nums">
                         <Calendar className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span>
                           {formatSlotDate(slot.date)} · <strong>{slot.startTime}</strong> (UTC+7)
@@ -836,7 +852,7 @@ export function JourneyPage({
 
                     {/* Visual 4-Stage Craft Return Lifecycle Tracker */}
                     {craftMeta && bk.craftStatus && bk.craftStatus !== 'none' && (
-                      <div className="mt-2 p-3.5 rounded-2xl bg-canvas border border-border-warm space-y-2.5">
+                      <div className="mt-2 p-3.5 rounded-2xl bg-canvas border border-border space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-ink inline-flex items-center gap-1.5">
                             <Package className="w-4 h-4 text-moss" />
@@ -868,7 +884,7 @@ export function JourneyPage({
                           })}
                         </div>
                         {bk.craftNote && (
-                          <p className="text-xs text-ink-body bg-surface px-3 py-1.5 rounded-lg border border-border-warm">
+                          <p className="text-xs text-ink-body bg-surface px-3 py-1.5 rounded-lg border border-border">
                             Ghi chú từ xưởng: <strong>{bk.craftNote}</strong>
                           </p>
                         )}
@@ -878,7 +894,7 @@ export function JourneyPage({
 
                   {/* Right Perforated QR Ticket Stub */}
                   {bk.status === 'pending' && !holdExpired && (
-                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0 w-full md:w-[196px]">
+                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border shrink-0 w-full md:w-[196px]">
                       <div
                         className="select-none"
                         onClick={() => handlePendingQrClick(bk)}
@@ -901,7 +917,7 @@ export function JourneyPage({
                   )}
 
                   {bk.status === 'confirmed' && bk.checkinToken && (
-                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border-warm shrink-0 w-full md:w-[208px]">
+                    <div className="md:pl-6 md:border-l md:border-dashed md:border-border flex flex-col items-center justify-center p-4 rounded-2xl bg-canvas border border-border shrink-0 w-full md:w-[208px]">
                       <div
                         ref={(el) => {
                           qrContainersRef.current.set(bk.id, el);
@@ -1154,7 +1170,7 @@ export function JourneyPage({
 
                 {/* Reschedule Slot Picker */}
                 {reschedulingId === bk.id && (
-                  <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border-warm space-y-2.5">
+                  <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border space-y-2.5">
                     <p className="text-xs font-bold text-ink">
                       Chọn khung giờ mới muốn chuyển sang:
                     </p>
@@ -1191,7 +1207,7 @@ export function JourneyPage({
 
                 {/* Review Composer */}
                 {reviewingId === bk.id && (
-                  <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border-warm space-y-3">
+                  <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-ink">Đánh giá chất lượng buổi học:</span>
                       <div className="inline-flex items-center gap-1">
@@ -1241,7 +1257,8 @@ export function JourneyPage({
                     </div>
                   </div>
                 )}
-              </article>
+                </article>
+              </div>
             );
           })}
         </div>
@@ -1304,7 +1321,7 @@ export function JourneyPage({
 
             <JourneyStepper status={detailBooking.status} />
 
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-canvas border border-border-warm p-4 text-xs">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-canvas border border-border p-4 text-xs">
               <div>
                 <dt className="text-ink-muted">Làng nghề</dt>
                 <dd className="mt-0.5 font-semibold text-ink">{detailMeta.displayProviderName}</dd>
@@ -1404,7 +1421,7 @@ export function JourneyPage({
             </span>
             <div
               ref={zoomQrContainerRef}
-              className="flex justify-center py-3 bg-white rounded-2xl border border-border-warm mx-auto w-fit px-4"
+              className="flex justify-center py-3 bg-white rounded-2xl border border-border mx-auto w-fit px-4"
             >
               <QrCodeSvg value={zoomQrBooking.checkinToken} size={232} />
             </div>

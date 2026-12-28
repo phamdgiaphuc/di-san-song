@@ -87,7 +87,7 @@ export function SessionCheckInPanel({
                   aria-label={`Tiến độ check-in ca ${slot.startTime}: ${checkedCount}/${slotBookings.length} khách`}
                 >
                   <div
-                    className="h-full rounded-full bg-moss transition-all duration-300"
+                    className="h-full rounded-full bg-moss transition-[width] duration-300"
                     style={{ width: `${pct}%` }}
                   />
                 </div>

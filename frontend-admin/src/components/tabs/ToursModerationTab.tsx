@@ -101,7 +101,7 @@ function TourThumbnail({
     size === 'lg'
       ? 'w-full h-44 sm:h-52 rounded-2xl'
       : 'w-20 h-20 sm:w-24 sm:h-20 rounded-2xl shrink-0';
-  const fallbackCls = CRAFT_FALLBACK_STYLE[craft || ''] || 'bg-cream text-ink-body border-border-warm';
+  const fallbackCls = CRAFT_FALLBACK_STYLE[craft || ''] || 'bg-cream text-ink-body border-border';
   const initials = (title || craft || 'DS')
     .trim()
     .split(/\s+/)
@@ -120,7 +120,7 @@ function TourThumbnail({
         className={`${cls} border flex flex-col items-center justify-center select-none ${fallbackCls}`}
         aria-hidden="true"
       >
-        <span className={`font-display font-bold leading-none ${size === 'lg' ? 'text-3xl' : 'text-lg'}`}>
+        <span className={`font-sans font-bold leading-none ${size === 'lg' ? 'text-3xl' : 'text-lg'}`}>
           {initials}
         </span>
         <span className="mt-1 text-[10px] font-bold uppercase tracking-wider opacity-85 px-2 truncate max-w-full">
@@ -136,7 +136,7 @@ function TourThumbnail({
       alt={title || 'Ảnh trải nghiệm'}
       loading="lazy"
       onError={() => setBroken(true)}
-      className={`${cls} object-cover border border-border-warm bg-parchment`}
+      className={`${cls} object-cover border border-border bg-parchment`}
     />
   );
 }
@@ -530,7 +530,7 @@ export function ToursModerationTab() {
     if (!tour.has_pending_revision) return null;
     const entries = Object.entries(tour.pending_changes || {});
     return (
-      <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-4 text-xs space-y-3">
+      <div className="rounded-xl border border-warning-border bg-surface-elevated p-4 text-xs space-y-3">
         <p className="font-bold text-warning-strong">
           Đề xuất sửa đổi đang chờ duyệt (tour tạm ẩn khỏi khách hàng):
         </p>
@@ -541,13 +541,13 @@ export function ToursModerationTab() {
             {entries.map(([k, v]) => (
               <div
                 key={k}
-                className="p-3 rounded-xl bg-surface border border-warning-border/80 space-y-2 break-words shadow-[var(--shadow-soft)]"
+                className="p-3 rounded-xl bg-surface border border-border space-y-2 break-words"
               >
                 <p className="font-bold text-accent text-[11px] uppercase tracking-wide">
                   {FIELD_LABELS[k] || k}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="rounded-lg bg-canvas border border-border-strong/60 p-2.5 space-y-1.5">
+                  <div className="rounded-lg bg-surface-elevated border border-border border-l-2 border-l-danger p-2.5 space-y-1.5">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-neutral-soft text-neutral border border-border-strong/60 text-[10px] font-bold uppercase tracking-wider">
                       Hiện tại
                     </span>
@@ -555,7 +555,7 @@ export function ToursModerationTab() {
                       {formatFieldValue(k, tour.original_values?.[k])}
                     </p>
                   </div>
-                  <div className="rounded-lg bg-success-soft/70 border border-success-border p-2.5 space-y-1.5">
+                  <div className="rounded-lg bg-surface-elevated border border-border border-l-2 border-l-moss p-2.5 space-y-1.5">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-soft text-success-strong border border-success-border text-[10px] font-bold uppercase tracking-wider">
                       Đề xuất mới
                     </span>
@@ -688,7 +688,7 @@ export function ToursModerationTab() {
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-display font-bold text-lg text-ink leading-snug">
+                        <h3 className="font-sans font-bold text-lg text-ink leading-snug">
                           {t.title}
                         </h3>
                         <StatusPill status={t.status} />
@@ -960,7 +960,7 @@ export function ToursModerationTab() {
               </span>
             </div>
 
-            <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-1.5">
+            <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                 Mô tả trải nghiệm
               </p>
@@ -970,7 +970,7 @@ export function ToursModerationTab() {
             </div>
 
             {(detailTour.highlights || []).length > 0 && (
-              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+              <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                   Điểm nổi bật
                 </p>
@@ -983,7 +983,7 @@ export function ToursModerationTab() {
             )}
 
             {(detailTour.addons || []).length > 0 && (
-              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+              <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
                   Dịch vụ bổ sung (Add-ons)
@@ -992,7 +992,7 @@ export function ToursModerationTab() {
                   {detailTour.addons.map((addon: any, idx: number) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-border-warm"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-border"
                     >
                       <span className="font-medium text-ink">
                         {addon.name || addon.title || `Dịch vụ #${idx + 1}`}
@@ -1023,7 +1023,7 @@ export function ToursModerationTab() {
             )}
 
             {detailTour.review_notes && (
-              <div className="rounded-xl bg-cream/70 border border-border-warm p-3 text-ink-body">
+              <div className="rounded-xl bg-cream/70 border border-border p-3 text-ink-body">
                 <span className="font-semibold text-ink">Ghi chú kiểm duyệt trước:</span>{' '}
                 {detailTour.review_notes}
               </div>
@@ -1070,12 +1070,12 @@ export function ToursModerationTab() {
             aria-label="Xác nhận xóa vĩnh viễn tour"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleConfirmSubjectiveDelete}
-            className="w-full max-w-md rounded-3xl bg-surface border border-danger-border overflow-hidden shadow-[var(--shadow-lift)]"
+            className="w-full max-w-md rounded-2xl bg-surface border border-danger-border overflow-hidden shadow-[var(--shadow-lift)]"
           >
             <div className="bg-danger-strong text-white px-5 py-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-                <h3 className="font-display font-bold text-base">Xác nhận xóa tour</h3>
+                <h3 className="font-sans font-bold text-base">Xác nhận xóa tour</h3>
               </div>
               <button
                 type="button"

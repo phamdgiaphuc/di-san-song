@@ -252,7 +252,7 @@ function MandatoryMfaSetupGate({
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-canvas paper-grain p-4">
-      <div className="w-full max-w-md rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-5">
+      <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-5">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-xs font-semibold text-accent">
             <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
@@ -262,7 +262,7 @@ function MandatoryMfaSetupGate({
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="font-display font-bold text-xl text-ink">
+          <h1 className="font-sans font-bold text-xl text-ink">
             Thiết lập xác thực 2 bước (TOTP)
           </h1>
           <p className="text-xs text-ink-muted leading-relaxed">
@@ -275,7 +275,7 @@ function MandatoryMfaSetupGate({
           <Skeleton className="h-28 w-full" />
         ) : (
           secret && (
-            <div className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-2.5">
+            <div className="rounded-2xl border border-border bg-canvas p-4 space-y-2.5">
               <p className="text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
                 Khóa bí mật Base32 (Google Authenticator / Authy / 1Password)
               </p>
@@ -580,12 +580,12 @@ export function AdminLayout() {
           collapsed
             ? `absolute top-0.5 right-0.5 min-w-[17px] h-[17px] px-1 rounded-full text-[9px] font-bold leading-none inline-flex items-center justify-center border ${
                 active
-                  ? 'bg-white text-accent border-white/70'
+                  ? 'bg-accent text-white border-accent'
                   : 'bg-warning-soft text-warning-strong border-warning-border'
               }`
             : `ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold tabular-nums border ${
                 active
-                  ? 'bg-white/20 text-white border-white/25'
+                  ? 'bg-accent text-white border-accent'
                   : 'bg-warning-soft text-warning-strong border-warning-border'
               }`
         }
@@ -609,7 +609,7 @@ export function AdminLayout() {
           </span>
           {!collapsed && (
             <div className="min-w-0 leading-none">
-              <p className="font-display font-bold text-base text-white truncate">
+              <p className="font-sans font-bold text-base text-white truncate">
                 Di Sản Sống
               </p>
               <p className="text-[10px] font-semibold tracking-[0.12em] uppercase text-[#9FB899] mt-1 truncate">
@@ -646,7 +646,7 @@ export function AdminLayout() {
               className={collapsed && groupIdx > 0 ? 'pt-4 border-t border-white/10' : ''}
             >
               {!collapsed && (
-                <p className="px-3 pb-2 text-[10px] font-bold tracking-[0.14em] uppercase text-[#8C939E]">
+                <p className="px-3 pb-2 text-[10px] font-bold tracking-[0.14em] uppercase text-[#9E9485]">
                   {g.title}
                 </p>
               )}
@@ -670,17 +670,23 @@ export function AdminLayout() {
                           ? `${item.label}${badgeCount > 0 ? ` (${badgeCount} chờ duyệt)` : ''}`
                           : undefined
                       }
-                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-xs font-semibold text-left transition-all cursor-pointer relative ${
+                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-xs text-left transition-colors cursor-pointer relative ${
                         collapsed ? 'justify-center px-0' : 'gap-3 px-3.5'
                       } ${
                         active
-                          ? 'bg-accent text-white shadow-sm'
-                          : 'text-[#C8CDD6] hover:bg-sidebar-hover hover:text-white'
+                          ? 'bg-white/[0.11] text-white font-semibold'
+                          : 'text-[#CFC6B9] font-medium hover:bg-sidebar-hover hover:text-white'
                       }`}
                     >
+                      {active && (
+                        <span
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-accent"
+                          aria-hidden="true"
+                        />
+                      )}
                       <Icon
                         className={`w-4 h-4 shrink-0 ${
-                          active ? 'text-white' : 'text-[#9BA3B0]'
+                          active ? 'text-white' : 'text-[#A19787]'
                         }`}
                         aria-hidden="true"
                       />
@@ -709,8 +715,8 @@ export function AdminLayout() {
             <ShieldCheck className="w-4 h-4 text-[#9FB899]" aria-hidden="true" />
           </div>
         ) : (
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-[11px] text-[#AEB6C2] space-y-1">
-            <div className="flex items-center gap-1.5 text-[#D8E2D5] font-semibold">
+          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 text-[11px] text-[#B8AEA0] space-y-1">
+            <div className="flex items-center gap-1.5 text-[#E5DDD0] font-semibold">
               <ShieldCheck className="w-3.5 h-3.5 text-[#9FB899] shrink-0" aria-hidden="true" />
               <span>Isolated Admin Control Plane</span>
             </div>
@@ -723,7 +729,7 @@ export function AdminLayout() {
           type="button"
           onClick={logout}
           title={collapsed ? 'Đăng xuất' : undefined}
-          className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 hover:bg-accent/90 border border-white/10 hover:border-transparent text-xs font-semibold text-[#E8E2D8] hover:text-white transition-colors cursor-pointer ${
+          className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 hover:border-white/20 text-xs font-semibold text-[#E8E2D8] hover:text-white transition-colors cursor-pointer ${
             collapsed ? 'px-0' : ''
           }`}
         >
@@ -740,9 +746,9 @@ export function AdminLayout() {
         Chuyển đến nội dung chính
       </a>
 
-      {/* Desktop Fixed Vertical Dark Sidebar (#23272E from ref-2.png) */}
+      {/* Desktop Fixed Warm Lacquer Sidebar (DESIGN.md v2.0) */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen border-r border-black/15 shadow-lg z-30 transition-[width] duration-200 ${
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen border-r border-white/10 z-30 transition-[width] duration-200 ${
           sidebarCollapsed ? 'w-[76px]' : 'w-64'
         }`}
       >
@@ -769,8 +775,8 @@ export function AdminLayout() {
 
       {/* Right Workspace Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Crisp Top Bar */}
-        <header className="sticky top-0 z-20 bg-surface/92 backdrop-blur-md border-b border-border-warm shadow-[var(--shadow-soft)]">
+        {/* Crisp Flat Enterprise Top Bar */}
+        <header className="sticky top-0 z-20 bg-surface border-b border-border h-16">
           <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -807,29 +813,34 @@ export function AdminLayout() {
 
               <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
                 <span className="text-ink-muted font-medium hidden sm:inline">
-                  Quản trị
+                  Control Plane
                 </span>
                 <ChevronRight
                   className="w-3.5 h-3.5 text-ink-muted/70 hidden sm:inline shrink-0"
                   aria-hidden="true"
                 />
-                <span className="font-display font-bold text-base sm:text-lg text-ink truncate">
+                <span className="font-sans font-semibold text-sm sm:text-[15px] text-ink truncate">
                   {activeNavObj?.label || 'Tổng quan'}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <div className="hidden xl:inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-border bg-cream/60 text-[11px] font-medium text-ink-muted">
+                <span className="w-1.5 h-1.5 rounded-full bg-moss" aria-hidden="true" />
+                <span>Hệ thống ổn định</span>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
                 title="Bảng lệnh nhanh (Ctrl+K)"
-                className="inline-flex items-center gap-2 h-10 px-2.5 sm:px-3 rounded-xl border border-border bg-surface hover:border-accent text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-2 h-10 px-2.5 sm:px-3 rounded-xl border border-border bg-canvas hover:border-accent text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0"
               >
                 <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden xl:inline text-xs font-medium">Tìm lệnh...</span>
-                <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-border-warm bg-cream/70 font-mono text-[10px] font-semibold text-ink-muted leading-none">
+                <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-border bg-surface font-mono text-[10px] font-semibold text-ink-muted leading-none">
                   <Command className="w-3 h-3" aria-hidden="true" />
                   <span>Ctrl+K</span>
                 </kbd>
@@ -837,7 +848,7 @@ export function AdminLayout() {
 
               <AdminThemeToggle />
 
-              <div className="hidden md:flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl border border-border-warm bg-cream/60">
+              <div className="hidden md:flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl border border-border bg-cream/60">
                 <span
                   className="w-7 h-7 rounded-lg bg-moss text-white inline-flex items-center justify-center text-xs font-bold shrink-0"
                   aria-hidden="true"
@@ -872,7 +883,7 @@ export function AdminLayout() {
           id="admin-main"
           tabIndex={-1}
           key={activeTab}
-          className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 tab-enter min-w-0 focus:outline-none"
+          className="flex-1 w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 tab-enter min-w-0 focus:outline-none"
         >
           <Suspense fallback={<TabFallback />}>
             {activeTab === 'analytics' && (
@@ -899,16 +910,16 @@ export function AdminLayout() {
         footer={
           <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
             <span className="inline-flex items-center gap-1.5">
-              <kbd className="px-1.5 py-0.5 rounded border border-border-warm bg-canvas font-mono text-[10px]">↑</kbd>
-              <kbd className="px-1.5 py-0.5 rounded border border-border-warm bg-canvas font-mono text-[10px]">↓</kbd>
+              <kbd className="px-1.5 py-0.5 rounded border border-border bg-canvas font-mono text-[10px]">↑</kbd>
+              <kbd className="px-1.5 py-0.5 rounded border border-border bg-canvas font-mono text-[10px]">↓</kbd>
               di chuyển
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <kbd className="px-1.5 py-0.5 rounded border border-border-warm bg-canvas font-mono text-[10px]">Enter</kbd>
+              <kbd className="px-1.5 py-0.5 rounded border border-border bg-canvas font-mono text-[10px]">Enter</kbd>
               chọn
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <kbd className="px-1.5 py-0.5 rounded border border-border-warm bg-canvas font-mono text-[10px]">Esc</kbd>
+              <kbd className="px-1.5 py-0.5 rounded border border-border bg-canvas font-mono text-[10px]">Esc</kbd>
               đóng
             </span>
           </div>
@@ -971,7 +982,7 @@ export function AdminLayout() {
                       className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shrink-0 ${
                         selected
                           ? 'bg-moss text-white border-moss'
-                          : 'bg-canvas text-ink-muted border-border-warm'
+                          : 'bg-canvas text-ink-muted border-border'
                       }`}
                       aria-hidden="true"
                     >

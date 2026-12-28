@@ -21,7 +21,15 @@ export const ADMIN_THEME_EVENT = 'dss-admin-theme-change';
 
 export function setAdminTheme(next: 'light' | 'dark') {
   if (typeof document !== 'undefined') {
-    document.documentElement.dataset.theme = next;
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    root.dataset.theme = next;
+    void window.getComputedStyle(root).opacity;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
   }
   try {
     localStorage.setItem('dss_admin_theme', next);
@@ -235,6 +243,7 @@ export function AdminThemeToggle() {
     <button
       type="button"
       onClick={toggle}
+      aria-pressed={dark}
       aria-label={dark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
       title={dark ? 'Giao diện Sáng (Lụa Kem)' : 'Giao diện Tối (Sơn Mài)'}
       className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent text-ink-muted hover:text-ink inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
@@ -327,7 +336,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer active:scale-[0.985] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${ADMIN_BTN_VARIANTS[variant]} ${ADMIN_BTN_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-semibold transition-colors duration-150 cursor-pointer active:scale-[0.99] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${ADMIN_BTN_VARIANTS[variant]} ${ADMIN_BTN_SIZES[size]} ${className}`}
       {...rest}
     >
       {loading ? (
@@ -425,7 +434,7 @@ export function KpiCard({
           </span>
         )}
       </div>
-      <p className="font-display font-bold text-xl xl:text-[26px] text-ink tabular-nums whitespace-nowrap leading-none text-left">
+      <p className="font-sans font-bold text-xl xl:text-[26px] tracking-tight text-ink tabular-nums whitespace-nowrap leading-none text-left">
         {value}
       </p>
       {hint && (
@@ -449,7 +458,7 @@ export function KpiCard({
       <button
         type="button"
         onClick={onClick}
-        className={`${baseClass} group w-full text-left cursor-pointer hover:border-border-strong hover:shadow-[var(--shadow-card)] hover:-translate-y-0.5 transition-all`}
+        className={`${baseClass} group w-full text-left cursor-pointer hover:border-border-strong hover:bg-surface-elevated transition-colors`}
       >
         {content}
       </button>
@@ -587,7 +596,7 @@ export function FilterTabs<T extends string>({
               onChange(item.id);
               e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               active
                 ? activeCls
                 : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'

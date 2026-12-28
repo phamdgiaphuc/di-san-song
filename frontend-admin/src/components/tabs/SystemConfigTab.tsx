@@ -477,13 +477,13 @@ export function SystemConfigTab() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* 1. Thông tin chung & Vận hành */}
             <Card padding="md" className="space-y-4">
-              <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-border">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-moss-soft text-moss border border-moss-border/70 inline-flex items-center justify-center shrink-0">
                     <Sliders className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div>
-                    <h3 className="font-display font-bold text-lg text-ink leading-tight">
+                    <h3 className="font-sans font-bold text-lg text-ink leading-tight">
                       Thông tin chung &amp; Vận hành
                     </h3>
                     <p className="text-[11px] text-ink-muted">
@@ -496,7 +496,7 @@ export function SystemConfigTab() {
                 </span>
               </div>
 
-              <div className="divide-y divide-border-warm/70 max-h-[420px] overflow-y-auto heritage-scroll pr-1">
+              <div className="divide-y divide-border/70 max-h-[420px] overflow-y-auto heritage-scroll pr-1">
                 {generalConfigs.length === 0 ? (
                   <p className="text-xs text-ink-muted py-2">Không có tham số vận hành nào.</p>
                 ) : (
@@ -507,13 +507,13 @@ export function SystemConfigTab() {
 
             {/* 2. Email thông báo & Tích điểm (G-10 informational only) */}
             <Card padding="md" className="space-y-4">
-              <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-border">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-gold-soft text-gold border border-gold-border/70 inline-flex items-center justify-center shrink-0">
                     <Mail className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div>
-                    <h3 className="font-display font-bold text-lg text-ink leading-tight">
+                    <h3 className="font-sans font-bold text-lg text-ink leading-tight">
                       Email thông báo &amp; Tích điểm
                     </h3>
                     <p className="text-[11px] text-ink-muted">
@@ -521,12 +521,12 @@ export function SystemConfigTab() {
                     </p>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-neutral-soft text-neutral border border-border-warm text-[10px] font-bold whitespace-nowrap">
+                <span className="px-2 py-0.5 rounded-full bg-neutral-soft text-neutral border border-border text-[10px] font-bold whitespace-nowrap">
                   Chỉ xem
                 </span>
               </div>
 
-              <div className="rounded-xl bg-cream/65 border border-border-warm p-3.5 flex items-start gap-2.5 text-xs text-ink-body">
+              <div className="rounded-xl bg-cream/65 border border-border p-3.5 flex items-start gap-2.5 text-xs text-ink-body">
                 <Info className="w-4 h-4 text-gold shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
                   Cấu hình SMTP email, mẫu thông báo và công thức điểm/huy hiệu Hộ chiếu di sản
@@ -535,7 +535,7 @@ export function SystemConfigTab() {
                 </p>
               </div>
 
-              <div className="divide-y divide-border-warm/70 text-xs">
+              <div className="divide-y divide-border/70 text-xs">
                 <div className="py-2.5 flex items-center justify-between gap-3">
                   <div>
                     <p className="font-semibold text-ink">Máy chủ gửi Email (SMTP / Outbox)</p>
@@ -569,13 +569,13 @@ export function SystemConfigTab() {
 
           {/* 3. Tích hợp thanh toán & Chính sách hoàn tiền (full width for readable table) */}
           <Card padding="md" className="space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-border-warm">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-border">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-accent-soft text-accent border border-accent-border/70 inline-flex items-center justify-center shrink-0">
                   <CreditCard className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 className="font-display font-bold text-lg text-ink leading-tight">
+                  <h3 className="font-sans font-bold text-lg text-ink leading-tight">
                     Tích hợp thanh toán &amp; Chính sách hoàn tiền
                   </h3>
                   <p className="text-[11px] text-ink-muted">
@@ -596,7 +596,7 @@ export function SystemConfigTab() {
             </div>
 
             {paymentConfigs.length > 0 && (
-              <div className="divide-y divide-border-warm/70 pb-3 border-b border-border-warm">
+              <div className="divide-y divide-border/70 pb-3 border-b border-border">
                 {paymentConfigs.map(renderConfigRow)}
               </div>
             )}
@@ -614,9 +614,9 @@ export function SystemConfigTab() {
                 )}
               </div>
 
-              <div className="max-h-[360px] overflow-auto heritage-scroll heritage-scroll-x rounded-2xl border border-border-warm bg-canvas/60">
+              <div className="max-h-[360px] overflow-auto heritage-scroll heritage-scroll-x rounded-2xl border border-border bg-canvas/60">
                 <table className="w-full border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm text-ink-muted shadow-[0_1px_0_var(--color-border-warm)]">
+                  <thead className="sticky top-0 z-10 bg-cream border-b border-border text-ink-muted shadow-[0_1px_0_var(--color-border)]">
                     <tr>
                       <th className="py-2.5 px-3 text-left">Hủy trước ≥ (giờ)</th>
                       <th className="py-2.5 px-3 text-left">Hoàn tiền (%)</th>
@@ -624,7 +624,7 @@ export function SystemConfigTab() {
                       <th className="py-2.5 px-3 text-right w-14">Xóa</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border-warm/70">
+                  <tbody className="divide-y divide-border/70">
                     {policies.map((p) => (
                       <tr key={p.localId}>
                         <td className="py-2.5 px-3">
@@ -708,13 +708,13 @@ export function SystemConfigTab() {
 
           {/* 4. Giao diện & Theme */}
           <Card padding="md" className="space-y-4">
-            <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-border">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-moss-soft text-moss border border-moss-border/70 inline-flex items-center justify-center shrink-0">
                   <Palette className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 className="font-display font-bold text-lg text-ink leading-tight">
+                  <h3 className="font-sans font-bold text-lg text-ink leading-tight">
                     Giao diện &amp; Theme quản trị
                   </h3>
                   <p className="text-[11px] text-ink-muted">
@@ -729,10 +729,10 @@ export function SystemConfigTab() {
                 type="button"
                 onClick={() => applyAdminTheme('light')}
                 aria-pressed={theme === 'light'}
-                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                className={`p-4 rounded-2xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                   theme === 'light'
                     ? 'border-moss bg-moss-soft/50 shadow-[var(--shadow-soft)]'
-                    : 'border-border-warm bg-canvas hover:border-border-strong'
+                    : 'border-border bg-canvas hover:border-border-strong'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -755,10 +755,10 @@ export function SystemConfigTab() {
                 type="button"
                 onClick={() => applyAdminTheme('dark')}
                 aria-pressed={theme === 'dark'}
-                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                className={`p-4 rounded-2xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                   theme === 'dark'
                     ? 'border-moss bg-moss-soft/50 shadow-[var(--shadow-soft)]'
-                    : 'border-border-warm bg-canvas hover:border-border-strong'
+                    : 'border-border bg-canvas hover:border-border-strong'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -782,8 +782,10 @@ export function SystemConfigTab() {
           {/* Sticky Save Bar with Audit Reason & Moss-Green CTA */}
           <Card
             padding="md"
-            className={`border-moss-border/80 bg-cream/95 backdrop-blur-xs ${
-              hasUnsavedChanges ? 'sticky bottom-4 z-20 shadow-[var(--shadow-card)]' : ''
+            className={`bg-surface-elevated ${
+              hasUnsavedChanges
+                ? 'sticky bottom-4 z-20 border-border-strong shadow-[var(--shadow-card)]'
+                : ''
             }`}
           >
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">

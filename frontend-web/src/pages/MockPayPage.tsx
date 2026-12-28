@@ -506,7 +506,7 @@ export function MockPayPage({
                         return (
                           <label
                             key={pm.id}
-                            className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                            className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition-colors cursor-pointer ${
                               active
                                 ? 'border-accent bg-accent-soft/45 shadow-2xs'
                                 : 'border-border-warm bg-surface hover:border-border-strong'

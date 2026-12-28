@@ -1,23 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
-  Clock,
-  MapPin,
   QrCode,
   ShieldCheck,
   Sparkles,
-  Stamp,
-  Users,
 } from 'lucide-react';
 import { aiReviewSummary, type ReviewSummaryResult } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { formatDuration, formatVND } from '../../utils/business';
-import { CraftGlyph, CraftImage, HeritageStampSeal } from '../HeritageVisuals';
+import { CraftImage, HeritageStampSeal } from '../HeritageVisuals';
 import {
-  Button,
   Card,
   HorizontalScrollArea,
   ScrollableArea,
@@ -43,7 +37,6 @@ export function TourInfoColumn({
   onNavigate,
   avgRating,
   tourReviews,
-  onScrollToBooking,
 }: TourInfoColumnProps) {
   const { aiStatus } = useApp();
   const [activeTab, setActiveTab] = useState<InfoTab>('intro');
@@ -139,9 +132,9 @@ export function TourInfoColumn({
   ];
 
   return (
-    <div className="lg:col-span-7 space-y-6">
-      {/* Framed Hero Image */}
-      <div className="relative rounded-3xl overflow-hidden border border-border-warm bg-parchment aspect-[16/10] shadow-[var(--shadow-card)]">
+    <div className="lg:col-span-7 space-y-7">
+      {/* Pure, Unobstructed Framed Hero Image */}
+      <div className="relative rounded-[20px] overflow-hidden border border-border bg-parchment aspect-[16/10] shadow-[var(--shadow-soft)]">
         <CraftImage
           src={tour.imageUrl}
           alt={tour.title}
@@ -149,93 +142,10 @@ export function TourInfoColumn({
           priority
           className="w-full h-full object-cover"
         />
-        <div
-          className="hidden sm:block absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/65 to-transparent pointer-events-none"
-          aria-hidden="true"
-        />
-        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface/95 backdrop-blur-xs text-xs font-semibold text-moss border border-moss-border/70 shadow-xs">
-            <CraftGlyph craft={tour.craft} className="w-3.5 h-3.5" />
-            <span>Nghề {tour.craft}</span>
-          </span>
-        </div>
-        {tour.imageUrl && (
-          <div className="hidden sm:flex absolute bottom-4 left-4 right-4 flex-wrap items-center justify-between gap-2 text-xs text-white">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-xs">
-              <Clock className="w-3.5 h-3.5 text-[#F0B27A]" aria-hidden="true" />
-              <span>Thời lượng {formatDuration(tour.durationMinutes)}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-xs">
-              <Users className="w-3.5 h-3.5 text-[#F0B27A]" aria-hidden="true" />
-              <span>Tối đa {tour.maxCapacity} khách / buổi</span>
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Title, StarRating & Metadata */}
-      <div>
-        <h1 className="font-display font-bold text-3xl sm:text-4xl text-ink leading-tight text-balance">
-          {tour.title}
-        </h1>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <MapPin className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
-            <span>{provider.address}</span>
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 ${tour.imageUrl ? 'sm:hidden' : ''}`}
-          >
-            <Clock className="w-4 h-4 text-moss shrink-0" aria-hidden="true" />
-            <span>{formatDuration(tour.durationMinutes)}</span>
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 ${tour.imageUrl ? 'sm:hidden' : ''}`}
-          >
-            <Users className="w-4 h-4 text-moss shrink-0" aria-hidden="true" />
-            <span>Tối đa {tour.maxCapacity} khách</span>
-          </span>
-          {numericRating !== null ? (
-            <button
-              type="button"
-              onClick={() => setActiveTab('reviews')}
-              className="inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
-            >
-              <StarRating rating={numericRating} count={tourReviews.length} size="md" />
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-accent font-medium text-xs">
-              <Stamp className="w-4 h-4" aria-hidden="true" />
-              <span>Cấp 1 ấn triện Hộ chiếu Di sản</span>
-            </span>
-          )}
-        </div>
-
-        {/* Mobile/Tablet Quick Price & Scroll-to-Booking CTA */}
-        <div className="mt-4 lg:hidden rounded-2xl border border-border-warm bg-surface p-4 flex items-center justify-between gap-3 shadow-[var(--shadow-soft)]">
-          <div>
-            <p className="text-[11px] font-semibold text-ink-muted">Học phí trọn gói</p>
-            <p className="font-display font-bold text-xl text-accent tabular-nums leading-tight">
-              {formatVND(tour.pricePerPerson)}
-              <span className="text-xs font-sans font-normal text-ink-muted"> / khách</span>
-            </p>
-          </div>
-          {onScrollToBooking && (
-            <Button
-              variant="primary"
-              size="sm"
-              rightIcon={<ArrowDown className="w-4 h-4" aria-hidden="true" />}
-              onClick={onScrollToBooking}
-            >
-              Đặt ngay
-            </Button>
-          )}
-        </div>
       </div>
 
       {/* Clean Underline Tabs */}
-      <div className="border-b border-border-warm">
+      <div className="border-b border-border">
         <HorizontalScrollArea
           role="tablist"
           ariaLabel="Thông tin chi tiết trải nghiệm"
@@ -289,34 +199,31 @@ export function TourInfoColumn({
         role="tabpanel"
         aria-labelledby={`tour-info-tab-${activeTab}`}
         tabIndex={0}
-        className="tab-enter space-y-6"
+        className="tab-enter space-y-7"
       >
         {activeTab === 'intro' && (
           <>
-            <div className="text-sm sm:text-base text-ink-body leading-relaxed whitespace-pre-line">
+            <div className="text-[15px] sm:text-base text-ink-body leading-[1.75] whitespace-pre-line">
               {tour.description}
             </div>
 
             {tour.highlights.length > 0 && (
-              <Card tone="default" padding="md">
+              <div>
                 <h2 className="font-display font-bold text-xl text-ink mb-4">
                   Điểm nổi bật trong buổi học
                 </h2>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-ink-body">
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                   {tour.highlights.map((h) => (
-                    <li
-                      key={h}
-                      className="flex items-start gap-2.5 p-3 rounded-xl bg-canvas border border-border-warm/70"
-                    >
+                    <li key={h} className="flex items-start gap-2.5 text-sm text-ink-body">
                       <CheckCircle2
                         className="w-4 h-4 text-moss shrink-0 mt-0.5"
                         aria-hidden="true"
                       />
-                      <span className="leading-snug">{h}</span>
+                      <span className="leading-relaxed">{h}</span>
                     </li>
                   ))}
                 </ul>
-              </Card>
+              </div>
             )}
 
             {/* Host Artisan Monograph Card */}
@@ -326,7 +233,7 @@ export function TourInfoColumn({
                 e.preventDefault();
                 onNavigate(`/providers/${provider.id}`);
               }}
-              className="group rounded-2xl border border-border-warm bg-surface hover:border-accent p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[var(--shadow-soft)] transition-colors"
+              className="group rounded-[20px] border border-border bg-surface hover:border-border-strong p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors"
             >
               <div className="flex items-center gap-4 min-w-0">
                 <HeritageStampSeal
@@ -359,7 +266,7 @@ export function TourInfoColumn({
                   <Sparkles className="w-4 h-4 text-accent" aria-hidden="true" />
                   Dịch vụ chế tác đi kèm (tùy chọn khi đặt)
                 </h2>
-                <ul className="divide-y divide-border-warm max-h-64 overflow-y-auto heritage-scroll pr-1">
+                <ul className="divide-y divide-border max-h-64 overflow-y-auto heritage-scroll pr-1">
                   {tour.addons.map((addon) => (
                     <li
                       key={addon.id}
@@ -383,28 +290,27 @@ export function TourInfoColumn({
         )}
 
         {activeTab === 'schedule' && (
-          <div className="space-y-4">
+          <div className="space-y-6">
             <p className="text-sm text-ink-muted leading-relaxed">
               Khung trình tự tham khảo cho buổi học{' '}
               <strong className="text-ink">{formatDuration(tour.durationMinutes)}</strong> tại{' '}
               <strong className="text-ink">{provider.name}</strong>. Vui lòng chọn ngày và giờ cụ
               thể ở khung đặt chỗ.
             </p>
-            <ol className="space-y-3">
+            <ol className="relative ml-2 border-l border-moss/40 pl-6 space-y-7">
               {scheduleSteps.map((item) => (
-                <li
-                  key={item.step}
-                  className="rounded-2xl border border-border-warm bg-surface p-5 flex items-start gap-4 shadow-[var(--shadow-soft)]"
-                >
-                  <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent font-mono font-bold text-sm flex items-center justify-center shrink-0 tabular-nums">
+                <li key={item.step} className="relative">
+                  <span
+                    className="absolute -left-[31px] top-0.5 w-2.5 h-2.5 rounded-full bg-moss border-2 border-canvas"
+                    aria-hidden="true"
+                  />
+                  <p className="font-display italic text-sm text-gold leading-none tabular-nums">
                     {item.step}
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="font-display font-bold text-base sm:text-lg text-ink">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-ink-body leading-relaxed">{item.detail}</p>
-                  </div>
+                  </p>
+                  <h3 className="mt-1.5 font-display font-bold text-base sm:text-lg text-ink leading-snug">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-sm text-ink-body leading-[1.7]">{item.detail}</p>
                 </li>
               ))}
             </ol>
@@ -426,7 +332,7 @@ export function TourInfoColumn({
 
             {/* AI Review Summary (preserved when aiStatus.enabled && >= 3 reviews) */}
             {reviewSummary && reviewSummary.summary && (
-              <div className="rounded-2xl border border-accent-border bg-accent-soft/45 p-4 space-y-2.5">
+              <div className="rounded-[20px] border border-accent-border bg-accent-soft/45 p-4 space-y-2.5">
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold text-accent">
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Tóm tắt đánh giá bằng AI ({reviewSummary.review_count} đánh giá)</span>
@@ -439,7 +345,7 @@ export function TourInfoColumn({
                     {reviewSummary.pros.map((pro, i) => (
                       <span
                         key={i}
-                        className="px-2.5 py-1 rounded-full bg-surface border border-border-warm text-[11px] font-medium text-ink"
+                        className="px-2.5 py-1 rounded-full bg-surface border border-border text-[11px] font-medium text-ink"
                       >
                         + {pro}
                       </span>
@@ -469,7 +375,7 @@ export function TourInfoColumn({
                 {tourReviews.map((rev) => (
                   <article
                     key={rev.id}
-                    className="rounded-2xl border border-border-warm bg-surface p-5 shadow-[var(--shadow-soft)]"
+                    className="rounded-[20px] border border-border bg-surface p-5"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -510,7 +416,7 @@ export function TourInfoColumn({
         )}
 
         {activeTab === 'faq' && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {/* Refund Policy Cards */}
             <Card tone="cream" padding="md" className="space-y-3">
               <div className="flex items-center gap-2">
@@ -520,19 +426,19 @@ export function TourInfoColumn({
                 </h2>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-surface border border-border-warm">
+                <div className="p-3.5 rounded-xl bg-surface border border-border">
                   <p className="font-bold text-success-strong">Trước ≥ 48 giờ</p>
                   <p className="mt-1 text-ink-muted leading-relaxed">
                     Hoàn tiền 100% hoặc đổi khung giờ miễn phí.
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl bg-surface border border-border-warm">
+                <div className="p-3.5 rounded-xl bg-surface border border-border">
                   <p className="font-bold text-warning-strong">Từ 24 – dưới 48 giờ</p>
                   <p className="mt-1 text-ink-muted leading-relaxed">
                     Hủy hoàn 50% học phí hoặc đổi suất miễn phí.
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl bg-surface border border-border-warm">
+                <div className="p-3.5 rounded-xl bg-surface border border-border">
                   <p className="font-bold text-ink">Dưới 24 giờ</p>
                   <p className="mt-1 text-ink-muted leading-relaxed">
                     Không hoàn tiền (0%) khi hủy — kể cả đơn mới đặt sát giờ (&lt;24h); hỗ trợ đổi
@@ -543,7 +449,7 @@ export function TourInfoColumn({
             </Card>
 
             {/* ES256 Verification Notice */}
-            <div className="rounded-2xl border border-moss-border/70 bg-moss-soft/50 p-4 flex items-start gap-3 text-xs sm:text-sm text-ink-body">
+            <div className="rounded-[20px] border border-moss-border/70 bg-moss-soft/50 p-4 flex items-start gap-3 text-xs sm:text-sm text-ink-body">
               <QrCode className="w-5 h-5 text-moss shrink-0 mt-0.5" aria-hidden="true" />
               <p className="leading-relaxed">
                 Vé điện tử sử dụng chữ ký số <strong className="font-mono text-ink">ES256</strong>{' '}
@@ -552,21 +458,20 @@ export function TourInfoColumn({
             </div>
 
             {/* FAQ Accordion */}
-            <div className="space-y-2.5">
+            <div className="divide-y divide-border border-y border-border">
               {faqs.map((faq, idx) => {
                 const isOpen = openFaq === idx;
                 return (
-                  <div
-                    key={faq.q}
-                    className="rounded-2xl border border-border-warm bg-surface overflow-hidden"
-                  >
+                  <div key={faq.q}>
                     <button
                       type="button"
                       onClick={() => setOpenFaq(isOpen ? null : idx)}
                       aria-expanded={isOpen}
-                      className="w-full px-5 py-4 text-left flex items-center justify-between gap-3 cursor-pointer hover:bg-cream/50 transition-colors"
+                      className="w-full py-4 text-left flex items-center justify-between gap-3 cursor-pointer hover:text-accent transition-colors"
                     >
-                      <span className="font-semibold text-sm text-ink">{faq.q}</span>
+                      <span className="font-semibold text-sm sm:text-[15px] text-ink">
+                        {faq.q}
+                      </span>
                       <ChevronDown
                         className={`w-4 h-4 text-ink-muted shrink-0 transition-transform ${
                           isOpen ? 'rotate-180 text-accent' : ''
@@ -575,7 +480,7 @@ export function TourInfoColumn({
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-5 pb-4 text-xs sm:text-sm text-ink-body leading-relaxed border-t border-border-warm/60 pt-3">
+                      <div className="pb-4 text-xs sm:text-sm text-ink-body leading-[1.7]">
                         {faq.a}
                       </div>
                     )}

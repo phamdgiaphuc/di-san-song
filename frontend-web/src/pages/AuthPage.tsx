@@ -361,7 +361,7 @@ export function AuthPage({
             </div>
 
             {/* Conical Hat & Lotus Illustration */}
-            <div className="relative mx-auto w-full max-w-[260px] lg:max-w-[280px] rounded-2xl bg-[#FFFDF9]/10 border border-white/15 backdrop-blur-xs p-3 shadow-inner">
+            <div className="relative mx-auto w-full max-w-[260px] lg:max-w-[280px] rounded-2xl bg-[#FFFDF9]/10 border border-white/15  p-3 shadow-inner">
               <div className="rounded-xl bg-[#F7F1E5] p-2 overflow-hidden">
                 <ConicalHatLotusArtwork className="w-full h-auto max-h-[190px]" />
               </div>
@@ -413,7 +413,7 @@ export function AuthPage({
                   setTab('login');
                   setLoginError(null);
                 }}
-                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   tab === 'login'
                     ? 'bg-surface text-accent shadow-xs border border-border-warm/80'
                     : 'text-ink-muted hover:text-ink'
@@ -429,7 +429,7 @@ export function AuthPage({
                   setTab('signup');
                   setSignupError(null);
                 }}
-                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`h-10 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   tab === 'signup'
                     ? 'bg-surface text-accent shadow-xs border border-border-warm/80'
                     : 'text-ink-muted hover:text-ink'
@@ -451,7 +451,7 @@ export function AuthPage({
                     type="button"
                     aria-pressed={loginRoleFocus === 'customer'}
                     onClick={() => setLoginRoleFocus('customer')}
-                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                       loginRoleFocus === 'customer'
                         ? 'border-moss bg-moss-soft text-moss'
                         : 'border-border-warm bg-canvas text-ink-muted hover:text-ink hover:border-border-strong'
@@ -464,7 +464,7 @@ export function AuthPage({
                     type="button"
                     aria-pressed={loginRoleFocus === 'provider'}
                     onClick={() => setLoginRoleFocus('provider')}
-                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                       loginRoleFocus === 'provider'
                         ? 'border-moss bg-moss-soft text-moss'
                         : 'border-border-warm bg-canvas text-ink-muted hover:text-ink hover:border-border-strong'
@@ -623,7 +623,7 @@ export function AuthPage({
                         setSignupRole('customer');
                         setSignupError(null);
                       }}
-                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      className={`p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
                         signupRole === 'customer'
                           ? 'border-accent bg-accent-soft/80'
                           : 'border-border-warm bg-canvas hover:border-border-strong'
@@ -644,7 +644,7 @@ export function AuthPage({
                         setSignupRole('provider');
                         setSignupError(null);
                       }}
-                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      className={`p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
                         signupRole === 'provider'
                           ? 'border-accent bg-accent-soft/80'
                           : 'border-border-warm bg-canvas hover:border-border-strong'

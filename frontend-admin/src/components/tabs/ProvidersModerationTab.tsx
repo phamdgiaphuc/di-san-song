@@ -368,7 +368,7 @@ export function ProvidersModerationTab() {
                       className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex flex-col items-center justify-center shrink-0 select-none ${craftCls}`}
                       aria-hidden="true"
                     >
-                      <span className="font-display font-bold text-lg sm:text-xl leading-none">
+                      <span className="font-sans font-bold text-lg sm:text-xl leading-none">
                         {monogram}
                       </span>
                       <span className="mt-1 text-[9px] font-bold uppercase tracking-wider truncate max-w-[52px]">
@@ -378,7 +378,7 @@ export function ProvidersModerationTab() {
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-display font-bold text-lg sm:text-[19px] text-ink leading-snug">
+                        <h3 className="font-sans font-bold text-lg sm:text-[19px] text-ink leading-snug">
                           {p.business_name}
                         </h3>
                         <StatusPill status={p.verification_status} />
@@ -425,7 +425,7 @@ export function ProvidersModerationTab() {
                   {/* Right: Commission, Notes & Actions */}
                   <div className="flex flex-col sm:flex-row xl:flex-col 2xl:flex-row items-stretch sm:items-center xl:items-stretch 2xl:items-center gap-2.5 shrink-0 xl:w-auto">
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 h-10 px-2.5 rounded-xl bg-canvas border border-border-warm text-xs text-ink-muted shrink-0">
+                      <label className="inline-flex items-center gap-1.5 h-10 px-2.5 rounded-xl bg-canvas border border-border text-xs text-ink-muted shrink-0">
                         <Percent className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
                         <span className="whitespace-nowrap">Chiết khấu</span>
                         <input
@@ -570,7 +570,7 @@ export function ProvidersModerationTab() {
           />
         ) : detailProvider ? (
           <div className="space-y-5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-warm">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill status={detailProvider.verification_status} />
                 <span
@@ -600,7 +600,7 @@ export function ProvidersModerationTab() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+              <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
                   Thông tin làng nghề
@@ -631,7 +631,7 @@ export function ProvidersModerationTab() {
                 </p>
               </div>
 
-              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
+              <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
                   <Landmark className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
                   Thanh toán & Chiết khấu (PII)
@@ -659,7 +659,7 @@ export function ProvidersModerationTab() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-1.5">
+            <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                 Giới thiệu & Ấn triện Hộ chiếu
@@ -667,7 +667,7 @@ export function ProvidersModerationTab() {
               <p className="text-ink-body leading-relaxed">
                 {detailProvider.bio || 'Chưa có đoạn giới thiệu làng nghề.'}
               </p>
-              <div className="flex flex-wrap gap-x-5 gap-y-1 pt-2 border-t border-border-warm/70 text-[11px] text-ink-muted">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 pt-2 border-t border-border/70 text-[11px] text-ink-muted">
                 <span>
                   Ấn triện:{' '}
                   <strong className="text-ink">{detailProvider.stamp_title || '—'}</strong>

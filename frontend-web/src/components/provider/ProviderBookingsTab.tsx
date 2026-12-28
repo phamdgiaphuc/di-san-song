@@ -195,26 +195,26 @@ export function ProviderBookingsTab({
 
   return (
     <div className="space-y-6">
-      {/* Dark-Slate Headed QR Scanner & Verification Console */}
-      <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-card)]">
-        <div className="bg-sidebar text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Sleek Studio QR Check-in Toolbar */}
+      <div className="rounded-2xl border border-border bg-surface overflow-hidden shadow-[var(--shadow-soft)]">
+        <div className="bg-cream/60 border-b border-border px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span
-              className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-gold-bright shrink-0"
+              className="w-10 h-10 rounded-xl bg-moss-soft border border-moss-border flex items-center justify-center text-moss shrink-0"
               aria-hidden="true"
             >
               <QrCode className="w-5 h-5" />
             </span>
             <div>
-              <h2 className="font-display font-bold text-lg text-white">
+              <h2 className="font-display font-bold text-lg text-ink">
                 Bàn đón khách &amp; Quét vé QR ES256
               </h2>
-              <p className="text-xs text-white/75">
+              <p className="text-xs text-ink-muted">
                 Quét camera trực tiếp hoặc dán token vé QR ES256 từ khách hàng để xác thực có mặt 1 lần.
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 font-mono text-[11px] text-gold-bright">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-border font-mono text-[11px] font-semibold text-moss">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             ECDSA P-256
           </span>
@@ -343,7 +343,7 @@ export function ProviderBookingsTab({
       />
 
       {/* Workshop Bookings Directory */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
+      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <h3 className="font-display font-bold text-lg text-ink">
@@ -410,11 +410,11 @@ export function ProviderBookingsTab({
               return (
                 <div
                   key={bk.id}
-                  className="rounded-2xl border border-border-warm bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-strong/80 transition-colors"
+                  className="rounded-2xl border border-border bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-strong/80 transition-colors"
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-surface border border-border-warm">
+                      <span className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-surface border border-border">
                         <span className="font-mono text-xs font-bold text-ink tabular-nums">
                           {bk.code}
                         </span>

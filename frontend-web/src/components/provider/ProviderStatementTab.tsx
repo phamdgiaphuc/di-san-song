@@ -60,7 +60,7 @@ export function ProviderStatementTab({
   return (
     <div className="space-y-6">
       {/* Financial Header & Bank Payout Info */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="font-display font-bold text-xl text-ink flex items-center gap-2">
             <Receipt className="w-5 h-5 text-accent" aria-hidden="true" />
@@ -210,10 +210,10 @@ export function ProviderStatementTab({
               return (
                 <article
                   key={row.bookingId}
-                  className="rounded-2xl border border-border-warm bg-surface p-4 space-y-3 shadow-[var(--shadow-soft)]"
+                  className="rounded-2xl border border-border bg-surface p-4 space-y-3 shadow-[var(--shadow-soft)]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-cream border border-border-warm font-mono text-xs font-bold text-ink tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-cream border border-border font-mono text-xs font-bold text-ink tabular-nums">
                       {row.bookingCode}
                     </span>
                     <span className="font-mono text-[11px] text-ink-muted tabular-nums">
@@ -234,7 +234,7 @@ export function ProviderStatementTab({
                       {stMeta?.label || row.status}
                     </StatusBadge>
                   </div>
-                  <dl className="grid grid-cols-3 gap-2 rounded-xl border border-border-warm bg-canvas p-3 text-center">
+                  <dl className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-canvas p-3 text-center">
                     <div>
                       <dt className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                         Thu gộp

@@ -48,7 +48,7 @@ const AVATAR_TONES = [
   'bg-accent-soft text-accent border-accent-border/80',
   'bg-gold-soft text-gold border-gold-border/80',
   'bg-info-soft text-info border-info-border/80',
-  'bg-neutral-soft text-neutral border-border-warm',
+  'bg-neutral-soft text-neutral border-border',
 ];
 
 function getInitials(name?: string): string {
@@ -393,7 +393,7 @@ export function BookingsManagementTab() {
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
       {/* Filter Tabs + Search Toolbar (ref-2.png) */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-4 space-y-3.5 shadow-[var(--shadow-soft)]">
+      <div className="rounded-2xl border border-border bg-surface p-4 space-y-3.5 shadow-[var(--shadow-soft)]">
         <FilterTabs
           items={tabs}
           value={extraStatus ? ('' as BookingTabId) : tab}
@@ -405,7 +405,7 @@ export function BookingsManagementTab() {
           ariaLabel="Lọc đơn đặt theo trạng thái"
         />
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1 border-t border-border-warm/60">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1 border-t border-border/60">
           <div className="relative flex-1 max-w-md">
             <Search
               className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -559,7 +559,7 @@ export function BookingsManagementTab() {
             {filteredBookings.map((b) => (
               <div
                 key={b.id}
-                className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)] space-y-3"
+                className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-soft)] space-y-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -581,7 +581,7 @@ export function BookingsManagementTab() {
                   </p>
                 </div>
 
-                <div className="text-xs space-y-0.5 border-t border-border-warm/60 pt-2.5">
+                <div className="text-xs space-y-0.5 border-t border-border/60 pt-2.5">
                   <p className="font-medium text-ink">{b.tour_title}</p>
                   <p className="text-ink-muted">
                     {b.provider_name} · {b.visitor_phone} · {b.guests} khách
@@ -668,7 +668,7 @@ export function BookingsManagementTab() {
             onSubmit={handleSubmitConfirmPayment}
             className="space-y-4"
           >
-            <div className="rounded-xl border border-border-warm bg-canvas p-4 space-y-2 text-xs">
+            <div className="rounded-xl border border-border bg-canvas p-4 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-ink-muted">Trải nghiệm</span>
                 <span className="font-semibold text-ink text-right">{confirmTarget.tour_title}</span>

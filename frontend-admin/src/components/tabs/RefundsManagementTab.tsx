@@ -338,7 +338,7 @@ export function RefundsManagementTab() {
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
       {/* Status Filter Tabs + Search Toolbar */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)]">
+      <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-soft)]">
         <div className="flex flex-col xl:flex-row xl:items-center gap-3">
           <div className="min-w-0 flex-1">
             <FilterTabs
@@ -413,7 +413,7 @@ export function RefundsManagementTab() {
             return (
               <div
                 key={r.id}
-                className="rounded-2xl border border-border-warm bg-surface p-5 space-y-3.5 shadow-[var(--shadow-soft)] transition-colors hover:border-border-strong/80"
+                className="rounded-2xl border border-border bg-surface p-5 space-y-3.5 shadow-[var(--shadow-soft)] transition-colors hover:border-border-strong/80"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                   {/* Left: Amount, Booking Code, Customer, Reason, Warning */}
@@ -427,7 +427,7 @@ export function RefundsManagementTab() {
                       </span>
                     </div>
 
-                    <div className="space-y-1.5 min-w-0 sm:border-l sm:border-border-warm sm:pl-4">
+                    <div className="space-y-1.5 min-w-0 sm:border-l sm:border-border sm:pl-4">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusPill status={r.status} />
                         <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border/70 text-[11px] font-semibold">

@@ -91,7 +91,7 @@ function SmoothRevenueSvgChart({
       <div
         role="status"
         aria-live="polite"
-        className="min-h-[44px] rounded-xl border border-border-warm bg-canvas px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]"
+        className="min-h-[44px] rounded-xl border border-border bg-canvas px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]"
       >
         {activeData && activePoint ? (
           <>
@@ -162,7 +162,7 @@ function SmoothRevenueSvgChart({
                   x2={width - padRight}
                   y1={y}
                   y2={y}
-                  stroke="var(--color-border-warm)"
+                  stroke="var(--color-border)"
                   strokeDasharray={t === 0 ? undefined : '4 4'}
                 />
                 <text
@@ -321,7 +321,7 @@ export function ProviderOverviewTab({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           label="Đơn đặt"
-          value={bookings.length}
+          value={<span className="font-sans font-bold tabular-nums">{bookings.length}</span>}
           tone="crimson"
           icon={<ShoppingBag className="w-4 h-4" />}
           hint={
@@ -334,7 +334,11 @@ export function ProviderOverviewTab({
 
         <StatCard
           label="Doanh thu"
-          value={<span className="whitespace-nowrap">{formatVND(metrics.grossRevenue)}</span>}
+          value={
+            <span className="font-sans font-bold whitespace-nowrap tabular-nums">
+              {formatVND(metrics.grossRevenue)}
+            </span>
+          }
           tone="gold"
           icon={<Wallet className="w-4 h-4" />}
           hint={
@@ -348,7 +352,7 @@ export function ProviderOverviewTab({
         <StatCard
           label="Đánh giá TB"
           value={
-            <span className="whitespace-nowrap">
+            <span className="font-sans font-bold whitespace-nowrap tabular-nums">
               {metrics.avgRating || '—'} / 5.0
             </span>
           }
@@ -365,7 +369,7 @@ export function ProviderOverviewTab({
         <StatCard
           label="Hoàn thành / Check-in"
           value={
-            <span className="whitespace-nowrap">
+            <span className="font-sans font-bold whitespace-nowrap tabular-nums">
               {metrics.completedCount} / {metrics.checkedInCount}
             </span>
           }
@@ -385,7 +389,7 @@ export function ProviderOverviewTab({
 
       {/* Smooth SVG Revenue Trend Chart + Escrow vs Releasable */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-7 rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
+        <div className="xl:col-span-7 rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="font-display font-bold text-lg text-ink flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-accent" aria-hidden="true" />
@@ -405,7 +409,7 @@ export function ProviderOverviewTab({
           )}
         </div>
 
-        <div className="xl:col-span-5 rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-4">
+        <div className="xl:col-span-5 rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-4">
           <div className="space-y-4">
             <div>
               <h2 className="font-display font-bold text-lg text-ink flex items-center gap-2">
@@ -419,7 +423,7 @@ export function ProviderOverviewTab({
 
             {totalNet > 0 && (
               <div
-                className="h-2.5 rounded-full bg-warning-soft overflow-hidden flex border border-border-warm"
+                className="h-2.5 rounded-full bg-warning-soft overflow-hidden flex border border-border"
                 role="progressbar"
                 aria-valuenow={releasablePct}
                 aria-valuemin={0}
@@ -427,7 +431,7 @@ export function ProviderOverviewTab({
                 aria-label="Tỷ lệ doanh thu đã đủ điều kiện giải ngân"
               >
                 <div
-                  className="h-full bg-moss transition-all duration-500"
+                  className="h-full bg-moss transition-[width] duration-500"
                   style={{ width: `${releasablePct}%` }}
                 />
               </div>
@@ -477,7 +481,7 @@ export function ProviderOverviewTab({
       </div>
 
       {/* Recent Bookings */}
-      <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
+      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <h2 className="font-display font-bold text-lg text-ink">
@@ -503,14 +507,14 @@ export function ProviderOverviewTab({
             ariaLabel="Danh sách đơn đặt gần đây"
             showScrollTop={false}
           >
-            <div className="divide-y divide-border-warm/70">
+            <div className="divide-y divide-border/70">
               {bookings.slice(0, 20).map((b) => (
                 <div
                   key={b.id}
                   className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-cream border border-border-warm font-mono text-xs font-bold text-ink tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-cream border border-border font-mono text-xs font-bold text-ink tabular-nums">
                       {b.code}
                     </span>
                     <span className="font-medium text-ink-body truncate">{b.visitorName}</span>

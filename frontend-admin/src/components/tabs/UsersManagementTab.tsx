@@ -294,7 +294,7 @@ export function UsersManagementTab() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted pt-1 border-t border-border-warm/60">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted pt-1 border-t border-border/60">
           <span>
             Hiển thị <strong className="font-mono tabular-nums text-ink">{filtered.length}</strong>{' '}
             / <strong className="font-mono tabular-nums text-ink">{users.length}</strong> tài khoản
@@ -348,7 +348,7 @@ export function UsersManagementTab() {
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className={`w-9 h-9 rounded-full border font-display font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
+                          className={`w-9 h-9 rounded-full border font-sans font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
                             roles
                           )}`}
                           aria-hidden="true"
@@ -383,7 +383,7 @@ export function UsersManagementTab() {
                             <span
                               key={r}
                               className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-                                meta?.cls || 'bg-surface-muted text-ink border border-border-warm'
+                                meta?.cls || 'bg-surface-muted text-ink border border-border'
                               }`}
                             >
                               {meta?.label || r}
@@ -437,7 +437,7 @@ export function UsersManagementTab() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-10 h-10 rounded-full border font-display font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
+                        className={`w-10 h-10 rounded-full border font-sans font-bold text-xs flex items-center justify-center shrink-0 ${getAvatarTone(
                           roles
                         )}`}
                         aria-hidden="true"
@@ -479,7 +479,7 @@ export function UsersManagementTab() {
                     )}
                   </div>
 
-                  <div className="space-y-1 text-xs font-mono text-ink-muted pt-2 border-t border-border-warm/60">
+                  <div className="space-y-1 text-xs font-mono text-ink-muted pt-2 border-t border-border/60">
                     <p className="flex items-center gap-1.5 break-all">
                       <Mail className="w-3.5 h-3.5 shrink-0 text-accent" aria-hidden="true" />
                       <span className="text-ink">{u.email}</span>
@@ -550,7 +550,7 @@ export function UsersManagementTab() {
                   className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
                     selectedAction === 'lock'
                       ? 'border-warning-border bg-warning-soft text-warning-strong'
-                      : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                      : 'border-border bg-canvas text-ink-body hover:border-border-strong'
                   }`}
                 >
                   <Lock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
@@ -572,7 +572,7 @@ export function UsersManagementTab() {
                   className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
                     selectedAction === 'unlock'
                       ? 'border-success-border bg-success-soft text-success-strong'
-                      : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                      : 'border-border bg-canvas text-ink-body hover:border-border-strong'
                   }`}
                 >
                   <Unlock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
@@ -591,7 +591,7 @@ export function UsersManagementTab() {
                 className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${
                   selectedAction === 'delete'
                     ? 'border-danger-border bg-danger-soft text-danger'
-                    : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
+                    : 'border-border bg-canvas text-ink-body hover:border-border-strong'
                 }`}
               >
                 <Trash2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />

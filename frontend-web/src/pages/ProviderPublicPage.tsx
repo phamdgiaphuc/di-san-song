@@ -302,7 +302,7 @@ export function ProviderPublicPage({
   return (
     <div className="page-enter">
       {/* Full-Bleed Craft Village Hero Banner */}
-      <section className="relative w-full min-h-[340px] sm:min-h-[410px] flex items-end overflow-hidden bg-[#241B15]">
+      <section className="relative w-full min-h-[340px] sm:min-h-[410px] flex items-end overflow-hidden bg-[#221E1A]">
         {/* Background Craft Photo */}
         <div className="absolute inset-0">
           {heroImageUrl ? (
@@ -318,11 +318,11 @@ export function ProviderPublicPage({
           )}
           {/* Warm heritage scrim ensuring strong contrast */}
           <div
-            className="absolute inset-0 bg-gradient-to-t from-[#1D140E]/92 via-[#241B15]/68 to-[#241B15]/32"
+            className="absolute inset-0 bg-gradient-to-t from-[#171512]/82 via-[#171512]/35 to-transparent"
             aria-hidden="true"
           />
           <div
-            className="absolute inset-0 bg-gradient-to-r from-[#1D140E]/85 via-[#1D140E]/40 to-transparent"
+            className="absolute inset-0 bg-gradient-to-r from-[#171512]/72 via-[#171512]/25 to-transparent"
             aria-hidden="true"
           />
         </div>
@@ -347,7 +347,7 @@ export function ProviderPublicPage({
                   <span>Làng nghề Truyền thống · {provider.craft}</span>
                 </span>
                 {entry && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-bright/95 text-[#241B15] text-xs font-bold">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-bright/95 text-[#292720] text-xs font-bold">
                     <Award className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Hạng #{entry.rank} tuần này</span>
                   </span>
@@ -1010,7 +1010,7 @@ export function ProviderPublicPage({
                                 className="h-2.5 rounded-full bg-surface-muted overflow-hidden"
                               >
                                 <div
-                                  className="h-full rounded-full bg-moss transition-all duration-300"
+                                  className="h-full rounded-full bg-moss transition-[width] duration-300"
                                   style={{ width: `${overallPct}%` }}
                                 />
                               </div>
@@ -1091,7 +1091,7 @@ export function ProviderPublicPage({
                                         className="h-2 rounded-full bg-surface-muted overflow-hidden"
                                       >
                                         <div
-                                          className="h-full rounded-full bg-moss transition-all duration-300"
+                                          className="h-full rounded-full bg-moss transition-[width] duration-300"
                                           style={{ width: `${pct}%` }}
                                         />
                                       </div>

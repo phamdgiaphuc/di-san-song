@@ -32,12 +32,12 @@ import {
 } from '../ui';
 
 const CHART_PALETTE = [
-  '#4A5D46', // moss
-  '#9E2A2B', // crimson
-  '#D8A242', // gold-bright
+  '#52664B', // moss
+  '#8F292D', // lacquer crimson
+  '#B58A45', // antique gold highlight
   '#1B4D7A', // info blue
-  '#8F6314', // deep gold
-  '#6B5C50', // warm stone
+  '#9A7230', // deep gold
+  '#777166', // warm stone
 ];
 
 function formatCompactVND(amount: number): string {
@@ -253,8 +253,8 @@ function DailyRevenueStockChart({
               x2={x}
               y1={padT}
               y2={padT + innerH}
-              stroke="var(--color-border-warm)"
-              strokeOpacity="0.45"
+              stroke="var(--color-border)"
+              strokeOpacity="0.9"
               strokeDasharray="3 4"
               strokeWidth={1}
             />
@@ -271,7 +271,8 @@ function DailyRevenueStockChart({
                 x2={width - padR}
                 y1={y}
                 y2={y}
-                stroke="var(--color-border-warm)"
+                stroke="var(--color-border)"
+                strokeOpacity="0.9"
                 strokeDasharray={t === 0 ? undefined : '4 4'}
                 strokeWidth={t === 0 ? 1.3 : 1}
               />
@@ -294,7 +295,7 @@ function DailyRevenueStockChart({
           x2={padL}
           y1={padT}
           y2={padT + innerH}
-          stroke="var(--color-border-warm)"
+          stroke="var(--color-border)"
           strokeWidth={1.2}
         />
 
@@ -420,7 +421,7 @@ function DailyRevenueStockChart({
       {/* Stock-style Interactive HUD Tooltip */}
       {activePoint && (
         <div
-          className="pointer-events-none absolute top-2 right-2 rounded-xl border border-border-warm bg-surface-elevated/95 backdrop-blur-xs px-3 py-2 text-[11px] shadow-[var(--shadow-card)] space-y-0.5 min-w-[170px]"
+          className="pointer-events-none absolute top-2 right-2 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-[11px] shadow-[var(--shadow-card)] space-y-0.5 min-w-[170px]"
           role="tooltip"
         >
           <div className="flex items-center justify-between gap-3">
@@ -522,7 +523,7 @@ function CraftDonutChart({
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
             Tổng GMV
           </span>
-          <span className="mt-0.5 font-display font-bold text-lg text-ink tabular-nums leading-none">
+          <span className="mt-0.5 font-sans font-bold text-lg text-ink tabular-nums leading-none">
             {formatCompactVND(totalGross)}
           </span>
         </div>
@@ -547,7 +548,7 @@ function CraftDonutChart({
             </div>
             <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden">
               <div
-                className="h-full rounded-full transition-all"
+                className="h-full rounded-full transition-colors"
                 style={{ width: `${Math.max(4, seg.pct)}%`, backgroundColor: seg.color }}
               />
             </div>
@@ -865,7 +866,7 @@ export function AnalyticsOverviewTab({
         <Card className="lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
             <div>
-              <h3 className="font-display font-bold text-lg text-ink">
+              <h3 className="font-sans font-bold text-lg text-ink">
                 Biểu đồ doanh thu theo ngày trong tháng
               </h3>
               <p className="text-xs text-ink-muted">
@@ -887,7 +888,7 @@ export function AnalyticsOverviewTab({
                   ))}
                 </select>
               )}
-              <div className="inline-flex rounded-lg border border-border-warm bg-canvas p-0.5 text-[11px] font-semibold">
+              <div className="inline-flex rounded-lg border border-border bg-canvas p-0.5 text-[11px] font-semibold">
                 <button
                   type="button"
                   onClick={() => setChartMode('daily')}
@@ -915,7 +916,7 @@ export function AnalyticsOverviewTab({
           </div>
 
           {monthDaily.length > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted bg-cream/65 border border-border-warm/80 rounded-xl px-3 py-2">
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted bg-cream/65 border border-border/80 rounded-xl px-3 py-2">
               <span>
                 Tổng tháng:{' '}
                 <strong className="font-mono text-moss tabular-nums">
@@ -949,7 +950,7 @@ export function AnalyticsOverviewTab({
 
         <Card className="lg:col-span-5">
           <div className="mb-4">
-            <h3 className="font-display font-bold text-lg text-ink">
+            <h3 className="font-sans font-bold text-lg text-ink">
               Tỷ trọng theo nghề thủ công
             </h3>
             <p className="text-xs text-ink-muted">
@@ -973,7 +974,7 @@ export function AnalyticsOverviewTab({
         <Card className="lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="font-display font-bold text-lg text-ink">
+              <h3 className="font-sans font-bold text-lg text-ink">
                 Thống kê theo tháng
               </h3>
               <p className="text-xs text-ink-muted">
@@ -1005,7 +1006,7 @@ export function AnalyticsOverviewTab({
               ariaLabel="Biểu đồ thống kê doanh thu theo tháng"
               contentClassName="pb-2"
             >
-              <div className="min-w-max flex items-end gap-2.5 sm:gap-5 h-52 pt-6 px-2 border-b border-border-warm bg-[repeating-linear-gradient(to_top,transparent,transparent_calc(25%-1px),var(--color-surface-muted)_calc(25%-1px),var(--color-surface-muted)_25%)]">
+              <div className="min-w-max flex items-end gap-2.5 sm:gap-5 h-52 pt-6 px-2 border-b border-border bg-[repeating-linear-gradient(to_top,transparent,transparent_calc(25%-1px),var(--color-surface-muted)_calc(25%-1px),var(--color-surface-muted)_25%)]">
                 {monthly.map((m) => {
                   const grossH = Math.max(8, Math.round((m.gross / maxGross) * 100));
                   const commH = Math.max(
@@ -1023,11 +1024,11 @@ export function AnalyticsOverviewTab({
                       </span>
                       <div className="w-full max-w-[54px] h-full flex items-end justify-center gap-1">
                         <div
-                          className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-all"
+                          className="w-1/2 min-w-[10px] max-w-[24px] rounded-t-md bg-moss hover:bg-moss-hover transition-colors"
                           style={{ height: `${grossH}%` }}
                         />
                         <div
-                          className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-all"
+                          className="w-1/2 min-w-[6px] max-w-[14px] rounded-t-md bg-accent/85 hover:bg-accent transition-colors"
                           style={{ height: `${commH}%` }}
                         />
                       </div>
@@ -1044,7 +1045,7 @@ export function AnalyticsOverviewTab({
 
         <Card className="lg:col-span-5 flex flex-col justify-between gap-5">
           <div>
-            <h3 className="font-display font-bold text-lg text-ink mb-1">
+            <h3 className="font-sans font-bold text-lg text-ink mb-1">
               Phân bổ trạng thái đơn đặt
             </h3>
             <p className="text-xs text-ink-muted mb-4">
@@ -1057,7 +1058,7 @@ export function AnalyticsOverviewTab({
                 Object.entries(ov.status_counts || {}).map(([st, cnt]) => (
                   <span
                     key={st}
-                    className="inline-flex items-center gap-1.5 p-1 pr-2.5 rounded-full bg-canvas border border-border-warm"
+                    className="inline-flex items-center gap-1.5 p-1 pr-2.5 rounded-full bg-canvas border border-border"
                   >
                     <StatusPill status={st} />
                     <strong className="text-xs font-mono tabular-nums text-ink">
@@ -1069,7 +1070,7 @@ export function AnalyticsOverviewTab({
             </div>
           </div>
 
-          <div className="rounded-xl bg-cream/70 border border-border-warm p-4 space-y-2">
+          <div className="rounded-xl bg-cream/70 border border-border p-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-ink-body">Tỷ lệ lấp đầy slot tour</span>
               <span className="font-mono font-bold text-moss tabular-nums">
@@ -1078,7 +1079,7 @@ export function AnalyticsOverviewTab({
             </div>
             <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
               <div
-                className="h-full rounded-full bg-moss transition-all"
+                className="h-full rounded-full bg-moss transition-colors"
                 style={{ width: `${Math.min(100, Number(ov.occupancy_rate || 0))}%` }}
               />
             </div>
@@ -1090,7 +1091,7 @@ export function AnalyticsOverviewTab({
             </div>
             <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
               <div
-                className="h-full rounded-full bg-accent transition-all"
+                className="h-full rounded-full bg-accent transition-colors"
                 style={{ width: `${Math.min(100, Number(ov.completion_rate || 0))}%` }}
               />
             </div>
@@ -1101,7 +1102,7 @@ export function AnalyticsOverviewTab({
       {/* Provider Performance Table */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="font-display font-bold text-lg text-ink">
+          <h3 className="font-sans font-bold text-lg text-ink">
             Hiệu suất làng nghề / nhà cung cấp
           </h3>
           <span className="font-mono text-[11px] text-ink-muted">
@@ -1175,7 +1176,7 @@ export function AnalyticsOverviewTab({
       {/* Weekly Ranking + Anti-Cheat Flags */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="font-display font-bold text-lg text-ink">
+          <h3 className="font-sans font-bold text-lg text-ink">
             Bảng xếp hạng tuần &amp; Giám sát chống gian lận
           </h3>
           <span className="font-mono text-[11px] text-ink-muted">
@@ -1237,7 +1238,7 @@ export function AnalyticsOverviewTab({
       {aiUsage && (
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
+            <h3 className="font-sans font-bold text-lg text-ink flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-accent" aria-hidden="true" />
               <span>AI Assistant · Thống kê token ({aiUsage.days} ngày)</span>
             </h3>
@@ -1245,7 +1246,7 @@ export function AnalyticsOverviewTab({
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                 aiUsage.ai_enabled
                   ? 'bg-success-soft text-success-strong border-success-border/80'
-                  : 'bg-surface-muted text-ink-muted border-border-warm'
+                  : 'bg-surface-muted text-ink-muted border-border'
               }`}
             >
               {aiUsage.ai_enabled ? 'Đang bật' : 'Đang tắt'}
@@ -1253,7 +1254,7 @@ export function AnalyticsOverviewTab({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-2">
+            <div className="rounded-xl bg-canvas border border-border p-4 space-y-2">
               <p className="text-ink-muted font-semibold">Hạn mức hôm nay</p>
               <p className="font-mono font-bold text-lg text-ink tabular-nums">
                 {Number(aiUsage.today_tokens || 0).toLocaleString('vi-VN')} /{' '}
@@ -1261,7 +1262,7 @@ export function AnalyticsOverviewTab({
               </p>
               <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-moss transition-all"
+                  className="h-full rounded-full bg-moss transition-colors"
                   style={{
                     width: `${Math.min(
                       100,
@@ -1276,7 +1277,7 @@ export function AnalyticsOverviewTab({
               </div>
             </div>
 
-            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-1">
+            <div className="rounded-xl bg-canvas border border-border p-4 space-y-1">
               <p className="text-ink-muted font-semibold">Tổng lượt gọi ({aiUsage.days} ngày)</p>
               <p className="font-mono font-bold text-lg text-ink tabular-nums">
                 {Number(aiUsage.total_requests || 0).toLocaleString('vi-VN')} lượt
@@ -1286,7 +1287,7 @@ export function AnalyticsOverviewTab({
               </p>
             </div>
 
-            <div className="rounded-xl bg-canvas border border-border-warm p-4 space-y-1.5">
+            <div className="rounded-xl bg-canvas border border-border p-4 space-y-1.5">
               <p className="text-ink-muted font-semibold">Theo tính năng</p>
               {(aiUsage.by_feature || []).length === 0 ? (
                 <p className="text-ink-muted">Chưa có lượt gọi AI nào.</p>

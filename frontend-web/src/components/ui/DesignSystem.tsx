@@ -26,9 +26,9 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent hover:bg-accent-hover text-white shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] border border-transparent',
+    'bg-accent hover:bg-accent-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
   moss:
-    'bg-moss hover:bg-moss-hover text-white shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] border border-transparent',
+    'bg-moss hover:bg-moss-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
   secondary:
     'bg-accent-soft hover:bg-accent-border/50 text-accent border border-accent-border/80',
   outline:
@@ -69,7 +69,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer active:scale-[0.985] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-semibold transition-colors duration-150 cursor-pointer active:scale-[0.99] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     >
       {loading ? (
@@ -91,7 +91,7 @@ const CARD_TONES: Record<CardTone, string> = {
   cream: 'bg-cream border border-border-warm',
   outlined: 'bg-surface border border-border',
   burgundy:
-    'bg-gradient-to-br from-burgundy via-accent to-[#631415] text-white border border-white/10 shadow-[var(--shadow-float)]',
+    'bg-gradient-to-br from-[#6D1D21] via-[#8F292D] to-[#561518] text-white border border-white/12 shadow-[var(--shadow-card)]',
 };
 
 export function Card({
@@ -161,7 +161,7 @@ export function StatCard({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border border-border-warm bg-surface p-4 sm:p-5 shadow-[var(--shadow-soft)] hover:border-border-strong/90 transition-colors flex flex-col justify-between gap-2.5 min-w-0 ${className}`}
+      className={`relative overflow-hidden rounded-2xl border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-soft)] hover:border-border-strong transition-colors flex flex-col justify-between gap-2.5 min-w-0 ${className}`}
     >
       <span className={`absolute inset-x-0 top-0 h-[2.5px] ${accentBar} opacity-80`} aria-hidden="true" />
       <div className="flex items-start justify-between gap-2.5 min-w-0">
@@ -183,7 +183,7 @@ export function StatCard({
       {typeof progress === 'number' && (
         <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden="true">
           <div
-            className={`h-full rounded-full ${accentBar} transition-all duration-500`}
+            className={`h-full rounded-full ${accentBar} transition-[width] duration-500`}
             style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
           />
         </div>
@@ -332,7 +332,7 @@ export function FilterTabs<T extends string>({
               onChange(item.id);
               e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? activeClass
                 : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'

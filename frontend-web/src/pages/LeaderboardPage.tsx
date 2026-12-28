@@ -254,7 +254,7 @@ export function LeaderboardPage({
                       e.preventDefault();
                       onNavigate(`/providers/${entry.provider.id}`);
                     }}
-                    className={`${orderClass} group relative rounded-3xl border p-6 text-center transition-all duration-300 hover:-translate-y-1 flex flex-col items-center ${cardClass}`}
+                    className={`${orderClass} group relative rounded-3xl border p-6 text-center transition-[transform,border-color] duration-200 hover:-translate-y-0.5 flex flex-col items-center ${cardClass}`}
                   >
                     {/* Top Rank Indicator */}
                     <div className="mb-3 flex items-center justify-center gap-1.5">

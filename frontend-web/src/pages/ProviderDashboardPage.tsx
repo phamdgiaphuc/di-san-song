@@ -32,6 +32,14 @@ const PROVIDER_TABS: ProviderTab[] = [
   'reviews',
 ];
 
+const TAB_DESCRIPTIONS: Record<ProviderTab, string> = {
+  overview: 'Theo dõi đơn đặt, doanh thu, dòng tiền ký quỹ và nhịp vận hành xưởng.',
+  bookings: 'Quét vé QR ES256, xác nhận check-in và đóng dấu hoàn tất trải nghiệm.',
+  tours: 'Thiết kế trải nghiệm, quản lý lịch mở xưởng và trạng thái kiểm duyệt.',
+  statement: 'Đối soát doanh thu, phí nền tảng và xuất bảng kê CSV.',
+  reviews: 'Phản hồi đánh giá từ khách đã tham gia trải nghiệm.',
+};
+
 function readTabFromUrl(): ProviderTab {
   if (typeof window === 'undefined') return 'overview';
   const param = new URLSearchParams(window.location.search).get('tab');
@@ -195,14 +203,17 @@ export function ProviderDashboardPage({
     (actionableBookingsCount > 0 || unrepliedReviewsCount > 0);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 lg:pb-10">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-10">
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Desktop Dark Vertical Navigation Sidebar (#23272E) — ref-2.png + ref-1.png */}
+        {/* Desktop Calm Studio Navigation Sidebar */}
         <aside
           aria-label="Điều hướng quản lý làng nghề"
-          className="hidden lg:flex lg:flex-col w-64 shrink-0 rounded-3xl bg-sidebar text-white shadow-[var(--shadow-lift)] border border-white/10 overflow-hidden lg:sticky lg:top-24"
+          className="hidden lg:flex lg:flex-col w-64 shrink-0 rounded-2xl bg-sidebar text-white border border-white/10 overflow-hidden lg:sticky lg:top-24"
         >
-          <div className="h-1.5 bg-gradient-to-r from-burgundy via-accent to-gold-bright" aria-hidden="true" />
+          <div
+            className="h-1 bg-gradient-to-r from-moss via-gold-bright/70 to-transparent"
+            aria-hidden="true"
+          />
           <div className="p-5 space-y-5 flex-1">
             {/* Brand & Studio Identity */}
             <div className="space-y-3 pb-4 border-b border-white/10">
@@ -245,15 +256,15 @@ export function ProviderDashboardPage({
                     tabIndex={active ? 0 : -1}
                     onKeyDown={(e) => handleTabKeyDown(e, idx, 'desktop')}
                     onClick={() => selectTab(t.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-11 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    className={`relative w-full flex items-center justify-between gap-2 pl-4 pr-3.5 min-h-11 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r-full ${
                       active
-                        ? 'bg-accent text-white shadow-sm'
-                        : 'text-white/75 hover:text-white hover:bg-sidebar-hover'
+                        ? 'bg-white/10 text-white before:bg-gold-bright'
+                        : 'text-white/70 hover:text-white hover:bg-sidebar-hover before:bg-transparent'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5 min-w-0">
                       <Icon
-                        className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-gold-bright/85'}`}
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-gold-bright' : 'text-white/55'}`}
                         aria-hidden="true"
                       />
                       <span className="truncate">{t.label}</span>
@@ -261,7 +272,7 @@ export function ProviderDashboardPage({
                     {typeof t.badge === 'number' && t.badge > 0 && (
                       <span
                         className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] tabular-nums shrink-0 ${
-                          active ? 'bg-white/25 text-white' : 'bg-white/12 text-gold-bright'
+                          active ? 'bg-white/15 text-white' : 'bg-white/10 text-gold-bright/80'
                         }`}
                       >
                         {t.badge}
@@ -307,7 +318,7 @@ export function ProviderDashboardPage({
                   aria-label="Tỷ lệ lấp đầy suất trải nghiệm"
                 >
                   <div
-                    className="h-full rounded-full bg-gold-bright transition-all duration-500"
+                    className="h-full rounded-full bg-gold-bright transition-[width] duration-500"
                     style={{
                       width: `${Math.max(0, Math.min(100, metrics.occupancyRate))}%`,
                     }}
@@ -335,8 +346,11 @@ export function ProviderDashboardPage({
         </aside>
 
         {/* Mobile/Tablet Dark Compact Studio Bar + Scrollable Tabs (< lg) */}
-        <div className="lg:hidden w-full rounded-3xl bg-sidebar text-white shadow-[var(--shadow-card)] border border-white/10 overflow-hidden">
-          <div className="h-1.5 bg-gradient-to-r from-burgundy via-accent to-gold-bright" aria-hidden="true" />
+        <div className="lg:hidden w-full rounded-2xl bg-sidebar text-white border border-white/10 overflow-hidden">
+          <div
+            className="h-1 bg-gradient-to-r from-moss via-gold-bright/70 to-transparent"
+            aria-hidden="true"
+          />
           <div className="p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -389,16 +403,19 @@ export function ProviderDashboardPage({
                     onClick={() => selectTab(t.id)}
                     className={`inline-flex items-center gap-1.5 px-3.5 min-h-10 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-accent text-white'
-                        : 'bg-white/6 text-white/75 hover:text-white hover:bg-sidebar-hover'
+                        ? 'bg-white/10 text-white border border-white/10'
+                        : 'bg-white/5 text-white/70 hover:text-white hover:bg-sidebar-hover border border-transparent'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <Icon
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-gold-bright' : 'text-white/55'}`}
+                      aria-hidden="true"
+                    />
                     <span>{t.shortLabel}</span>
                     {typeof t.badge === 'number' && t.badge > 0 && (
                       <span
                         className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] tabular-nums ${
-                          active ? 'bg-white/25 text-white' : 'bg-white/12 text-gold-bright'
+                          active ? 'bg-white/15 text-white' : 'bg-white/10 text-gold-bright/80'
                         }`}
                       >
                         {t.badge}
@@ -413,17 +430,18 @@ export function ProviderDashboardPage({
 
         {/* Main Clean Ivory Workspace Canvas */}
         <div className="flex-1 min-w-0 w-full space-y-6">
-          {/* Workspace Header */}
-          <div className="rounded-3xl border border-border-warm bg-surface px-5 py-4 sm:px-7 sm:py-5 shadow-[var(--shadow-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Clean Workspace Top Header */}
+          <div className="rounded-2xl border border-border bg-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.14em] text-moss uppercase">
                 <Store className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Dashboard nhà cung cấp</span>
+                <span>Không gian làm việc xưởng</span>
               </div>
               <h1 className="mt-0.5 font-display font-bold text-2xl sm:text-3xl text-ink truncate">
                 {activeTab === 'overview' ? 'Tổng quan' : activeTabMeta.label}
               </h1>
-              <p className="mt-0.5 text-xs text-ink-muted truncate">
+              <p className="mt-0.5 text-xs text-ink-muted">{TAB_DESCRIPTIONS[activeTab]}</p>
+              <p className="mt-1 text-[11px] text-ink-muted truncate">
                 {currentProvider.address} · Chiết khấu nền tảng{' '}
                 <strong className="font-mono text-ink">{currentProvider.commissionRate}%</strong>
               </p>
@@ -432,7 +450,7 @@ export function ProviderDashboardPage({
               <button
                 type="button"
                 onClick={() => selectTab('bookings')}
-                className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Quét QR Check-in</span>
@@ -440,7 +458,7 @@ export function ProviderDashboardPage({
               <button
                 type="button"
                 onClick={() => selectTab('tours')}
-                className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl border border-border bg-surface hover:border-moss hover:text-moss text-ink text-xs font-semibold transition-colors cursor-pointer"
               >
                 <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>+ Tour &amp; Lịch suất</span>
@@ -475,11 +493,11 @@ export function ProviderDashboardPage({
             <div
               role="region"
               aria-label="Việc cần chú ý"
-              className="rounded-2xl border border-accent-border bg-accent-soft/70 p-4 shadow-[var(--shadow-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="rounded-2xl border border-border bg-cream p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3 min-w-0">
                 <span
-                  className="w-9 h-9 rounded-xl bg-surface border border-accent-border text-accent inline-flex items-center justify-center shrink-0"
+                  className="w-9 h-9 rounded-xl bg-surface border border-border text-accent inline-flex items-center justify-center shrink-0"
                   aria-hidden="true"
                 >
                   <AlertTriangle className="w-4 h-4" />
@@ -491,7 +509,7 @@ export function ProviderDashboardPage({
                       <button
                         type="button"
                         onClick={() => selectTab('bookings')}
-                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border-warm hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                         <span>{actionableBookingsCount} đơn chờ check-in / xác nhận</span>
@@ -501,7 +519,7 @@ export function ProviderDashboardPage({
                       <button
                         type="button"
                         onClick={() => selectTab('reviews')}
-                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border-warm hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
                       >
                         <MessageSquare className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                         <span>{unrepliedReviewsCount} đánh giá chưa phản hồi</span>
@@ -514,7 +532,7 @@ export function ProviderDashboardPage({
                 type="button"
                 onClick={dismissAttention}
                 aria-label="Ẩn nhắc việc cần chú ý trong phiên này"
-                className="self-start sm:self-center w-9 h-9 rounded-xl inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface border border-transparent hover:border-border-warm shrink-0 transition-colors cursor-pointer"
+                className="self-start sm:self-center w-9 h-9 rounded-xl inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface border border-transparent hover:border-border shrink-0 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>

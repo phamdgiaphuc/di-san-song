@@ -23,6 +23,7 @@ import {
   ErrorState,
   FilterTabs,
   HorizontalScrollArea,
+  Modal,
   SkeletonState,
   StatusBadge,
 } from '../components/ui/DesignSystem';
@@ -74,6 +75,7 @@ export function ToursPage({
   const [priceRange, setPriceRange] = useState<PriceRange>('all');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [scrollLayout, setScrollLayout] = useState<'vertical' | 'horizontal'>('vertical');
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [aiOrderedIds, setAiOrderedIds] = useState<string[] | null>(null);
   const [aiMode, setAiMode] = useState<'semantic' | 'keyword' | null>(null);
   const [aiSearching, setAiSearching] = useState(false);
@@ -317,108 +319,182 @@ export function ToursPage({
     });
   }
 
+  const viewSwitch = (
+    <div
+      role="group"
+      aria-label="Chế độ cuộn danh sách trải nghiệm"
+      className="inline-flex items-center shrink-0 rounded-xl border border-border bg-canvas p-0.5"
+    >
+      <button
+        type="button"
+        onClick={() => setScrollLayout('vertical')}
+        aria-pressed={scrollLayout === 'vertical'}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-xs font-semibold transition-colors cursor-pointer min-h-[36px] ${
+          scrollLayout === 'vertical'
+            ? 'bg-surface text-ink shadow-[var(--shadow-soft)]'
+            : 'text-ink-muted hover:text-ink'
+        }`}
+      >
+        <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Lưới</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setScrollLayout('horizontal')}
+        aria-pressed={scrollLayout === 'horizontal'}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] text-xs font-semibold transition-colors cursor-pointer min-h-[36px] ${
+          scrollLayout === 'horizontal'
+            ? 'bg-surface text-ink shadow-[var(--shadow-soft)]'
+            : 'text-ink-muted hover:text-ink'
+        }`}
+      >
+        <GalleryHorizontalEnd className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Lướt ngang</span>
+      </button>
+    </div>
+  );
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      {/* Editorial Serif Header */}
-      <div className="rounded-3xl border border-border-warm bg-surface p-6 sm:p-8 shadow-[var(--shadow-soft)] relative overflow-hidden">
-        <div className="absolute inset-0 lattice opacity-35 pointer-events-none" aria-hidden="true" />
-        <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <span className="eyebrow-pill">Danh mục làng nghề</span>
-            <h1 className="mt-3 font-display font-bold text-3xl sm:text-4xl text-ink tracking-tight text-balance">
-              Trải nghiệm văn hóa
-            </h1>
-            <p className="mt-2 text-sm sm:text-base text-ink-muted leading-relaxed">
-              Khám phá các buổi học nghề thủ công cùng nghệ nhân bản địa, giữ chỗ miễn phí 15 phút
-              và sưu tầm ấn triện vào Hộ chiếu Di sản.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-3.5 py-2 rounded-xl bg-accent-soft border border-accent-border text-sm font-semibold text-accent tabular-nums">
-              {filteredTours.length} / {activeTours.length} trải nghiệm
-            </span>
-          </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+      {/* Open Editorial Publication Masthead */}
+      <header className="border-b border-border pb-7 flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div className="max-w-2xl">
+          <p className="editorial-kicker">Ấn phẩm trải nghiệm làng nghề</p>
+          <h1 className="mt-3 font-display font-bold text-4xl sm:text-5xl text-ink tracking-tight leading-[1.08] text-balance">
+            Trải nghiệm văn hóa
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-ink-muted leading-relaxed">
+            Khám phá các buổi học nghề thủ công cùng nghệ nhân bản địa, giữ chỗ miễn phí 15 phút
+            và sưu tầm ấn triện vào Hộ chiếu Di sản.
+          </p>
         </div>
+        <p className="text-xs sm:text-sm text-ink-muted tabular-nums shrink-0">
+          <span className="font-display font-bold text-2xl sm:text-3xl text-ink align-baseline">
+            {filteredTours.length}
+          </span>{' '}
+          / {activeTours.length} hành trình
+        </p>
+      </header>
 
-        {/* Search, AI semantic search & Sort Controls */}
-        <div className="relative mt-6 pt-5 border-t border-border-warm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (aiStatus.enabled && query.trim()) {
-                void runAiSearch();
-              }
-            }}
-            className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 max-w-2xl"
-          >
-            <div className="relative flex-1 min-w-0">
-              <Search
-                className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  if (aiOrderedIds !== null) {
-                    setAiOrderedIds(null);
-                    setAiMode(null);
-                  }
-                }}
-                aria-label="Tìm kiếm trải nghiệm"
-                placeholder={
-                  aiStatus.enabled
-                    ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần)...'
-                    : 'Tìm tên trải nghiệm, làng nghề, nghệ nhân, địa điểm...'
+      {/* Calm Discovery Toolbar */}
+      <section
+        aria-label="Tìm kiếm và lọc trải nghiệm"
+        className="mt-6 rounded-2xl bg-surface border border-border p-3.5 shadow-[var(--shadow-soft)]"
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (aiStatus.enabled && query.trim()) {
+                  void runAiSearch();
                 }
-                className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="Xóa từ khóa"
-                  onClick={() => {
-                    setQuery('');
-                    setAiOrderedIds(null);
-                    setAiMode(null);
-                    setAiError(null);
+              }}
+              className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0"
+            >
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    if (aiOrderedIds !== null) {
+                      setAiOrderedIds(null);
+                      setAiMode(null);
+                    }
                   }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                  aria-label="Tìm kiếm trải nghiệm"
+                  placeholder={
+                    aiStatus.enabled
+                      ? 'Tìm theo tên hoặc mô tả mong muốn (VD: làm gốm cuối tuần)...'
+                      : 'Tìm tên trải nghiệm, làng nghề, nghệ nhân, địa điểm...'
+                  }
+                  className="h-11 w-full pl-10 pr-9 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa"
+                    onClick={() => {
+                      setQuery('');
+                      setAiOrderedIds(null);
+                      setAiMode(null);
+                      setAiError(null);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {aiStatus.enabled && (
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="sm"
+                  loading={aiSearching}
+                  disabled={!query.trim()}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                  className="h-11 px-4 rounded-xl shrink-0"
                 >
-                  <X className="w-4 h-4" />
-                </button>
+                  {aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}
+                </Button>
               )}
-            </div>
-            {aiStatus.enabled && (
-              <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                loading={aiSearching}
-                disabled={!query.trim()}
-                leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
-                className="h-11 px-4 rounded-xl shrink-0"
-              >
-                {aiSearching ? 'Đang tìm...' : 'Tìm theo mong muốn'}
-              </Button>
-            )}
-          </form>
+            </form>
 
-          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(true)}
+              className="md:hidden h-11 px-4 rounded-xl border border-border bg-canvas text-xs font-semibold text-ink inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 transition-colors hover:border-border-strong"
+            >
+              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              <span>Bộ lọc</span>
+              {activeFilterChips.length > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white font-mono text-[10px] leading-none font-bold inline-flex items-center justify-center tabular-nums">
+                  {activeFilterChips.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Desktop Quick Controls */}
+          <div className="hidden md:flex flex-wrap items-center gap-2 pt-3 border-t border-border">
             <button
               type="button"
               onClick={() => setOnlyAvailable((v) => !v)}
               aria-pressed={onlyAvailable}
-              className={`h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                 onlyAvailable
                   ? 'border-moss bg-moss text-white'
                   : 'border-border bg-canvas text-ink-body hover:border-moss hover:text-moss'
               }`}
             >
               <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
-              <span>Còn suất mở đặt</span>
+              <span>Còn suất</span>
             </button>
+
+            <div className="relative inline-flex items-center">
+              <SlidersHorizontal
+                className="w-3.5 h-3.5 text-ink-muted absolute left-3 pointer-events-none"
+                aria-hidden="true"
+              />
+              <select
+                value={priceRange}
+                onChange={(e) => setPriceRange(e.target.value as PriceRange)}
+                aria-label="Lọc theo khoảng giá"
+                className="h-10 pl-8 pr-8 rounded-xl bg-canvas border border-border text-xs font-medium text-ink focus:border-accent cursor-pointer"
+              >
+                {PRICE_RANGES.map((range) => (
+                  <option key={range.id} value={range.id}>
+                    Giá: {range.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div className="relative inline-flex items-center">
               <SlidersHorizontal
@@ -429,7 +505,7 @@ export function ToursPage({
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
                 aria-label="Sắp xếp trải nghiệm"
-                className="h-11 pl-8 pr-4 rounded-xl bg-canvas border border-border text-xs font-medium text-ink focus:border-accent cursor-pointer"
+                className="h-10 pl-8 pr-8 rounded-xl bg-canvas border border-border text-xs font-medium text-ink focus:border-accent cursor-pointer"
               >
                 <option value="default">Sắp xếp: Đề xuất</option>
                 <option value="price_asc">Giá: Thấp đến cao</option>
@@ -439,42 +515,12 @@ export function ToursPage({
               </select>
             </div>
 
-          </div>
-        </div>
-
-        {/* Quick Price Range Filter Chips */}
-        <div className="relative mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mr-1">
-            Khoảng giá
-          </span>
-          <div
-            role="group"
-            aria-label="Lọc theo khoảng giá"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {PRICE_RANGES.map((range) => {
-              const active = priceRange === range.id;
-              return (
-                <button
-                  key={range.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setPriceRange(range.id)}
-                  className={`min-h-9 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
-                    active
-                      ? 'border-accent bg-accent text-white shadow-2xs'
-                      : 'border-border-warm bg-canvas text-ink-body hover:border-accent hover:text-accent'
-                  }`}
-                >
-                  {range.label}
-                </button>
-              );
-            })}
+            <div className="ml-auto">{viewSwitch}</div>
           </div>
         </div>
 
         {(aiMode || aiError) && (
-          <div className="relative mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <div className="mt-3 pt-3 border-t border-border flex flex-wrap items-center gap-2 text-xs">
             {aiMode === 'semantic' && (
               <StatusBadge tone="crimson">
                 <Sparkles className="w-3 h-3 mr-1 inline" aria-hidden="true" />
@@ -487,80 +533,44 @@ export function ToursPage({
             {aiError && <StatusBadge tone="warning">{aiError}</StatusBadge>}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Crimson Pill Filter Tabs with horizontal wheel, drag & arrow controls */}
-      <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="flex-1 min-w-0">
-          <FilterTabs
-            items={filterTabItems}
-            value={selectedCraft}
-            onChange={(next) => {
-              setSelectedCraft(next);
-              if (aiOrderedIds !== null) {
-                setAiOrderedIds(null);
-                setAiMode(null);
-              }
-            }}
-            variant="crimson"
-            tone="canvas"
-            ariaLabel="Lọc theo danh mục nghề thủ công"
-            className="py-1"
-          />
-        </div>
-
-        {/* Scroll direction switcher (Vertical mini-page grid vs Horizontal card rail) */}
-        <div
-          role="group"
-          aria-label="Chế độ cuộn danh sách trải nghiệm"
-          className="inline-flex items-center self-end sm:self-auto shrink-0 rounded-full border border-border-warm bg-surface p-1 shadow-2xs"
-        >
-          <button
-            type="button"
-            onClick={() => setScrollLayout('vertical')}
-            aria-pressed={scrollLayout === 'vertical'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-              scrollLayout === 'vertical'
-                ? 'bg-accent text-white shadow-2xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Cuộn dọc</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setScrollLayout('horizontal')}
-            aria-pressed={scrollLayout === 'horizontal'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-              scrollLayout === 'horizontal'
-                ? 'bg-accent text-white shadow-2xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <GalleryHorizontalEnd className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Lướt ngang</span>
-          </button>
-        </div>
+      {/* Craft Category Tabs */}
+      <div className="mt-5">
+        <FilterTabs
+          items={filterTabItems}
+          value={selectedCraft}
+          onChange={(next) => {
+            setSelectedCraft(next);
+            if (aiOrderedIds !== null) {
+              setAiOrderedIds(null);
+              setAiMode(null);
+            }
+          }}
+          variant="crimson"
+          tone="canvas"
+          ariaLabel="Lọc theo danh mục nghề thủ công"
+          className="py-1"
+        />
       </div>
 
       {/* Active Filter Summary Chips */}
       {hasFilters && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-border-warm bg-surface/75 px-3.5 py-2.5 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-border py-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
             Đang lọc:
           </span>
           {activeFilterChips.map((chip) => (
             <span
               key={chip.key}
-              className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-accent-soft border border-accent-border/70 text-[11px] font-semibold text-accent"
+              className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full border border-border bg-surface text-[11px] font-medium text-ink-body"
             >
               <span className="max-w-[220px] truncate">{chip.label}</span>
               <button
                 type="button"
                 onClick={chip.onRemove}
                 aria-label={`Bỏ lọc ${chip.label}`}
-                className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-accent hover:text-white transition-colors cursor-pointer"
+                className="w-5 h-5 rounded-full inline-flex items-center justify-center text-ink-muted hover:text-accent hover:bg-accent-soft transition-colors cursor-pointer"
               >
                 <X className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -569,13 +579,117 @@ export function ToursPage({
           <button
             type="button"
             onClick={resetFilters}
-            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold text-ink-body hover:text-accent hover:bg-accent-soft transition-colors cursor-pointer"
+            className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-ink-body hover:text-accent transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Xóa tất cả bộ lọc</span>
           </button>
         </div>
       )}
+
+      {/* Mobile Filter Drawer */}
+      <Modal
+        open={filterModalOpen}
+        onClose={() => setFilterModalOpen(false)}
+        title="Bộ lọc trải nghiệm"
+        description="Tinh chỉnh suất mở, khoảng giá và cách sắp xếp hành trình."
+        size="md"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resetFilters}
+            >
+              Đặt lại
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setFilterModalOpen(false)}
+            >
+              Xem {filteredTours.length} hành trình
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted mb-2">
+              Suất mở đặt
+            </p>
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable((v) => !v)}
+              aria-pressed={onlyAvailable}
+              className={`w-full h-11 px-4 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                onlyAvailable
+                  ? 'border-moss bg-moss text-white'
+                  : 'border-border bg-canvas text-ink-body'
+              }`}
+            >
+              <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
+              <span>Chỉ hiện trải nghiệm còn suất</span>
+            </button>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted mb-2">
+              Khoảng giá
+            </p>
+            <div role="group" aria-label="Lọc theo khoảng giá" className="flex flex-wrap gap-2">
+              {PRICE_RANGES.map((range) => {
+                const active = priceRange === range.id;
+                return (
+                  <button
+                    key={range.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPriceRange(range.id)}
+                    className={`min-h-10 px-3.5 py-2 rounded-full border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                      active
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-border bg-canvas text-ink-body'
+                    }`}
+                  >
+                    {range.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="mobile-sort-select"
+              className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted mb-2"
+            >
+              Sắp xếp
+            </label>
+            <select
+              id="mobile-sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="w-full h-11 px-3 rounded-xl bg-canvas border border-border text-sm font-medium text-ink focus:border-accent cursor-pointer"
+            >
+              <option value="default">Đề xuất</option>
+              <option value="price_asc">Giá: Thấp đến cao</option>
+              <option value="price_desc">Giá: Cao đến thấp</option>
+              <option value="duration_asc">Thời lượng: Ngắn đến dài</option>
+              <option value="rating_desc">Đánh giá cao nhất</option>
+            </select>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted mb-2">
+              Cách hiển thị
+            </p>
+            {viewSwitch}
+          </div>
+        </div>
+      </Modal>
 
       {/* Error State */}
       {error && !loading && activeTours.length === 0 ? (
@@ -606,7 +720,7 @@ export function ToursPage({
           />
         </div>
       ) : scrollLayout === 'horizontal' ? (
-        <div className="mt-5">
+        <div className="mt-7">
           <HorizontalScrollArea
             variant="carousel"
             tone="canvas"
@@ -630,8 +744,31 @@ export function ToursPage({
             ))}
           </HorizontalScrollArea>
         </div>
+      ) : !hasFilters && filteredTours.length >= 4 ? (
+        <div className="mt-7 space-y-7">
+          <TourCard
+            variant="featured"
+            tour={filteredTours[0]}
+            provider={providerById.get(filteredTours[0].providerId)}
+            reviews={data.reviews}
+            slots={data.slots}
+            onNavigate={onNavigate}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
+            {filteredTours.slice(1).map((tour) => (
+              <TourCard
+                key={tour.id}
+                tour={tour}
+                provider={providerById.get(tour.providerId)}
+                reviews={data.reviews}
+                slots={data.slots}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        </div>
       ) : (
-        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 stagger">
+        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
           {filteredTours.map((tour) => (
             <TourCard
               key={tour.id}

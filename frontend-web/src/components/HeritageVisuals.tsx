@@ -239,26 +239,28 @@ export function CraftGlyph({
 
 function CraftWoodcutArtwork({ craft }: { craft?: CraftCategory | string }) {
   const subtitle = (craft && SUBTITLE_BY_CRAFT[craft]) || 'Làng nghề thủ công Việt Nam';
-  const [from, to] = (craft && TINT_BY_CRAFT[craft]) || ['#F5EADE', '#E3CBB0'];
+  const [from] = (craft && TINT_BY_CRAFT[craft]) || ['#F5EADE', '#E3CBB0'];
   return (
     <div
-      className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden"
-      style={{ backgroundImage: `linear-gradient(135deg, ${from}, ${to})` }}
+      className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden bg-cream"
+      style={{
+        backgroundImage: `radial-gradient(circle at 30% 25%, color-mix(in srgb, ${from} 34%, transparent), transparent 68%)`,
+      }}
     >
-      <div className="absolute inset-0 lattice opacity-75" aria-hidden="true" />
-      <div className="absolute inset-3 rounded-xl border border-[#2C221A]/15 pointer-events-none" aria-hidden="true" />
+      <div className="absolute inset-0 lattice opacity-60" aria-hidden="true" />
+      <div className="absolute inset-3 rounded-xl border border-border pointer-events-none" aria-hidden="true" />
       <div
-        className="relative w-20 h-20 rounded-full bg-[#FFFDF8]/95 border-2 border-[#B33C1C] p-1.5 shadow-md"
+        className="relative w-20 h-20 rounded-full bg-surface border-2 border-accent p-1.5 shadow-[var(--shadow-soft)]"
         aria-hidden="true"
       >
-        <div className="w-full h-full rounded-full border border-dashed border-[#B33C1C]/70 flex items-center justify-center text-[#B33C1C]">
+        <div className="w-full h-full rounded-full border border-dashed border-accent/65 flex items-center justify-center text-accent">
           <CraftGlyph craft={craft} className="w-8 h-8" />
         </div>
       </div>
-      <span className="relative mt-3.5 font-display text-lg font-bold text-[#231A13]">
+      <span className="relative mt-3.5 font-display text-lg font-bold text-ink">
         {craft || 'Làng nghề Việt'}
       </span>
-      <span className="relative mt-0.5 text-xs font-medium text-[#5C4D40]">{subtitle}</span>
+      <span className="relative mt-0.5 text-xs font-medium text-ink-muted">{subtitle}</span>
     </div>
   );
 }
@@ -370,6 +372,36 @@ export function HeritageStampSeal({
 /**
  * Theme Switcher button ("Giấy Dó" Light <-> "Sơn Mài" Dark)
  */
+export const WEB_THEME_EVENT = 'dss-web-theme-change';
+
+/**
+ * Instant zero-lag theme switch: temporarily disables competing CSS transitions
+ * across the document for a single paint frame so switching Light <-> Dark
+ * executes cleanly in ~2-4ms without repaint storms.
+ */
+export function setWebTheme(next: 'light' | 'dark') {
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    root.dataset.theme = next;
+    // Flush computed styles while transitions are suppressed
+    void window.getComputedStyle(root).opacity;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
+  }
+  try {
+    localStorage.setItem('dss_theme', next);
+  } catch {
+    // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(WEB_THEME_EVENT, { detail: next }));
+  }
+}
+
 export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
   const [dark, setDark] = useState<boolean>(() => {
     if (typeof document === 'undefined') return false;
@@ -377,28 +409,28 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
   });
 
   useEffect(() => {
-    const current = document.documentElement.dataset.theme === 'dark';
-    setDark(current);
+    const sync = () => setDark(document.documentElement.dataset.theme === 'dark');
+    sync();
+    window.addEventListener(WEB_THEME_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(WEB_THEME_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
   const toggle = () => {
-    const next = dark ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem('dss_theme', next);
-    } catch {
-      // ignore storage quota errors
-    }
-    setDark(!dark);
+    setWebTheme(dark ? 'light' : 'dark');
   };
 
   return (
     <button
       type="button"
       onClick={toggle}
-      aria-label={dark ? 'Chuyển sang giao diện Giấy Dó (Sáng)' : 'Chuyển sang giao diện Sơn Mài (Tối)'}
-      title={dark ? 'Giao diện Sáng (Giấy Dó)' : 'Giao diện Tối (Sơn Mài)'}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-surface hover:border-accent text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0 ${
+      aria-pressed={dark}
+      aria-label={dark ? 'Chuyển sang giao diện Giấy Dó (Sáng)' : 'Chuyển sang giao diện Sơn Mài Đêm (Tối)'}
+      title={dark ? 'Đang bật Sơn Mài Đêm — Nhấn để sang Sáng' : 'Đang bật Sáng — Nhấn để sang Sơn Mài Đêm'}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-surface hover:border-border-strong text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0 ${
         compact ? 'w-10 h-10' : 'h-10 px-3 text-xs font-medium'
       }`}
     >
@@ -407,7 +439,7 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
       ) : (
         <Moon className="w-4 h-4 text-accent" aria-hidden="true" />
       )}
-      {!compact && <span className="hidden lg:inline">{dark ? 'Giấy Dó' : 'Sơn Mài'}</span>}
+      {!compact && <span className="hidden lg:inline">{dark ? 'Sáng' : 'Tối'}</span>}
     </button>
   );
 }

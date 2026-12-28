@@ -5,49 +5,49 @@
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Light Theme — "Lụa Kem, Đỏ Son & Xanh Rêu" */
-  --color-canvas: #F7F1E5;
-  --color-cream: #EFE6D5;
-  --color-parchment: #E4D7C1;
-  --color-surface: #FFFDF9;
+  /* Light Theme — DESIGN.md v2.0 ("Heritage Contemporary · Editorial") */
+  --color-canvas: #F7F3EA;
+  --color-cream: #EFE9DE;
+  --color-parchment: #E5DED2;
+  --color-surface: #FFFDFA;
   --color-surface-elevated: #FFFFFF;
-  --color-surface-muted: #F0E7D8;
+  --color-surface-muted: #EFE9DE;
 
-  --color-ink: #241B15;
-  --color-ink-body: #3F332A;
-  --color-ink-muted: #6B5C50;
-  --color-border-warm: #E6DBC9;
-  --color-border: #D7C7B0;
-  --color-border-strong: #C2AE92;
+  --color-ink: #292720;
+  --color-ink-body: #48443B;
+  --color-ink-muted: #777166;
+  --color-border-warm: #EAE3D7;
+  --color-border: #E5DED2;
+  --color-border-strong: #CEC5B6;
 
-  /* Primary Crimson / Burgundy (Đỏ son / Đỏ đô) */
-  --color-accent: #9E2A2B;
-  --color-accent-hover: #7D1E1F;
-  --color-burgundy: #7A1C1D;
-  --color-accent-soft: #F9E8E6;
-  --color-accent-border: #E5B8B5;
+  /* Primary Heritage Lacquer Red */
+  --color-accent: #8F292D;
+  --color-accent-hover: #742125;
+  --color-burgundy: #6D1D21;
+  --color-accent-soft: #F8EAEB;
+  --color-accent-border: #E2C1C3;
 
-  /* Secondary Moss Green (Xanh rêu) */
-  --color-moss: #4A5D46;
-  --color-moss-hover: #3B4B38;
-  --color-moss-soft: #E9EFE7;
-  --color-moss-border: #BCCBBE;
+  /* Secondary Botanical Moss */
+  --color-moss: #52664B;
+  --color-moss-hover: #40513B;
+  --color-moss-soft: #ECF1EA;
+  --color-moss-border: #C4D2BF;
 
-  /* Gold / Ochre (Sơn thếp) */
-  --color-gold: #8F6314;
-  --color-gold-bright: #D8A242;
-  --color-gold-soft: #FBF2DC;
-  --color-gold-border: #E8CB8B;
+  /* Antique Gold Highlight (Small details & achievements only) */
+  --color-gold: #9A7230;
+  --color-gold-bright: #B58A45;
+  --color-gold-soft: #F9F2E2;
+  --color-gold-border: #E4D0A3;
 
-  /* Dark Sidebar / Lacquer Panels */
-  --color-sidebar: #23272E;
-  --color-sidebar-hover: #2E333C;
-  --color-night: #231A15;
-  --color-night-elevated: #2F241D;
-  --color-night-text: #E5DACB;
-  --color-night-accent: #E8B86A;
+  /* Warm Lacquer Charcoal Sidebar & Editorial Dark Panels (No cold blue-gray) */
+  --color-sidebar: #221E1A;
+  --color-sidebar-hover: #2E2923;
+  --color-night: #231F1A;
+  --color-night-elevated: #2F2A23;
+  --color-night-text: #E5DDD0;
+  --color-night-accent: #E0B96F;
 
-  /* Semantic Status Roles (WCAG AA >= 4.5:1 on -soft backgrounds) */
+  /* Semantic Status Roles (DESIGN.md 2.3 — WCAG AA >= 4.5:1) */
   --color-success: #2E6B47;
   --color-success-soft: #E6F2EB;
   --color-success-strong: #1F5436;
@@ -56,14 +56,14 @@
 
   --color-warning: #875509;
   --color-warning-soft: #FDF0D5;
-  --color-warning-strong: #9A5B06;
+  --color-warning-strong: #875509;
   --color-warning-solid: #B45309;
-  --color-warning-border: #F2CC7C;
+  --color-warning-border: #EDD08B;
 
   --color-danger: #9E2A1F;
   --color-danger-soft: #FCE6E3;
   --color-danger-strong: #B42318;
-  --color-danger-border: #F2B2AA;
+  --color-danger-border: #F0B6AE;
 
   --color-info: #1B4D7A;
   --color-info-soft: #E3EEF8;
@@ -74,56 +74,56 @@
   --color-teal: #0F6E66;
   --color-teal-soft: #DAF5F1;
 
-  /* Soft Warm Ink-Tinted Elevations */
-  --shadow-soft: 0 1px 2px rgb(36 27 21 / 0.04), 0 6px 18px -6px rgb(36 27 21 / 0.07);
-  --shadow-card: 0 2px 6px rgb(36 27 21 / 0.05), 0 14px 30px -12px rgb(36 27 21 / 0.11);
-  --shadow-lift: 0 6px 14px rgb(36 27 21 / 0.08), 0 24px 48px -14px rgb(36 27 21 / 0.18);
-  --shadow-float: 0 28px 56px -16px rgb(122 28 29 / 0.28);
+  /* Restrained Warm Paper Elevations (DESIGN.md 4.3) */
+  --shadow-soft: 0 1px 2px rgb(41 39 32 / 0.04), 0 4px 12px -4px rgb(41 39 32 / 0.06);
+  --shadow-card: 0 2px 6px rgb(41 39 32 / 0.05), 0 12px 26px -10px rgb(41 39 32 / 0.09);
+  --shadow-lift: 0 6px 14px rgb(41 39 32 / 0.07), 0 20px 40px -14px rgb(41 39 32 / 0.14);
+  --shadow-float: 0 18px 42px -16px rgb(41 39 32 / 0.18);
 }
 
 :root {
   color-scheme: light;
 }
 
-/* Dark Theme — "Sơn Mài Đêm" */
+/* Dark Theme — DESIGN.md 2.2 "Sơn Mài Đêm" (Warm Luminous Gallery, Not Gloomy) */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-canvas: #161210;
-  --color-cream: #1E1814;
-  --color-parchment: #2C231D;
-  --color-surface: #221B17;
-  --color-surface-elevated: #2B221D;
-  --color-surface-muted: #312721;
+  --color-canvas: #171512;
+  --color-cream: #1F1C18;
+  --color-parchment: #2A251F;
+  --color-surface: #211E19;
+  --color-surface-elevated: #2B261F;
+  --color-surface-muted: #302A22;
 
-  --color-ink: #F5ECE0;
-  --color-ink-body: #DDD0BE;
-  --color-ink-muted: #B6A491;
-  --color-border-warm: #3B3028;
-  --color-border: #4D3F34;
-  --color-border-strong: #665445;
+  --color-ink: #F4EEE4;
+  --color-ink-body: #DED5C8;
+  --color-ink-muted: #AAA092;
+  --color-border-warm: #362F26;
+  --color-border: #443B30;
+  --color-border-strong: #5E5243;
 
-  --color-accent: #E06D65;
-  --color-accent-hover: #EA857E;
-  --color-burgundy: #9E2A2B;
-  --color-accent-soft: #3B201F;
-  --color-accent-border: #703A37;
+  --color-accent: #D97870;
+  --color-accent-hover: #E48C85;
+  --color-burgundy: #8F292D;
+  --color-accent-soft: #362220;
+  --color-accent-border: #6D403C;
 
-  --color-moss: #95B38E;
-  --color-moss-hover: #A8C4A1;
-  --color-moss-soft: #223020;
-  --color-moss-border: #425B3E;
+  --color-moss: #91AB85;
+  --color-moss-hover: #A6BE9B;
+  --color-moss-soft: #232F21;
+  --color-moss-border: #475E43;
 
-  --color-gold: #E8BC66;
-  --color-gold-bright: #F1CC80;
-  --color-gold-soft: #3B2E16;
-  --color-gold-border: #6D5424;
+  --color-gold: #E0B96F;
+  --color-gold-bright: #ECC983;
+  --color-gold-soft: #352B1B;
+  --color-gold-border: #6B5631;
 
-  --color-sidebar: #1B1E24;
-  --color-sidebar-hover: #272B33;
-  --color-night: #120E0B;
-  --color-night-elevated: #1E1713;
-  --color-night-text: #DDD0BE;
-  --color-night-accent: #E8BC66;
+  --color-sidebar: #1B1915;
+  --color-sidebar-hover: #28241E;
+  --color-night: #1E1B17;
+  --color-night-elevated: #29241E;
+  --color-night-text: #DED5C8;
+  --color-night-accent: #E0B96F;
 
   --color-success: #86CFA1;
   --color-success-soft: #1B3325;
@@ -151,10 +151,20 @@
   --color-teal: #6AD8C7;
   --color-teal-soft: #193834;
 
-  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.28), 0 6px 18px -4px rgb(0 0 0 / 0.38);
-  --shadow-card: 0 2px 6px rgb(0 0 0 / 0.32), 0 16px 32px -10px rgb(0 0 0 / 0.48);
-  --shadow-lift: 0 6px 14px rgb(0 0 0 / 0.38), 0 24px 48px -12px rgb(0 0 0 / 0.56);
-  --shadow-float: 0 28px 60px -16px rgb(0 0 0 / 0.68);
+  /* Crisp Warm Specular Rim-Light + Restrained Shadows (DESIGN.md 4.3) */
+  --shadow-soft: inset 0 1px 0 rgb(244 238 228 / 0.05), 0 2px 10px -3px rgb(0 0 0 / 0.24);
+  --shadow-card: inset 0 1px 0 rgb(244 238 228 / 0.07), 0 10px 24px -10px rgb(0 0 0 / 0.34);
+  --shadow-lift: inset 0 1px 0 rgb(244 238 228 / 0.09), 0 16px 36px -12px rgb(0 0 0 / 0.42);
+  --shadow-float: inset 0 1px 0 rgb(244 238 228 / 0.08), 0 20px 44px -14px rgb(0 0 0 / 0.48);
+}
+
+/* Instant Zero-Lag Theme Switch (prevents 140+ simultaneous shadow/color repaints) */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
 }
 
 @layer base {
@@ -219,13 +229,13 @@ dialog.dss-dialog:modal {
   overscroll-behavior: contain;
 }
 dialog.dss-dialog::backdrop {
-  background: rgb(18 14 11 / 0.58);
+  background: rgb(18 15 12 / 0.56);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 dialog.dss-dialog[open] {
-  animation: modal-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modal-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes modal-pop {
@@ -238,12 +248,12 @@ dialog.dss-dialog[open] {
 .eyebrow-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.9rem;
+  gap: 0.45rem;
+  padding: 0.3rem 0.8rem;
   border-radius: 9999px;
-  font-size: 0.7rem;
+  font-size: 0.6875rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
   background-color: var(--color-accent-soft);
   color: var(--color-accent);
@@ -253,25 +263,47 @@ dialog.dss-dialog[open] {
 .eyebrow-pill-moss {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.9rem;
+  gap: 0.45rem;
+  padding: 0.3rem 0.8rem;
   border-radius: 9999px;
-  font-size: 0.7rem;
+  font-size: 0.6875rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
   background-color: var(--color-moss-soft);
   color: var(--color-moss);
   border: 1px solid var(--color-moss-border);
 }
 
+.editorial-kicker {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-moss);
+}
+
+.editorial-rule {
+  border-top: 1px solid var(--color-border);
+}
+
+.passport-spine {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(23 21 18 / 0.14) 48%,
+    rgb(255 253 250 / 0.16) 52%,
+    transparent 100%
+  );
+}
+
 .card-interactive {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 200ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
 }
 .card-interactive:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
   border-color: var(--color-border-strong);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-card);
 }
 
 :where(a, button, [role="tab"], summary, [tabindex="0"]):focus-visible {
@@ -296,37 +328,43 @@ dialog.dss-dialog[open] {
   }
 }
 
+/* Warm Gallery Ambient Glow (Light & Luminous Dark) */
 .paper-grain {
   background-image:
-    radial-gradient(64rem 34rem at 90% -10%, color-mix(in srgb, var(--color-accent) 6%, transparent), transparent 62%),
-    radial-gradient(48rem 26rem at -8% 18%, color-mix(in srgb, var(--color-gold-bright) 7%, transparent), transparent 60%),
-    radial-gradient(50rem 28rem at 52% 100%, color-mix(in srgb, var(--color-moss) 5%, transparent), transparent 65%);
+    radial-gradient(58rem 32rem at 86% -6%, color-mix(in srgb, var(--color-gold-bright) 9%, transparent), transparent 62%),
+    radial-gradient(46rem 26rem at -6% 14%, color-mix(in srgb, var(--color-moss) 6%, transparent), transparent 60%);
+}
+:root[data-theme="dark"] .paper-grain {
+  background-image:
+    radial-gradient(72rem 36rem at 50% -12%, rgb(224 185 111 / 0.11), transparent 62%),
+    radial-gradient(48rem 28rem at 92% 18%, rgb(217 120 112 / 0.06), transparent 60%),
+    radial-gradient(44rem 24rem at 6% 24%, rgb(145 171 133 / 0.06), transparent 58%);
 }
 
 .lattice {
   background-image:
-    linear-gradient(45deg, rgb(158 42 43 / 0.045) 25%, transparent 25%, transparent 75%, rgb(158 42 43 / 0.045) 75%),
-    linear-gradient(45deg, rgb(158 42 43 / 0.045) 25%, transparent 25%, transparent 75%, rgb(158 42 43 / 0.045) 75%);
+    linear-gradient(45deg, rgb(143 41 45 / 0.035) 25%, transparent 25%, transparent 75%, rgb(143 41 45 / 0.035) 75%),
+    linear-gradient(45deg, rgb(143 41 45 / 0.035) 25%, transparent 25%, transparent 75%, rgb(143 41 45 / 0.035) 75%);
   background-size: 26px 26px;
   background-position: 0 0, 13px 13px;
 }
 
 .lattice-light {
   background-image:
-    linear-gradient(45deg, rgb(255 255 255 / 0.05) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.05) 75%),
-    linear-gradient(45deg, rgb(255 255 255 / 0.05) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.05) 75%);
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%),
+    linear-gradient(45deg, rgb(255 255 255 / 0.045) 25%, transparent 25%, transparent 75%, rgb(255 255 255 / 0.045) 75%);
   background-size: 26px 26px;
   background-position: 0 0, 13px 13px;
 }
 
 .passport-pattern {
-  background-image: radial-gradient(circle at 1px 1px, rgb(158 42 43 / 0.09) 1px, transparent 0);
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--color-gold-bright) 14%, transparent) 1px, transparent 0);
   background-size: 18px 18px;
 }
 
 .ticket-divider {
   position: relative;
-  border-top: 1.5px dashed var(--color-border);
+  border-top: 1.5px dashed var(--color-border-strong);
 }
 .ticket-divider::before,
 .ticket-divider::after {
@@ -337,17 +375,17 @@ dialog.dss-dialog[open] {
   height: 16px;
   border-radius: 9999px;
   background-color: var(--color-canvas);
-  border: 1px solid var(--color-border-warm);
+  border: 1px solid var(--color-border);
 }
 .ticket-divider::before { left: -29px; }
 .ticket-divider::after { right: -29px; }
 
 @keyframes rise-in {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 @keyframes seal-pop {
-  0%   { opacity: 0; transform: scale(1.12) rotate(-10deg); }
+  0%   { opacity: 0; transform: scale(1.1) rotate(-9deg); }
   100% { opacity: 1; transform: scale(1) rotate(-5deg); }
 }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -360,21 +398,21 @@ dialog.dss-dialog[open] {
 .typing-dot:nth-child(2) { animation-delay: 160ms; }
 .typing-dot:nth-child(3) { animation-delay: 320ms; }
 
-.page-enter { animation: rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.tab-enter { animation: rise-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.seal-animate { animation: seal-pop 480ms cubic-bezier(0.18, 0.89, 0.32, 1.15) both; }
-.stagger > * { animation: rise-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.stagger > *:nth-child(2) { animation-delay: 45ms; }
-.stagger > *:nth-child(3) { animation-delay: 90ms; }
-.stagger > *:nth-child(4) { animation-delay: 135ms; }
-.stagger > *:nth-child(5) { animation-delay: 180ms; }
-.stagger > *:nth-child(6) { animation-delay: 225ms; }
+.page-enter { animation: rise-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tab-enter { animation: rise-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.seal-animate { animation: seal-pop 420ms cubic-bezier(0.18, 0.89, 0.32, 1.15) both; }
+.stagger > * { animation: rise-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.stagger > *:nth-child(2) { animation-delay: 35ms; }
+.stagger > *:nth-child(3) { animation-delay: 70ms; }
+.stagger > *:nth-child(4) { animation-delay: 105ms; }
+.stagger > *:nth-child(5) { animation-delay: 140ms; }
+.stagger > *:nth-child(6) { animation-delay: 175ms; }
 
 .skeleton {
   background: linear-gradient(90deg, var(--color-parchment) 25%, var(--color-cream) 50%, var(--color-parchment) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .mobile-nav a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -389,7 +427,7 @@ dialog.dss-dialog[open] {
 .heritage-scroll-x { overscroll-behavior-x: contain; }
 .heritage-scroll-dark {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+  scrollbar-color: rgb(244 238 228 / 0.28) transparent;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -401,8 +439,8 @@ dialog.dss-dialog[open] {
   .heritage-scroll:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--color-accent) 62%, var(--color-border-strong)); }
   .heritage-scroll-dark::-webkit-scrollbar { width: 6px; height: 6px; }
   .heritage-scroll-dark::-webkit-scrollbar-track { background: transparent; }
-  .heritage-scroll-dark::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.24); border-radius: 9999px; }
-  .heritage-scroll-dark:hover::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.45); }
+  .heritage-scroll-dark::-webkit-scrollbar-thumb { background-color: rgb(244 238 228 / 0.24); border-radius: 9999px; }
+  .heritage-scroll-dark:hover::-webkit-scrollbar-thumb { background-color: rgb(244 238 228 / 0.45); }
 }
 
 @media (prefers-reduced-motion: reduce) {

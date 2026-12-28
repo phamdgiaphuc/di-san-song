@@ -300,7 +300,7 @@ export function HorizontalScrollArea({
           type="button"
           onClick={() => scrollByStep(-1)}
           aria-label="Cuộn sang trái"
-          className={`hidden sm:inline-flex items-center justify-center absolute left-1 top-1/2 -translate-y-1/2 z-20 transition-all duration-200 cursor-pointer backdrop-blur-xs ${arrowBtnClass}`}
+          className={`hidden sm:inline-flex items-center justify-center absolute left-1 top-1/2 -translate-y-1/2 z-20 transition-colors duration-150 cursor-pointer  ${arrowBtnClass}`}
         >
           <ChevronLeft className={variant === 'carousel' ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
         </button>
@@ -311,7 +311,7 @@ export function HorizontalScrollArea({
           type="button"
           onClick={() => scrollByStep(1)}
           aria-label="Cuộn sang phải"
-          className={`hidden sm:inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 z-20 transition-all duration-200 cursor-pointer backdrop-blur-xs ${arrowBtnClass}`}
+          className={`hidden sm:inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 z-20 transition-colors duration-150 cursor-pointer  ${arrowBtnClass}`}
         >
           <ChevronRight className={variant === 'carousel' ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
         </button>
@@ -455,7 +455,7 @@ export function ScrollableArea({
           onClick={scrollToTop}
           aria-label="Cuộn về đầu danh sách"
           title="Lên đầu danh sách"
-          className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-elevated/95 hover:bg-moss text-ink hover:text-white border border-border shadow-[var(--shadow-card)] text-[11px] font-semibold transition-all duration-200 cursor-pointer backdrop-blur-xs"
+          className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-elevated/95 hover:bg-moss text-ink hover:text-white border border-border shadow-[var(--shadow-card)] text-[11px] font-semibold transition-colors duration-150 cursor-pointer "
         >
           <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">Đầu danh sách</span>
