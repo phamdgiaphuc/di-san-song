@@ -28,10 +28,17 @@ import {
   LoadMoreFooter,
   Modal,
   PageHeader,
-  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
+
+const QUEUE_UPDATED_EVENT = 'dss-admin-queue-updated';
+
+function notifyQueueUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(QUEUE_UPDATED_EVENT));
+  }
+}
 
 type TourFilter = 'all' | 'pending' | 'revision' | 'published' | 'suspended' | 'rejected';
 
@@ -249,6 +256,7 @@ export function ToursModerationTab() {
               : 'Xóa ngay tour bị từ chối kiểm duyệt.',
           }),
         });
+        notifyQueueUpdated();
         setMsg({
           ok: true,
           text: auto
@@ -352,6 +360,7 @@ export function ToursModerationTab() {
         method: 'POST',
         body: JSON.stringify({ action, notes: note || undefined }),
       });
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text:
@@ -393,6 +402,7 @@ export function ToursModerationTab() {
         method: 'PATCH',
         body: JSON.stringify({ action, notes: note || undefined }),
       });
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text:
@@ -447,6 +457,7 @@ export function ToursModerationTab() {
           reason: deleteReason.trim() || undefined,
         }),
       });
+      notifyQueueUpdated();
       const cancelled = Number(res.cancelled_bookings || 0);
       setMsg({
         ok: true,
@@ -489,7 +500,7 @@ export function ToursModerationTab() {
       <div className="rounded-xl border border-accent-border bg-accent-soft/45 p-4 text-xs space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-bold text-accent">
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Gợi ý rà soát AI (Admin tự quyết định)</span>
           </span>
           <span className={`px-2 py-0.5 rounded-full border font-semibold uppercase text-[10px] ${riskCls}`}>
@@ -526,21 +537,33 @@ export function ToursModerationTab() {
         {entries.length === 0 ? (
           <p className="text-ink-muted italic">Không có khác biệt trường dữ liệu nào được ghi nhận.</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {entries.map(([k, v]) => (
               <div
                 key={k}
-                className="p-3 rounded-xl bg-surface border border-border-warm space-y-1.5 break-words"
+                className="p-3 rounded-xl bg-surface border border-warning-border/80 space-y-2 break-words shadow-[var(--shadow-soft)]"
               >
-                <p className="font-bold text-accent text-[11px]">{FIELD_LABELS[k] || k}</p>
-                <p className="text-[11px] text-ink-muted">
-                  <span className="font-semibold text-ink-body">Bản hiện tại:</span>{' '}
-                  {formatFieldValue(k, tour.original_values?.[k])}
+                <p className="font-bold text-accent text-[11px] uppercase tracking-wide">
+                  {FIELD_LABELS[k] || k}
                 </p>
-                <p className="text-[11px] text-ink font-medium">
-                  <span className="font-semibold text-success-strong">Đề xuất mới:</span>{' '}
-                  {formatFieldValue(k, v)}
-                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-canvas border border-border-strong/60 p-2.5 space-y-1.5">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-neutral-soft text-neutral border border-border-strong/60 text-[10px] font-bold uppercase tracking-wider">
+                      Hiện tại
+                    </span>
+                    <p className="text-[11px] text-ink-body leading-relaxed break-words">
+                      {formatFieldValue(k, tour.original_values?.[k])}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-success-soft/70 border border-success-border p-2.5 space-y-1.5">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-soft text-success-strong border border-success-border text-[10px] font-bold uppercase tracking-wider">
+                      Đề xuất mới
+                    </span>
+                    <p className="text-[11px] text-ink font-semibold leading-relaxed break-words">
+                      {formatFieldValue(k, v)}
+                    </p>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -551,7 +574,7 @@ export function ToursModerationTab() {
             size="sm"
             disabled={isBusy}
             onClick={() => void handleRevision(tour, 'approve')}
-            leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+            leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             Chấp thuận cập nhật
           </Button>
@@ -560,7 +583,7 @@ export function ToursModerationTab() {
             size="sm"
             disabled={isBusy}
             onClick={() => void handleRevision(tour, 'reject')}
-            leftIcon={<XCircle className="w-3.5 h-3.5" />}
+            leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             Từ chối cập nhật (giữ bản cũ)
           </Button>
@@ -581,7 +604,7 @@ export function ToursModerationTab() {
             size="sm"
             onClick={() => void load()}
             disabled={loading}
-            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />}
           >
             Làm mới
           </Button>
@@ -611,8 +634,18 @@ export function ToursModerationTab() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm tên tour, làng nghề, nhóm nghề..."
             aria-label="Tìm kiếm tour trải nghiệm"
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
+            className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted focus:bg-surface"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </Card>
 
@@ -634,13 +667,7 @@ export function ToursModerationTab() {
           hint="Chọn nhóm trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <ScrollableArea
-          framed
-          tone="cream"
-          maxHeightClass="max-h-[62vh]"
-          ariaLabel="Danh sách tour cần kiểm duyệt"
-          contentClassName="space-y-3.5 p-0.5"
-        >
+        <div className="space-y-3.5">
           {filtered.map((t) => {
             const isBusy = busyTourId === t.id;
             const remainingSecs =
@@ -712,7 +739,7 @@ export function ToursModerationTab() {
                         variant="outline"
                         size="sm"
                         onClick={() => setDetailTourId(t.id)}
-                        leftIcon={<Eye className="w-3.5 h-3.5" />}
+                        leftIcon={<Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                       >
                         Xem
                       </Button>
@@ -725,7 +752,7 @@ export function ToursModerationTab() {
                           loading={aiLoadingId === t.id}
                           onClick={() => void handleAiReview(t)}
                           className="border-accent-border bg-accent-soft/60 text-accent hover:bg-accent-soft"
-                          leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                          leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           {aiLoadingId === t.id ? 'Đang rà soát...' : 'AI rà soát'}
                         </Button>
@@ -741,7 +768,7 @@ export function ToursModerationTab() {
                               size="sm"
                               disabled={isBusy}
                               onClick={() => void handleModerate(t, 'reject')}
-                              leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                              leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
                             >
                               Từ chối
                             </Button>
@@ -750,7 +777,7 @@ export function ToursModerationTab() {
                               size="sm"
                               disabled={isBusy}
                               onClick={() => void handleModerate(t, 'publish')}
-                              leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                              leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                             >
                               Duyệt
                             </Button>
@@ -764,7 +791,7 @@ export function ToursModerationTab() {
                           disabled={isBusy}
                           onClick={() => void handleModerate(t, 'suspend')}
                           className="border-warning-border bg-warning-soft text-warning-strong hover:bg-warning-soft"
-                          leftIcon={<PauseCircle className="w-3.5 h-3.5" />}
+                          leftIcon={<PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           Tạm đình chỉ
                         </Button>
@@ -776,7 +803,7 @@ export function ToursModerationTab() {
                           size="sm"
                           disabled={isBusy}
                           onClick={() => void handleModerate(t, 'reinstate')}
-                          leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                          leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           Khôi phục
                         </Button>
@@ -788,7 +815,7 @@ export function ToursModerationTab() {
                           size="sm"
                           disabled={isBusy}
                           onClick={() => void handleModerate(t, 'archive')}
-                          leftIcon={<Archive className="w-3.5 h-3.5" />}
+                          leftIcon={<Archive className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           Lưu trữ
                         </Button>
@@ -800,7 +827,7 @@ export function ToursModerationTab() {
                           size="sm"
                           disabled={isBusy}
                           onClick={() => void handleManualDeleteRejected(t)}
-                          leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          leftIcon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           Xóa ngay
                         </Button>
@@ -810,7 +837,7 @@ export function ToursModerationTab() {
                           size="sm"
                           disabled={isBusy}
                           onClick={() => openSubjectiveDelete(t)}
-                          leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          leftIcon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
                         >
                           Xóa
                         </Button>
@@ -822,7 +849,7 @@ export function ToursModerationTab() {
                 {t.status === 'rejected' && (
                   <div className="rounded-xl border border-danger-border bg-danger-soft p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-danger">
                     <span className="inline-flex items-center gap-2 font-semibold">
-                      <Clock className="w-4 h-4 shrink-0" />
+                      <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
                         Tour bị từ chối · Tự động xóa sau{' '}
                         <strong className="font-mono text-sm tabular-nums">
@@ -839,7 +866,7 @@ export function ToursModerationTab() {
               </Card>
             );
           })}
-        </ScrollableArea>
+        </div>
       )}
       {!loading && !error && (
         <LoadMoreFooter
@@ -874,7 +901,7 @@ export function ToursModerationTab() {
                   loading={aiLoadingId === detailTour.id}
                   onClick={() => void handleAiReview(detailTour)}
                   className="border-accent-border bg-accent-soft/60 text-accent"
-                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
                 >
                   AI rà soát
                 </Button>
@@ -887,7 +914,7 @@ export function ToursModerationTab() {
                       size="sm"
                       disabled={busyTourId === detailTour.id}
                       onClick={() => void handleModerate(detailTour, 'reject')}
-                      leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                      leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
                     >
                       Từ chối
                     </Button>
@@ -896,7 +923,7 @@ export function ToursModerationTab() {
                       size="sm"
                       disabled={busyTourId === detailTour.id}
                       onClick={() => void handleModerate(detailTour, 'publish')}
-                      leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                      leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                     >
                       Duyệt xuất bản
                     </Button>
@@ -958,7 +985,7 @@ export function ToursModerationTab() {
             {(detailTour.addons || []).length > 0 && (
               <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-gold" />
+                  <Tag className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
                   Dịch vụ bổ sung (Add-ons)
                 </p>
                 <div className="space-y-1.5">
@@ -1047,7 +1074,7 @@ export function ToursModerationTab() {
           >
             <div className="bg-danger-strong text-white px-5 py-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5" />
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
                 <h3 className="font-display font-bold text-base">Xác nhận xóa tour</h3>
               </div>
               <button
@@ -1057,7 +1084,7 @@ export function ToursModerationTab() {
                 aria-label="Đóng hộp thoại xóa"
                 className="p-1 text-white/80 hover:text-white cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 

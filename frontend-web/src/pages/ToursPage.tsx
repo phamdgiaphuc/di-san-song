@@ -23,7 +23,6 @@ import {
   ErrorState,
   FilterTabs,
   HorizontalScrollArea,
-  ScrollableArea,
   SkeletonState,
   StatusBadge,
 } from '../components/ui/DesignSystem';
@@ -40,6 +39,23 @@ type SortOption =
   | 'duration_asc'
   | 'rating_desc';
 
+type PriceRange = 'all' | 'under300' | 'mid' | 'over600';
+
+const PRICE_RANGES: Array<{ id: PriceRange; label: string }> = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'under300', label: '≤ 300k' },
+  { id: 'mid', label: '300k – 600k' },
+  { id: 'over600', label: '> 600k' },
+];
+
+const SORT_LABELS: Record<SortOption, string> = {
+  default: 'Đề xuất',
+  price_asc: 'Giá thấp đến cao',
+  price_desc: 'Giá cao đến thấp',
+  duration_asc: 'Thời lượng ngắn đến dài',
+  rating_desc: 'Đánh giá cao nhất',
+};
+
 export function ToursPage({
   initialQuery = '',
   initialCraft = 'Tất cả',
@@ -55,6 +71,7 @@ export function ToursPage({
     initialCraft
   );
   const [sortBy, setSortBy] = useState<SortOption>('default');
+  const [priceRange, setPriceRange] = useState<PriceRange>('all');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [scrollLayout, setScrollLayout] = useState<'vertical' | 'horizontal'>('vertical');
   const [aiOrderedIds, setAiOrderedIds] = useState<string[] | null>(null);
@@ -160,6 +177,18 @@ export function ToursPage({
       if (onlyAvailable && (openSeatsByTour.get(tour.id) || 0) <= 0) {
         return false;
       }
+      if (priceRange === 'under300' && tour.pricePerPerson > 300000) {
+        return false;
+      }
+      if (
+        priceRange === 'mid' &&
+        (tour.pricePerPerson <= 300000 || tour.pricePerPerson > 600000)
+      ) {
+        return false;
+      }
+      if (priceRange === 'over600' && tour.pricePerPerson <= 600000) {
+        return false;
+      }
       if (aiOrderedIds !== null) {
         return aiOrderedIds.includes(tour.id);
       }
@@ -199,6 +228,7 @@ export function ToursPage({
     query,
     selectedCraft,
     onlyAvailable,
+    priceRange,
     openSeatsByTour,
     sortBy,
     avgRatingByTour,
@@ -206,17 +236,86 @@ export function ToursPage({
   ]);
 
   const hasFilters =
-    query.trim() !== '' || selectedCraft !== 'Tất cả' || onlyAvailable || sortBy !== 'default';
+    query.trim() !== '' ||
+    selectedCraft !== 'Tất cả' ||
+    onlyAvailable ||
+    priceRange !== 'all' ||
+    sortBy !== 'default' ||
+    aiOrderedIds !== null;
 
   const resetFilters = () => {
     setQuery('');
     setSelectedCraft('Tất cả');
     setOnlyAvailable(false);
+    setPriceRange('all');
     setSortBy('default');
     setAiOrderedIds(null);
     setAiMode(null);
     setAiError(null);
   };
+
+  const activePriceLabel =
+    priceRange !== 'all'
+      ? PRICE_RANGES.find((p) => p.id === priceRange)?.label
+      : undefined;
+
+  const activeFilterChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+  if (query.trim() !== '') {
+    activeFilterChips.push({
+      key: 'query',
+      label: `Từ khóa: “${query.trim()}”`,
+      onRemove: () => {
+        setQuery('');
+        setAiOrderedIds(null);
+        setAiMode(null);
+        setAiError(null);
+      },
+    });
+  }
+  if (selectedCraft !== 'Tất cả') {
+    activeFilterChips.push({
+      key: 'craft',
+      label: `Nghề: ${selectedCraft}`,
+      onRemove: () => {
+        setSelectedCraft('Tất cả');
+        if (aiOrderedIds !== null) {
+          setAiOrderedIds(null);
+          setAiMode(null);
+        }
+      },
+    });
+  }
+  if (activePriceLabel) {
+    activeFilterChips.push({
+      key: 'price',
+      label: `Giá: ${activePriceLabel}`,
+      onRemove: () => setPriceRange('all'),
+    });
+  }
+  if (onlyAvailable) {
+    activeFilterChips.push({
+      key: 'available',
+      label: 'Còn suất mở đặt',
+      onRemove: () => setOnlyAvailable(false),
+    });
+  }
+  if (sortBy !== 'default') {
+    activeFilterChips.push({
+      key: 'sort',
+      label: `Sắp xếp: ${SORT_LABELS[sortBy]}`,
+      onRemove: () => setSortBy('default'),
+    });
+  }
+  if (aiOrderedIds !== null) {
+    activeFilterChips.push({
+      key: 'ai',
+      label: aiMode === 'semantic' ? 'AI: Tìm theo ngữ nghĩa' : 'AI: Tìm theo từ khóa',
+      onRemove: () => {
+        setAiOrderedIds(null);
+        setAiMode(null);
+      },
+    });
+  }
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
@@ -340,17 +439,37 @@ export function ToursPage({
               </select>
             </div>
 
-            {hasFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-                onClick={resetFilters}
-                className="h-11"
-              >
-                Xóa lọc
-              </Button>
-            )}
+          </div>
+        </div>
+
+        {/* Quick Price Range Filter Chips */}
+        <div className="relative mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+            Khoảng giá
+          </span>
+          <div
+            role="group"
+            aria-label="Lọc theo khoảng giá"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {PRICE_RANGES.map((range) => {
+              const active = priceRange === range.id;
+              return (
+                <button
+                  key={range.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPriceRange(range.id)}
+                  className={`min-h-9 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                    active
+                      ? 'border-accent bg-accent text-white shadow-2xs'
+                      : 'border-border-warm bg-canvas text-ink-body hover:border-accent hover:text-accent'
+                  }`}
+                >
+                  {range.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -425,6 +544,39 @@ export function ToursPage({
         </div>
       </div>
 
+      {/* Active Filter Summary Chips */}
+      {hasFilters && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-border-warm bg-surface/75 px-3.5 py-2.5 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+            Đang lọc:
+          </span>
+          {activeFilterChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-accent-soft border border-accent-border/70 text-[11px] font-semibold text-accent"
+            >
+              <span className="max-w-[220px] truncate">{chip.label}</span>
+              <button
+                type="button"
+                onClick={chip.onRemove}
+                aria-label={`Bỏ lọc ${chip.label}`}
+                className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-accent hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold text-ink-body hover:text-accent hover:bg-accent-soft transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <span>Xóa tất cả bộ lọc</span>
+          </button>
+        </div>
+      )}
+
       {/* Error State */}
       {error && !loading && activeTours.length === 0 ? (
         <div className="mt-8">
@@ -479,27 +631,18 @@ export function ToursPage({
           </HorizontalScrollArea>
         </div>
       ) : (
-        <ScrollableArea
-          framed
-          tone="cream"
-          maxHeightClass="max-h-[74vh]"
-          ariaLabel="Danh sách trải nghiệm cuộn dọc"
-          className="mt-5"
-          contentClassName="p-1"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 stagger">
-            {filteredTours.map((tour) => (
-              <TourCard
-                key={tour.id}
-                tour={tour}
-                provider={data.providers.find((p) => p.id === tour.providerId)}
-                reviews={data.reviews}
-                slots={data.slots}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </div>
-        </ScrollableArea>
+        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 stagger">
+          {filteredTours.map((tour) => (
+            <TourCard
+              key={tour.id}
+              tour={tour}
+              provider={providerById.get(tour.providerId)}
+              reviews={data.reviews}
+              slots={data.slots}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

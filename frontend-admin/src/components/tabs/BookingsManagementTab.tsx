@@ -21,10 +21,17 @@ import {
   LoadMoreFooter,
   Modal,
   PageHeader,
-  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
+
+const QUEUE_UPDATED_EVENT = 'dss-admin-queue-updated';
+
+function notifyQueueUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(QUEUE_UPDATED_EVENT));
+  }
+}
 
 const CANCEL_REASON_LABEL: Record<string, string> = {
   customer: 'Khách hủy',
@@ -241,6 +248,7 @@ export function BookingsManagementTab() {
           note: confirmNote.trim() || 'Super Admin đối soát chuyển khoản thành công',
         }),
       });
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text: `Đã xác nhận thanh toán đơn ${confirmTarget.code} và phát hành mã QR check-in ES256.`,
@@ -268,6 +276,7 @@ export function BookingsManagementTab() {
         method: 'POST',
         body: JSON.stringify({ older_than_hours: 0 }),
       });
+      notifyQueueUpdated();
       setCleanupModalOpen(false);
       setMsg({
         ok: true,
@@ -297,6 +306,7 @@ export function BookingsManagementTab() {
         });
         return;
       }
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text: `Đã chạy job định kỳ: thu hồi ${res.expired_holds ?? 0} đơn quá hạn giữ chỗ, dọn ${res.unpaid_bookings_cleaned ?? 0} đơn chưa TT cũ, xử lý ${res.refunds_processed ?? 0} hoàn tiền.`,
@@ -354,7 +364,9 @@ export function BookingsManagementTab() {
               loading={busyKey === 'sweeper'}
               disabled={busyKey !== null}
               leftIcon={
-                busyKey !== 'sweeper' ? <RefreshCw className="w-3.5 h-3.5 text-moss" /> : undefined
+                busyKey !== 'sweeper' ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
+                ) : undefined
               }
               onClick={handleRunSweeper}
             >
@@ -365,7 +377,11 @@ export function BookingsManagementTab() {
               size="sm"
               loading={busyKey === 'cleanup'}
               disabled={busyKey !== null || cleanableCount === 0}
-              leftIcon={busyKey !== 'cleanup' ? <Trash2 className="w-3.5 h-3.5" /> : undefined}
+              leftIcon={
+                busyKey !== 'cleanup' ? (
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : undefined
+              }
               onClick={() => setCleanupModalOpen(true)}
             >
               {`Dọn đơn hết hạn / chưa TT (${cleanableCount})`}
@@ -400,6 +416,7 @@ export function BookingsManagementTab() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm mã DSS-XXXXXX, khách hàng, SĐT, tour..."
+              aria-label="Tìm kiếm đơn đặt theo mã, khách hàng, SĐT hoặc tour"
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas/80 border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted focus:bg-surface"
             />
             {search && (
@@ -409,7 +426,7 @@ export function BookingsManagementTab() {
                 aria-label="Xóa từ khóa tìm kiếm"
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -515,7 +532,7 @@ export function BookingsManagementTab() {
                         variant="moss"
                         size="sm"
                         disabled={busyKey === b.id}
-                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                         onClick={() => openConfirmModal(b)}
                       >
                         Xác nhận thanh toán
@@ -538,14 +555,7 @@ export function BookingsManagementTab() {
           </div>
 
           {/* Mobile Card List (< md) — Zero horizontal overflow at 375px */}
-          <ScrollableArea
-            framed
-            tone="cream"
-            maxHeightClass="max-h-[65vh]"
-            ariaLabel="Danh sách đơn đặt trải nghiệm"
-            className="md:hidden"
-            contentClassName="space-y-3 p-0.5"
-          >
+          <div className="md:hidden space-y-3">
             {filteredBookings.map((b) => (
               <div
                 key={b.id}
@@ -591,7 +601,7 @@ export function BookingsManagementTab() {
                     variant="moss"
                     size="sm"
                     disabled={busyKey === b.id}
-                    leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                    leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                     onClick={() => openConfirmModal(b)}
                     className="w-full"
                   >
@@ -606,7 +616,7 @@ export function BookingsManagementTab() {
                 )}
               </div>
             ))}
-          </ScrollableArea>
+          </div>
           <LoadMoreFooter
             loaded={bookings.length}
             total={total}
@@ -645,7 +655,7 @@ export function BookingsManagementTab() {
               variant="moss"
               size="sm"
               loading={Boolean(confirmTarget && busyKey === confirmTarget.id)}
-              leftIcon={<CheckCircle2 className="w-4 h-4" />}
+              leftIcon={<CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
             >
               Xác nhận thanh toán
             </Button>
@@ -729,7 +739,7 @@ export function BookingsManagementTab() {
               variant="danger"
               size="sm"
               loading={busyKey === 'cleanup'}
-              leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+              leftIcon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
               onClick={handleCleanupUnpaid}
             >
               Xác nhận dọn dẹp

@@ -66,6 +66,59 @@ function FacebookMark() {
   );
 }
 
+function getPasswordStrength(pw: string): {
+  score: number;
+  label: string;
+  barClass: string;
+  textClass: string;
+} {
+  if (!pw) {
+    return {
+      score: 0,
+      label: 'Yếu',
+      barClass: 'bg-danger-strong',
+      textClass: 'text-danger',
+    };
+  }
+  const checks = [
+    pw.length >= 8,
+    /[a-z]/.test(pw) && /[A-Z]/.test(pw),
+    /\d/.test(pw),
+    /[^A-Za-z0-9]/.test(pw),
+  ];
+  const score = checks.filter(Boolean).length;
+  if (score <= 1) {
+    return {
+      score,
+      label: 'Yếu',
+      barClass: 'bg-danger-strong',
+      textClass: 'text-danger',
+    };
+  }
+  if (score === 2) {
+    return {
+      score,
+      label: 'Trung bình',
+      barClass: 'bg-warning-strong',
+      textClass: 'text-warning-strong',
+    };
+  }
+  if (score === 3) {
+    return {
+      score,
+      label: 'Khá',
+      barClass: 'bg-gold-bright',
+      textClass: 'text-gold',
+    };
+  }
+  return {
+    score: 4,
+    label: 'Mạnh',
+    barClass: 'bg-moss',
+    textClass: 'text-moss',
+  };
+}
+
 export function AuthPage({
   initialTab = 'login',
   initialRole = 'customer',
@@ -106,6 +159,9 @@ export function AuthPage({
   const [signupError, setSignupError] = useState<string | null>(null);
 
   const activeFocusRole: UserRole = tab === 'signup' ? signupRole : loginRoleFocus;
+  const pwStrength = getPasswordStrength(password);
+  const pwStrengthFilled =
+    password.length > 0 ? Math.max(1, pwStrength.score) : 0;
 
   const resolveRedirect = (role: UserRole, defaultTarget: string) => {
     if (
@@ -431,6 +487,8 @@ export function AuthPage({
                         type="text"
                         required
                         autoComplete="username"
+                        aria-invalid={Boolean(loginError)}
+                        aria-describedby={loginError ? 'login-error' : undefined}
                         value={loginPhone}
                         onChange={(e) => setLoginPhone(e.target.value)}
                         placeholder="0901 234 567 hoặc email..."
@@ -462,6 +520,8 @@ export function AuthPage({
                         type={showLoginPw ? 'text' : 'password'}
                         required
                         autoComplete="current-password"
+                        aria-invalid={Boolean(loginError)}
+                        aria-describedby={loginError ? 'login-error' : undefined}
                         value={loginPassword}
                         onChange={(e) => setLoginPassword(e.target.value)}
                         placeholder="Nhập mật khẩu của bạn"
@@ -480,6 +540,7 @@ export function AuthPage({
 
                   {loginError && (
                     <p
+                      id="login-error"
                       role="alert"
                       className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
                     >
@@ -611,6 +672,9 @@ export function AuthPage({
                       id="signup-name"
                       type="text"
                       required
+                      autoComplete="name"
+                      aria-invalid={Boolean(signupError)}
+                      aria-describedby={signupError ? 'signup-error' : undefined}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={signupRole === 'provider' ? 'VD: Lò gốm cổ Chu Đậu' : 'Nguyễn Văn A'}
@@ -640,6 +704,9 @@ export function AuthPage({
                           id="signup-artisan"
                           type="text"
                           required
+                          autoComplete="name"
+                          aria-invalid={Boolean(signupError)}
+                          aria-describedby={signupError ? 'signup-error' : undefined}
                           value={artisanName}
                           onChange={(e) => setArtisanName(e.target.value)}
                           placeholder="Nghệ nhân Trần Văn B"
@@ -657,6 +724,9 @@ export function AuthPage({
                           id="signup-address"
                           type="text"
                           required
+                          autoComplete="street-address"
+                          aria-invalid={Boolean(signupError)}
+                          aria-describedby={signupError ? 'signup-error' : undefined}
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
                           placeholder="Thôn Chu Đậu, Nam Sách, Hải Dương"
@@ -671,6 +741,9 @@ export function AuthPage({
                       id="signup-phone"
                       type="tel"
                       required
+                      autoComplete="tel"
+                      aria-invalid={Boolean(signupError)}
+                      aria-describedby={signupError ? 'signup-error' : undefined}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="0912 345 678"
@@ -687,6 +760,9 @@ export function AuthPage({
                       <input
                         id="signup-email"
                         type="email"
+                        autoComplete="email"
+                        aria-invalid={Boolean(signupError)}
+                        aria-describedby={signupError ? 'signup-error' : undefined}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="ten@example.vn"
@@ -714,6 +790,9 @@ export function AuthPage({
                       type="text"
                       inputMode="numeric"
                       maxLength={20}
+                      autoComplete="off"
+                      aria-invalid={Boolean(signupError)}
+                      aria-describedby={signupError ? 'signup-error' : undefined}
                       value={cccd}
                       onChange={(e) => setCccd(e.target.value)}
                       placeholder="VD: 001201012345 (nhập đúng 12 chữ số)"
@@ -738,6 +817,8 @@ export function AuthPage({
                         required
                         minLength={8}
                         autoComplete="new-password"
+                        aria-invalid={Boolean(signupError)}
+                        aria-describedby={signupError ? 'signup-error' : undefined}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Tạo mật khẩu bảo mật"
@@ -752,11 +833,37 @@ export function AuthPage({
                         {showSignupPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
+                    <div className="mt-2 flex items-center gap-2.5">
+                      <div
+                        role="meter"
+                        aria-label="Độ mạnh mật khẩu"
+                        aria-valuemin={0}
+                        aria-valuemax={4}
+                        aria-valuenow={pwStrength.score}
+                        className="flex-1 grid grid-cols-4 gap-1"
+                      >
+                        {[0, 1, 2, 3].map((i) => (
+                          <span
+                            key={i}
+                            className={`h-1.5 rounded-full transition-colors ${
+                              i < pwStrengthFilled ? pwStrength.barClass : 'bg-surface-muted'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <span
+                        aria-live="polite"
+                        className={`text-[11px] font-semibold shrink-0 min-w-[64px] text-right ${pwStrength.textClass}`}
+                      >
+                        {pwStrength.label}
+                      </span>
+                    </div>
                   </FormField>
                 </div>
 
                 {signupError && (
                   <p
+                    id="signup-error"
                     role="alert"
                     className="text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-2.5 rounded-xl"
                   >

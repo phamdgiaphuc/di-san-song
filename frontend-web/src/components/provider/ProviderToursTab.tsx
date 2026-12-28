@@ -35,7 +35,9 @@ import {
 } from '../../utils/workflow';
 import { CraftImage } from '../HeritageVisuals';
 import { RecurringSlotForm } from './RecurringSlotForm';
-import { Modal, ScrollableArea } from '../ui/DesignSystem';
+import { FilterTabs, Modal, ScrollableArea, StatusBadge } from '../ui/DesignSystem';
+
+type SlotStatusFilter = 'all' | 'upcoming' | 'past';
 
 const WEEKDAY_SHORT: Record<number, string> = {
   0: 'CN',
@@ -131,6 +133,7 @@ export function ProviderToursTab({
   const [rescheduleCapacity, setRescheduleCapacity] = useState('');
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [reschedulingSlot, setReschedulingSlot] = useState(false);
+  const [slotFilter, setSlotFilter] = useState<SlotStatusFilter>('all');
 
   const savingTourRef = useRef(false);
   const creatingSlotRef = useRef(false);
@@ -169,6 +172,26 @@ export function ProviderToursTab({
 
   const editingTour = editingTourId ? tours.find((t) => t.id === editingTourId) || null : null;
   const isProviderApproved = currentProvider?.verificationStatus === 'approved';
+
+  const slotStatusCounts = useMemo(() => {
+    const nowDate = new Date(nowMs);
+    let upcoming = 0;
+    let past = 0;
+    for (const s of slots) {
+      if (isSlotExpired(s, nowDate)) past += 1;
+      else upcoming += 1;
+    }
+    return { all: slots.length, upcoming, past };
+  }, [slots, nowMs]);
+
+  const filteredSlots = useMemo(() => {
+    if (slotFilter === 'all') return slots;
+    const nowDate = new Date(nowMs);
+    return slots.filter((s) => {
+      const expired = isSlotExpired(s, nowDate);
+      return slotFilter === 'past' ? expired : !expired;
+    });
+  }, [slots, slotFilter, nowMs]);
 
   const startCreate = () => {
     setEditingTourId(null);
@@ -737,6 +760,16 @@ export function ProviderToursTab({
                 placeholder="250000"
                 className="w-full h-11 px-3 rounded-xl bg-canvas border border-border font-mono text-sm text-ink"
               />
+              {Number.isFinite(Number(price)) && Number(price) > 0 ? (
+                <p
+                  className="mt-1 text-[11px] font-mono font-semibold text-moss tabular-nums"
+                  aria-live="polite"
+                >
+                  = {formatVND(Number(price))} / khách
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-ink-muted">Nhập giá hiển thị theo VND.</p>
+              )}
             </div>
 
             <div>
@@ -841,14 +874,7 @@ export function ProviderToursTab({
       )}
 
       {/* Tours Grid */}
-      <ScrollableArea
-        framed
-        tone="cream"
-        maxHeightClass="max-h-[540px]"
-        ariaLabel="Danh mục trải nghiệm tại xưởng"
-        contentClassName="p-0.5"
-      >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {tours.map((t) => {
           const badge = TOUR_STATUS_BADGE[t.status];
           return (
@@ -949,8 +975,7 @@ export function ProviderToursTab({
             </div>
           );
         })}
-        </div>
-      </ScrollableArea>
+      </div>
 
       {/* Slots Schedule Management */}
       <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-5 shadow-[var(--shadow-soft)]">
@@ -1065,137 +1090,180 @@ export function ProviderToursTab({
           </p>
         )}
 
+        <FilterTabs<SlotStatusFilter>
+          items={[
+            { id: 'all', label: 'Tất cả', count: slotStatusCounts.all },
+            { id: 'upcoming', label: 'Sắp mở', count: slotStatusCounts.upcoming },
+            { id: 'past', label: 'Đã qua', count: slotStatusCounts.past },
+          ]}
+          value={slotFilter}
+          onChange={setSlotFilter}
+          variant="moss"
+          tone="surface"
+          ariaLabel="Lọc lịch mở xưởng theo thời gian"
+        />
+
         <ScrollableArea
           maxHeightClass="max-h-[440px]"
           tone="surface"
           ariaLabel="Danh sách lịch mở xưởng"
         >
-          <div className="divide-y divide-border-warm/70 text-xs">
-            {slots.map((s) => {
-              const nowDate = new Date(nowMs);
-              const tour = tours.find((t) => t.id === s.tourId);
-              const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
-              const durationMin = tour?.durationMinutes ?? 120;
-              const expired = isSlotExpired(s, nowDate);
-              const completed = isSlotCompleted(s, nowDate, durationMin);
-              const tourAllowsSlotEdit =
-                !tour ||
-                (tour.status !== 'archived' &&
-                  tour.status !== 'suspended' &&
-                  tour.status !== 'rejected' &&
-                  tour.status !== 'deleted');
-              const canEditExpired =
-                tourAllowsSlotEdit && canProviderEditExpiredSlot(s, nowDate, durationMin);
-              const canLock = canProviderToggleSlotLock(s, nowDate);
-              return (
-                <div
-                  key={s.id}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-ink">{tour?.title}</span>
-                      {s.status === 'cancelled' ? (
-                        <span className="px-2 py-0.5 rounded-full bg-danger-soft text-danger text-[10px] font-bold">
-                          Đã hủy
+          {filteredSlots.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-canvas py-8 text-center text-xs text-ink-muted">
+              Không có suất nào trong nhóm này.
+            </div>
+          ) : (
+            <div className="space-y-2.5 text-xs">
+              {filteredSlots.map((s) => {
+                const nowDate = new Date(nowMs);
+                const tour = tours.find((t) => t.id === s.tourId);
+                const fillPct = Math.min(100, Math.round((s.bookedSeats / Math.max(1, s.capacity)) * 100));
+                const remainingSeats = Math.max(0, s.capacity - s.bookedSeats);
+                const durationMin = tour?.durationMinutes ?? 120;
+                const expired = isSlotExpired(s, nowDate);
+                const completed = isSlotCompleted(s, nowDate, durationMin);
+                const tourAllowsSlotEdit =
+                  !tour ||
+                  (tour.status !== 'archived' &&
+                    tour.status !== 'suspended' &&
+                    tour.status !== 'rejected' &&
+                    tour.status !== 'deleted');
+                const canEditExpired =
+                  tourAllowsSlotEdit && canProviderEditExpiredSlot(s, nowDate, durationMin);
+                const canLock = canProviderToggleSlotLock(s, nowDate);
+                return (
+                  <div
+                    key={s.id}
+                    className="rounded-2xl border border-border-warm bg-canvas p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-border-strong/80 transition-colors"
+                  >
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-sm text-ink">{tour?.title}</span>
+                        {s.status === 'cancelled' ? (
+                          <StatusBadge tone="danger">Đã hủy</StatusBadge>
+                        ) : completed ? (
+                          <StatusBadge tone="success">Đã hoàn thành</StatusBadge>
+                        ) : expired && s.bookedSeats === 0 ? (
+                          <StatusBadge tone="crimson">Hết hạn · Chưa có khách</StatusBadge>
+                        ) : expired ? (
+                          <StatusBadge tone="neutral">Đã bắt đầu</StatusBadge>
+                        ) : s.isLocked ? (
+                          <StatusBadge tone="warning">Tạm khóa</StatusBadge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-muted">
+                        <span className="font-mono">
+                          {formatSlotDate(s.date)} · {s.startTime}
                         </span>
-                      ) : completed ? (
-                        <span className="px-2 py-0.5 rounded-full bg-success-soft text-success-strong border border-success-border text-[10px] font-bold">
-                          Đã hoàn thành
+                        <span className="font-mono font-semibold text-ink tabular-nums">
+                          Đã đặt {s.bookedSeats}/{s.capacity}
                         </span>
-                      ) : expired && s.bookedSeats === 0 ? (
-                        <span className="px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border text-[10px] font-bold">
-                          Hết hạn · Chưa có khách
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            remainingSeats === 0 ? 'text-danger' : 'text-moss'
+                          }`}
+                        >
+                          {remainingSeats === 0 ? 'Hết chỗ' : `Còn ${remainingSeats} chỗ`}
                         </span>
-                      ) : expired ? (
-                        <span className="px-2 py-0.5 rounded-full bg-parchment text-ink-muted text-[10px] font-bold">
-                          Đã bắt đầu
-                        </span>
-                      ) : s.isLocked ? (
-                        <span className="px-2 py-0.5 rounded-full bg-warning-soft text-warning-strong text-[10px] font-bold">
-                          Tạm khóa
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-3 text-ink-muted">
-                      <span className="font-mono">
-                        {formatSlotDate(s.date)} · {s.startTime}
-                      </span>
-                      <span className="font-mono font-semibold text-ink">
-                        Đã đặt {s.bookedSeats}/{s.capacity}
-                      </span>
-                      <div className="w-20 h-1.5 rounded-full bg-surface-muted overflow-hidden hidden sm:block">
+                      </div>
+                      <div className="flex items-center gap-2 max-w-xs">
                         <div
-                          className="h-full rounded-full bg-moss"
-                          style={{ width: `${fillPct}%` }}
-                        />
+                          className="h-2 flex-1 rounded-full bg-surface-muted overflow-hidden border border-border-warm"
+                          role="progressbar"
+                          aria-valuenow={fillPct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`Tỷ lệ lấp đầy suất ${s.startTime}: ${s.bookedSeats}/${s.capacity} chỗ`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              fillPct >= 100 ? 'bg-accent' : 'bg-moss'
+                            }`}
+                            style={{ width: `${fillPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-mono text-ink-muted tabular-nums">
+                          {fillPct}%
+                        </span>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {canEditExpired ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={
-                            busyActionId === `slot-${s.id}` ||
-                            s.capacity <= Math.max(1, s.bookedSeats)
-                          }
-                          onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
-                          className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
-                        >
-                          -1 chỗ
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            busyActionId === `slot-${s.id}` ||
-                            s.capacity >= (tour ? tour.maxCapacity : 100)
-                          }
-                          onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
-                          className="px-2.5 min-h-9 py-1 rounded-lg border border-border bg-canvas hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
-                        >
-                          +1 chỗ
-                        </button>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {canEditExpired ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={
+                              busyActionId === `slot-${s.id}` ||
+                              s.capacity <= Math.max(1, s.bookedSeats)
+                            }
+                            onClick={() => void handleUpdateSlotCapacity(s.id, -1)}
+                            aria-label={`Giảm 1 chỗ suất ${s.startTime} ngày ${s.date}`}
+                            className="px-2.5 min-h-[40px] py-1 rounded-lg border border-border bg-surface hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
+                          >
+                            -1 chỗ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              busyActionId === `slot-${s.id}` ||
+                              s.capacity >= (tour ? tour.maxCapacity : 100)
+                            }
+                            onClick={() => void handleUpdateSlotCapacity(s.id, 1)}
+                            aria-label={`Tăng 1 chỗ suất ${s.startTime} ngày ${s.date}`}
+                            className="px-2.5 min-h-[40px] py-1 rounded-lg border border-border bg-surface hover:border-accent disabled:opacity-50 font-mono cursor-pointer"
+                          >
+                            +1 chỗ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyActionId === `slot-${s.id}`}
+                            onClick={() => openRescheduleModal(s)}
+                            aria-label={`Dời lịch suất ${s.startTime} ngày ${s.date}`}
+                            className="inline-flex items-center gap-1.5 px-3 min-h-[40px] py-1 rounded-lg border border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Dời lịch</span>
+                          </button>
+                        </>
+                      ) : canLock ? (
                         <button
                           type="button"
                           disabled={busyActionId === `slot-${s.id}`}
-                          onClick={() => openRescheduleModal(s)}
-                          className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-lg border border-accent-border bg-accent-soft text-accent hover:bg-accent hover:text-white text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                          onClick={() => void handleToggleSlotLocked(s.id)}
+                          aria-label={
+                            s.isLocked
+                              ? `Mở lại nhận khách cho suất ${s.startTime} ngày ${s.date}`
+                              : `Khóa suất ${s.startTime} ngày ${s.date}`
+                          }
+                          className={`inline-flex items-center gap-1 px-3 min-h-[40px] py-1 rounded-lg border text-xs font-medium disabled:opacity-50 cursor-pointer ${
+                            s.isLocked
+                              ? 'border-success-border bg-success-soft text-success-strong'
+                              : 'border-border bg-surface text-ink hover:border-accent'
+                          }`}
                         >
-                          <CalendarClock className="w-3.5 h-3.5" />
-                          <span>Dời lịch</span>
+                          {s.isLocked ? (
+                            <Unlock className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Lock className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
                         </button>
-                      </>
-                    ) : canLock ? (
-                      <button
-                        type="button"
-                        disabled={busyActionId === `slot-${s.id}`}
-                        onClick={() => void handleToggleSlotLocked(s.id)}
-                        className={`inline-flex items-center gap-1 px-3 min-h-9 py-1 rounded-lg border text-xs font-medium disabled:opacity-50 cursor-pointer ${
-                          s.isLocked
-                            ? 'border-success-border bg-success-soft text-success-strong'
-                            : 'border-border bg-canvas text-ink hover:border-accent'
-                        }`}
-                      >
-                        {s.isLocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                        <span>{s.isLocked ? 'Mở nhận khách' : 'Khóa suất'}</span>
-                      </button>
-                    ) : (
-                      <span className="px-2.5 py-1.5 rounded-lg bg-canvas border border-border-warm text-[11px] font-medium text-ink-muted">
-                        {s.status === 'cancelled'
-                          ? 'Suất đã hủy'
-                          : !tourAllowsSlotEdit
-                            ? 'Tour không khả dụng'
-                            : 'Đã có khách · Không thể sửa'}
-                      </span>
-                    )}
+                      ) : (
+                        <span className="px-2.5 py-1.5 rounded-lg bg-surface border border-border-warm text-[11px] font-medium text-ink-muted">
+                          {s.status === 'cancelled'
+                            ? 'Suất đã hủy'
+                            : !tourAllowsSlotEdit
+                              ? 'Tour không khả dụng'
+                              : 'Đã có khách · Không thể sửa'}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </ScrollableArea>
       </div>
 

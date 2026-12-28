@@ -1,5 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { CheckCircle2, QrCode, Search, ShieldCheck, Stamp } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  QrCode,
+  Search,
+  ShieldCheck,
+  Stamp,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Booking, CraftDeliveryStatus, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND } from '../../utils/business';
@@ -13,9 +22,31 @@ import {
 import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
 import { QrCameraScannerButton } from './QrCameraScannerButton';
 import { SessionCheckInPanel } from './SessionCheckInPanel';
-import { FilterTabs, ScrollableArea } from '../ui/DesignSystem';
+import { FilterTabs, StatusBadge, type BadgeTone } from '../ui/DesignSystem';
 
 type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending' | 'closed';
+
+const BOOKING_BADGE_TONE: Record<Booking['status'], BadgeTone> = {
+  pending: 'warning',
+  confirmed: 'moss',
+  checked_in: 'info',
+  completed: 'success',
+  cancelled: 'neutral',
+  expired: 'danger',
+  no_show: 'neutral',
+  refunded: 'info',
+};
+
+const PAYMENT_BADGE_TONE: Record<Booking['paymentStatus'], BadgeTone> = {
+  unpaid: 'neutral',
+  paid: 'success',
+  non_refundable: 'warning',
+  refund_pending: 'warning',
+  partially_refunded: 'info',
+  refunded: 'info',
+  refund_failed: 'danger',
+  refund_rejected: 'danger',
+};
 
 export function ProviderBookingsTab({
   bookings,
@@ -34,6 +65,32 @@ export function ProviderBookingsTab({
   const busyActionRef = useRef(false);
   const qrInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const handleCopyCode = async (code: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+    } catch {
+      // clipboard may be unavailable; still confirm the click feedback
+    }
+    setCopiedCode(code);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedCode((cur) => (cur === code ? null : cur));
+    }, 1800);
+  };
 
   const extractBookingIdOrCodeFromQrOrRaw = (val: string): string => {
     const parts = val.split('.');
@@ -142,7 +199,10 @@ export function ProviderBookingsTab({
       <div className="rounded-3xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-card)]">
         <div className="bg-sidebar text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-gold-bright shrink-0">
+            <span
+              className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-gold-bright shrink-0"
+              aria-hidden="true"
+            >
               <QrCode className="w-5 h-5" />
             </span>
             <div>
@@ -155,12 +215,51 @@ export function ProviderBookingsTab({
             </div>
           </div>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 font-mono text-[11px] text-gold-bright">
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             ECDSA P-256
           </span>
         </div>
 
         <div className="p-5 sm:p-6 space-y-4">
+          {/* 2-Step Visual Workflow Strip */}
+          <ol
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+            aria-label="Quy trình check-in QR gồm 2 bước"
+          >
+            <li className="rounded-xl border border-accent-border bg-accent-soft/60 px-3.5 py-2.5 flex items-start gap-2.5">
+              <span
+                className="w-6 h-6 rounded-full bg-accent text-white text-[11px] font-bold font-mono inline-flex items-center justify-center shrink-0 tabular-nums"
+                aria-hidden="true"
+              >
+                1
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ink">
+                  Bước 1: Quét hoặc dán mã vé QR ES256
+                </p>
+                <p className="text-[11px] text-ink-muted mt-0.5">
+                  Mở camera hoặc dán token vé do khách xuất trình tại xưởng.
+                </p>
+              </div>
+            </li>
+            <li className="rounded-xl border border-moss-border bg-moss-soft/70 px-3.5 py-2.5 flex items-start gap-2.5">
+              <span
+                className="w-6 h-6 rounded-full bg-moss text-white text-[11px] font-bold font-mono inline-flex items-center justify-center shrink-0 tabular-nums"
+                aria-hidden="true"
+              >
+                2
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ink">
+                  Bước 2: Xác nhận khách vào xưởng &amp; hoàn tất trải nghiệm
+                </p>
+                <p className="text-[11px] text-ink-muted mt-0.5">
+                  Xác nhận check-in một lần, sau đó đóng dấu hoàn tất khi buổi học kết thúc.
+                </p>
+              </div>
+            </li>
+          </ol>
+
           <QrCameraScannerButton
             onDetected={(val) => {
               setQrInput(val);
@@ -175,24 +274,25 @@ export function ProviderBookingsTab({
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
               placeholder="Dán token vé QR ES256 của khách (hoặc mã DSS-XXXXXX khi đóng dấu hoàn tất)..."
+              aria-label="Token vé QR ES256 hoặc mã đơn để check-in"
               className="flex-1 h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-xs text-ink focus:border-accent"
             />
             <button
               type="button"
               disabled={busyAction}
               onClick={() => handleQrSubmit(qrInput, 'checkin')}
-              className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              className="min-h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               <span>Xác nhận Check-in</span>
             </button>
             <button
               type="button"
               disabled={busyAction}
               onClick={() => handleQrSubmit(qrInput, 'stamp')}
-              className="h-11 px-4 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+              className="min-h-11 px-4 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
-              <Stamp className="w-4 h-4" />
+              <Stamp className="w-4 h-4" aria-hidden="true" />
               <span>Hoàn tất &amp; Đóng dấu</span>
             </button>
           </div>
@@ -260,14 +360,28 @@ export function ProviderBookingsTab({
           </div>
 
           <div className="relative w-full lg:w-72 shrink-0">
-            <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
-              type="search"
+              type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm mã đơn, tên khách, SĐT..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink"
+              aria-label="Tìm kiếm đơn đặt theo mã đơn, tên khách hoặc số điện thoại"
+              className="w-full h-10 pl-9 pr-10 rounded-xl bg-canvas border border-border text-xs text-ink focus:border-accent"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -276,12 +390,7 @@ export function ProviderBookingsTab({
             Không có đơn đặt nào khớp với bộ lọc hiện tại.
           </div>
         ) : (
-          <ScrollableArea
-            maxHeightClass="max-h-[540px]"
-            tone="surface"
-            ariaLabel="Danh sách đơn đặt của xưởng"
-            contentClassName="space-y-3"
-          >
+          <div className="space-y-3">
             {filtered.map((bk) => {
               const tour = tourMap.get(bk.tourId);
               const slot = slotMap.get(bk.slotId);
@@ -297,27 +406,43 @@ export function ProviderBookingsTab({
               const displaySlotText = resolvedSlot
                 ? `${formatSlotDate(resolvedSlot.date)} ${resolvedSlot.startTime}`
                 : '';
+              const isCopied = copiedCode === bk.code;
               return (
                 <div
                   key={bk.id}
-                  className="rounded-2xl border border-border-warm bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  className="rounded-2xl border border-border-warm bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-strong/80 transition-colors"
                 >
-                  <div className="space-y-1 min-w-0">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-surface border border-border-warm font-mono text-xs font-bold text-ink">
-                        {bk.code}
-                      </span>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${meta?.cls || ''}`}
-                      >
-                        {meta?.label || bk.status}
-                      </span>
-                      {isClosed && !(bk.status === 'refunded' && bk.paymentStatus === 'refunded') && (
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${payMeta?.cls || ''}`}
-                        >
-                          {payMeta?.label || bk.paymentStatus}
+                      <span className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-surface border border-border-warm">
+                        <span className="font-mono text-xs font-bold text-ink tabular-nums">
+                          {bk.code}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCode(bk.code)}
+                          aria-label={
+                            isCopied
+                              ? `Đã sao chép mã đơn ${bk.code}`
+                              : `Sao chép mã đơn ${bk.code}`
+                          }
+                          title="Sao chép mã đơn"
+                          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
+                        >
+                          {isCopied ? (
+                            <Check className="w-3.5 h-3.5 text-success-strong" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </span>
+                      <StatusBadge tone={BOOKING_BADGE_TONE[bk.status] || 'neutral'} dot>
+                        {meta?.label || bk.status}
+                      </StatusBadge>
+                      {isClosed && !(bk.status === 'refunded' && bk.paymentStatus === 'refunded') && (
+                        <StatusBadge tone={PAYMENT_BADGE_TONE[bk.paymentStatus] || 'neutral'}>
+                          {payMeta?.label || bk.paymentStatus}
+                        </StatusBadge>
                       )}
                       {bk.cancelledReason && (
                         <span className="text-[11px] text-ink-muted">
@@ -326,9 +451,10 @@ export function ProviderBookingsTab({
                       )}
                     </div>
                     <p className="text-sm font-semibold text-ink">
-                      {displayTourTitle} · <span className="text-accent">{bk.visitorName}</span> ({bk.guests} khách)
+                      {displayTourTitle} · <span className="text-accent">{bk.visitorName}</span> (
+                      {bk.guests} khách)
                     </p>
-                    <p className="text-xs text-ink-muted">
+                    <p className="text-xs text-ink-muted tabular-nums">
                       SĐT: <span className="font-mono">{bk.visitorPhone}</span> · CCCD:{' '}
                       <span className="font-mono">{bk.visitorCccd}</span>
                       {displaySlotText ? ` · ${displaySlotText}` : ''} ·{' '}
@@ -349,7 +475,7 @@ export function ProviderBookingsTab({
                         type="button"
                         disabled={busyAction}
                         onClick={() => handleQrSubmit(bk.code, 'checkin')}
-                        className="px-3.5 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 min-h-[40px] py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
                         Check-in ngay
                       </button>
@@ -359,9 +485,9 @@ export function ProviderBookingsTab({
                         type="button"
                         disabled={busyAction}
                         onClick={() => handleQrSubmit(bk.id, 'stamp')}
-                        className="px-3.5 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-3.5 min-h-[40px] py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Stamp className="w-3.5 h-3.5" />
+                        <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Hoàn tất &amp; Đóng dấu</span>
                       </button>
                     )}
@@ -377,19 +503,25 @@ export function ProviderBookingsTab({
                           setFeedback(null);
                           try {
                             await updateBookingCraftStatus(bk.id, next);
-                            setFeedback({ ok: true, text: `Đã cập nhật trạng thái thành phẩm cho ${bk.code}.` });
+                            setFeedback({
+                              ok: true,
+                              text: `Đã cập nhật trạng thái thành phẩm cho ${bk.code}.`,
+                            });
                           } catch (err) {
                             setFeedback({
                               ok: false,
-                              text: err instanceof Error ? err.message : 'Cập nhật trạng thái thành phẩm thất bại.',
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Cập nhật trạng thái thành phẩm thất bại.',
                             });
                           } finally {
                             busyActionRef.current = false;
                             setBusyAction(false);
                           }
                         }}
-                        aria-label="Cập nhật thành phẩm"
-                        className="h-10 px-2.5 rounded-xl border border-border bg-surface text-xs text-ink cursor-pointer"
+                        aria-label={`Cập nhật trạng thái thành phẩm cho đơn ${bk.code}`}
+                        className="min-h-[40px] px-2.5 rounded-xl border border-border bg-surface text-xs text-ink cursor-pointer"
                       >
                         {Object.entries(CRAFT_DELIVERY_LABELS).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -402,7 +534,7 @@ export function ProviderBookingsTab({
                 </div>
               );
             })}
-          </ScrollableArea>
+          </div>
         )}
       </div>
 

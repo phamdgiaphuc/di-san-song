@@ -49,6 +49,22 @@ function PageFallback() {
   return <SkeletonState variant="page" count={3} />;
 }
 
+function getPageTitle(pathname: string): string {
+  if (pathname === '/' || pathname === '') {
+    return 'Di Sản Sống — Trải nghiệm làng nghề & Hộ chiếu Di sản Việt Nam';
+  }
+  if (pathname === '/tours') return 'Trải nghiệm làng nghề | Di Sản Sống';
+  if (pathname.startsWith('/tours/')) return 'Chi tiết trải nghiệm | Di Sản Sống';
+  if (pathname === '/leaderboard') return 'Bảng xếp hạng làng nghề | Di Sản Sống';
+  if (pathname.startsWith('/providers/')) return 'Hồ sơ làng nghề | Di Sản Sống';
+  if (pathname === '/journey') return 'Hành trình & Vé QR | Di Sản Sống';
+  if (pathname === '/passport') return 'Hộ chiếu Di sản | Di Sản Sống';
+  if (pathname === '/provider') return 'Kênh Làng nghề (Provider) | Di Sản Sống';
+  if (pathname === '/auth') return 'Đăng nhập & Đăng ký | Di Sản Sống';
+  if (pathname === '/dev/mock-pay') return 'Thanh toán xác thực | Di Sản Sống';
+  return 'Không tìm thấy trang | Di Sản Sống';
+}
+
 function RoleGuard({
   allowedRoles,
   onNavigate,
@@ -77,9 +93,9 @@ function RoleGuard({
   if (!allowedRoles.includes(currentUser.role)) {
     return (
       <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="rounded-2xl border border-border-warm bg-surface p-8 text-center shadow-[var(--shadow-card)]">
+        <div className="rounded-3xl border border-border-warm bg-surface p-8 text-center shadow-[var(--shadow-card)]">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-warning-soft text-warning-strong flex items-center justify-center">
-            <ShieldAlert className="w-6 h-6" />
+            <ShieldAlert className="w-6 h-6" aria-hidden="true" />
           </div>
           <h1 className="mt-4 font-display text-2xl font-bold text-ink">
             Khu vực dành cho vai trò khác
@@ -134,6 +150,10 @@ function AppRouter() {
   const url = new URL(locationStr, window.location.origin);
   const pathname = url.pathname;
   const searchParams = url.searchParams;
+
+  useEffect(() => {
+    document.title = getPageTitle(pathname);
+  }, [pathname]);
 
   let content: React.ReactNode;
 
@@ -208,6 +228,9 @@ function AppRouter() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink paper-grain">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
       <SiteHeader currentPath={pathname} onNavigate={navigate} />
       {error && !errorDismissed && (
         <div role="alert" className="border-b border-danger-border bg-danger-soft text-danger">
@@ -232,7 +255,7 @@ function AppRouter() {
           </div>
         </div>
       )}
-      <main key={pathname} className="flex-1 page-enter">
+      <main id="main-content" tabIndex={-1} key={pathname} className="flex-1 page-enter focus:outline-none">
         <Suspense fallback={<PageFallback />}>{content}</Suspense>
       </main>
       <SiteFooter onNavigate={navigate} />

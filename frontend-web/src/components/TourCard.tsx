@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Calendar, Clock, MapPin, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Calendar, Clock, MapPin, Sparkles, Star } from 'lucide-react';
 import type { Provider, Review, Tour, TourSlot } from '../types/domain';
 import { formatDuration, formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
 import { isSlotBookableNow } from '../utils/workflow';
@@ -13,6 +13,12 @@ function SeatsPill({ openSeats }: { openSeats: number }) {
       : openSeats <= 5
         ? 'bg-warning-soft text-warning-strong border border-warning-border/70'
         : 'bg-moss-soft text-moss border border-moss-border/70';
+  const dotTone =
+    openSeats === 0
+      ? 'bg-ink-muted'
+      : openSeats <= 5
+        ? 'bg-warning-strong'
+        : 'bg-moss';
   const label =
     openSeats === 0
       ? 'Tạm hết suất'
@@ -20,7 +26,10 @@ function SeatsPill({ openSeats }: { openSeats: number }) {
         ? `Chỉ còn ${openSeats} chỗ`
         : `Còn ${openSeats} chỗ`;
   return (
-    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap ${tone}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-2xs ${tone}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotTone}`} aria-hidden="true" />
       {label}
     </span>
   );
@@ -60,9 +69,9 @@ export function TourCard({
         e.preventDefault();
         onNavigate(`/tours/${tour.id}`);
       }}
-      className="group flex flex-col rounded-2xl bg-surface-elevated border border-border-warm overflow-hidden shadow-[var(--shadow-soft)] transition-all duration-300 ease-out hover:-translate-y-1 hover:border-border-strong hover:shadow-[var(--shadow-lift)]"
+      className="group card-interactive flex flex-col rounded-2xl bg-surface-elevated border border-border-warm overflow-hidden shadow-[var(--shadow-soft)]"
     >
-      {/* Image & Craft Tag */}
+      {/* Image & Overlay Badges */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-parchment">
         <CraftImage
           src={tour.imageUrl}
@@ -71,17 +80,32 @@ export function TourCard({
           className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
         />
         <div
-          className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/50 via-black/15 to-transparent pointer-events-none"
+          className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/65 via-black/20 to-transparent pointer-events-none"
           aria-hidden="true"
         />
 
-        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/95 backdrop-blur-sm text-xs font-semibold text-moss shadow-xs border border-moss-border/70">
+        {/* Craft badge */}
+        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/90 backdrop-blur-md text-xs font-semibold text-moss border border-moss-border/70 shadow-[0_2px_8px_rgb(0_0_0/0.14)]">
           <CraftGlyph craft={tour.craft} className="w-3.5 h-3.5" />
           <span>{tour.craft}</span>
         </span>
 
+        {/* Rating badge */}
+        {avgRating !== null && (
+          <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-bold text-white border border-white/20 shadow-[0_2px_8px_rgb(0_0_0/0.2)] tabular-nums">
+            <Star className="w-3 h-3 fill-gold-bright text-gold-bright" aria-hidden="true" />
+            <span>{avgRating.toFixed(1)}</span>
+          </span>
+        )}
+
+        {/* Duration badge */}
+        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white border border-white/20 shadow-[0_2px_8px_rgb(0_0_0/0.2)]">
+          <Clock className="w-3 h-3 text-gold-bright" aria-hidden="true" />
+          <span>{formatDuration(tour.durationMinutes)}</span>
+        </span>
+
         {tour.groupDiscountMinGuests && tour.groupDiscountPercent ? (
-          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-soft/95 text-gold border border-gold-border/80 text-[11px] font-semibold shadow-xs">
+          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-soft/95 backdrop-blur-md text-gold border border-gold-border/80 text-[11px] font-semibold shadow-[0_2px_8px_rgb(0_0_0/0.14)]">
             <Sparkles className="w-3 h-3" aria-hidden="true" />
             Nhóm {tour.groupDiscountMinGuests}+ giảm {tour.groupDiscountPercent}%
           </span>
@@ -103,11 +127,7 @@ export function TourCard({
         </h3>
 
         <div className="mt-2">
-          <StarRating
-            rating={avgRating}
-            count={tourReviews.length}
-            size="sm"
-          />
+          <StarRating rating={avgRating} count={tourReviews.length} size="sm" />
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs text-ink-muted">
@@ -122,7 +142,7 @@ export function TourCard({
         </div>
 
         {nextSlot && (
-          <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-body bg-cream px-2.5 py-1 rounded-lg w-fit border border-border-warm/60">
+          <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-body bg-cream px-2.5 py-1 rounded-lg w-fit border border-border-warm/60 tabular-nums">
             <Calendar className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
             <span>
               Gần nhất: {formatSlotDate(nextSlot.date)} · {nextSlot.startTime}

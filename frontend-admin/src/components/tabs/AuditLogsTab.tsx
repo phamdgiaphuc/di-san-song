@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -11,6 +12,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import {
@@ -22,7 +24,6 @@ import {
   ErrorState,
   LoadMoreFooter,
   PageHeader,
-  ScrollableArea,
   Skeleton,
 } from '../ui';
 
@@ -240,7 +241,7 @@ export function AuditLogsTab() {
       {/* Hash Chain */}
       <div className="rounded-xl bg-surface border border-border-warm p-3 space-y-2">
         <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-          <Link2 className="w-3.5 h-3.5 text-moss" />
+          <Link2 className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
           Liên kết chuỗi băm SHA-256 (WORM)
         </p>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
@@ -255,9 +256,20 @@ export function AuditLogsTab() {
                   type="button"
                   onClick={() => void handleCopy(row.prev_hash)}
                   aria-label="Sao chép prev_hash"
-                  className="text-ink-muted hover:text-ink shrink-0 cursor-pointer"
+                  className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                    copiedHash === row.prev_hash
+                      ? 'text-success-strong bg-success-soft'
+                      : 'text-ink-muted hover:text-ink hover:bg-surface-muted'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5" />
+                  {copiedHash === row.prev_hash ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Đã chép</span>
+                    </>
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
@@ -276,43 +288,92 @@ export function AuditLogsTab() {
                   type="button"
                   onClick={() => void handleCopy(row.hash)}
                   aria-label="Sao chép hash"
-                  className="text-moss hover:text-moss-hover shrink-0 cursor-pointer"
+                  className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                    copiedHash === row.hash
+                      ? 'text-success-strong bg-success-soft'
+                      : 'text-moss hover:text-moss-hover hover:bg-surface-muted'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5" />
+                  {copiedHash === row.hash ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Đã chép</span>
+                    </>
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-ink-muted pt-1">
-          <span>
+        <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px] text-ink-muted pt-1">
+          <span className="inline-flex items-center gap-1.5">
             Actor ID: <code className="font-mono text-ink">{row.actor_id || 'system'}</code>
+            {row.actor_id && (
+              <button
+                type="button"
+                onClick={() => void handleCopy(row.actor_id)}
+                aria-label="Sao chép Actor ID"
+                className="inline-flex items-center rounded-md p-0.5 text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+              >
+                {copiedHash === row.actor_id ? (
+                  <Check className="w-3 h-3 text-success-strong" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                )}
+              </button>
+            )}
           </span>
           <span>
             IP: <code className="font-mono text-ink tabular-nums">{row.ip_address || '—'}</code>
           </span>
-          <span>
+          <span className="inline-flex items-center gap-1.5">
             Entity ID: <code className="font-mono text-ink">{row.entity_id || '—'}</code>
+            {row.entity_id && (
+              <button
+                type="button"
+                onClick={() => void handleCopy(row.entity_id)}
+                aria-label="Sao chép Entity ID"
+                className="inline-flex items-center rounded-md p-0.5 text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+              >
+                {copiedHash === row.entity_id ? (
+                  <Check className="w-3 h-3 text-success-strong" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                )}
+              </button>
+            )}
           </span>
         </div>
       </div>
 
       {/* old_value / new_value JSON Diff */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="rounded-xl bg-surface border border-border-warm p-3 space-y-1.5 min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            Giá trị trước (old_value)
-          </p>
-          <pre className="font-mono text-[11px] text-ink-body bg-canvas border border-border-warm rounded-lg p-2.5 overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
+        <div className="rounded-xl bg-danger-soft/35 border border-danger-border/80 p-3 space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-danger-soft border border-danger-border text-danger text-[10px] font-bold uppercase tracking-wider">
+              Trước
+            </span>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-danger">
+              Giá trị trước (old_value)
+            </p>
+          </div>
+          <pre className="font-mono text-[11px] text-ink-body bg-surface border border-danger-border/60 rounded-lg p-2.5 overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
             {formatJson(row.old_value)}
           </pre>
         </div>
 
-        <div className="rounded-xl bg-surface border border-border-warm p-3 space-y-1.5 min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-moss">
-            Giá trị sau (new_value)
-          </p>
-          <pre className="font-mono text-[11px] text-ink bg-canvas border border-border-warm rounded-lg p-2.5 overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
+        <div className="rounded-xl bg-success-soft/40 border border-success-border p-3 space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-soft border border-success-border text-success-strong text-[10px] font-bold uppercase tracking-wider">
+              Sau
+            </span>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-success-strong">
+              Giá trị sau (new_value)
+            </p>
+          </div>
+          <pre className="font-mono text-[11px] text-ink bg-surface border border-success-border/60 rounded-lg p-2.5 overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
             {formatJson(row.new_value)}
           </pre>
         </div>
@@ -333,7 +394,12 @@ export function AuditLogsTab() {
               size="sm"
               onClick={() => void load()}
               disabled={loading}
-              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+              leftIcon={
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              }
             >
               Làm mới
             </Button>
@@ -343,7 +409,7 @@ export function AuditLogsTab() {
               disabled={verifying}
               loading={verifying}
               onClick={() => void handleVerifyChain()}
-              leftIcon={<ShieldCheck className="w-4 h-4" />}
+              leftIcon={<ShieldCheck className="w-4 h-4" aria-hidden="true" />}
             >
               {verifying ? 'Đang xác thực...' : 'Xác thực chuỗi băm WORM'}
             </Button>
@@ -364,7 +430,7 @@ export function AuditLogsTab() {
         >
           {chainResult.ok ? (
             <>
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" />
+              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
                 <p>Chuỗi băm WORM SHA-256 toàn vẹn 100%!</p>
                 <p className="text-xs font-normal opacity-90 mt-0.5 tabular-nums">
@@ -374,7 +440,7 @@ export function AuditLogsTab() {
             </>
           ) : (
             <>
-              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" />
+              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
                 <p>
                   CẢNH BÁO: Phát hiện đứt gãy chuỗi băm tại bản ghi ID{' '}
@@ -402,8 +468,18 @@ export function AuditLogsTab() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm hành động, đối tượng, actor, mã hash..."
             aria-label="Tìm kiếm nhật ký kiểm toán"
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
+            className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted focus:bg-surface"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
@@ -544,9 +620,9 @@ export function AuditLogsTab() {
                           className="w-8 h-8 rounded-lg hover:bg-surface-muted text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer"
                         >
                           {isOpen ? (
-                            <ChevronUp className="w-4 h-4" />
+                            <ChevronUp className="w-4 h-4" aria-hidden="true" />
                           ) : (
-                            <ChevronDown className="w-4 h-4" />
+                            <ChevronDown className="w-4 h-4" aria-hidden="true" />
                           )}
                         </button>
                       </td>
@@ -566,14 +642,7 @@ export function AuditLogsTab() {
           </div>
 
           {/* Mobile / Tablet Cards (< lg) */}
-          <ScrollableArea
-            framed
-            tone="cream"
-            maxHeightClass="max-h-[65vh]"
-            ariaLabel="Danh sách nhật ký kiểm toán"
-            className="lg:hidden"
-            contentClassName="space-y-3 p-0.5"
-          >
+          <div className="lg:hidden space-y-3">
             {filtered.map((row) => {
               const isOpen = expandedId === row.id;
               const isSystem = !row.actor_id || row.actor_id === 'system';
@@ -605,9 +674,9 @@ export function AuditLogsTab() {
                       </div>
                       <span className="shrink-0 text-ink-muted">
                         {isOpen ? (
-                          <ChevronUp className="w-4 h-4" />
+                          <ChevronUp className="w-4 h-4" aria-hidden="true" />
                         ) : (
-                          <ChevronDown className="w-4 h-4" />
+                          <ChevronDown className="w-4 h-4" aria-hidden="true" />
                         )}
                       </span>
                     </div>
@@ -635,7 +704,7 @@ export function AuditLogsTab() {
                 </Card>
               );
             })}
-          </ScrollableArea>
+          </div>
           <LoadMoreFooter
             loaded={logs.length}
             total={total}

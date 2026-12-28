@@ -16,12 +16,14 @@ import {
 import { adminFetch, formatVND } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
+  ADMIN_THEME_EVENT,
   AlertNotice,
   Button,
   Card,
   ErrorState,
   FormField,
   PageHeader,
+  setAdminTheme,
   Skeleton,
 } from '../ui';
 
@@ -137,18 +139,22 @@ export function SystemConfigTab() {
   });
 
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-    }
+    const syncTheme = () => {
+      if (typeof document !== 'undefined') {
+        setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+      }
+    };
+    syncTheme();
+    window.addEventListener(ADMIN_THEME_EVENT, syncTheme);
+    window.addEventListener('storage', syncTheme);
+    return () => {
+      window.removeEventListener(ADMIN_THEME_EVENT, syncTheme);
+      window.removeEventListener('storage', syncTheme);
+    };
   }, []);
 
   const applyAdminTheme = (next: 'light' | 'dark') => {
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem('dss_admin_theme', next);
-    } catch {
-      // ignore
-    }
+    setAdminTheme(next);
     setTheme(next);
   };
 
@@ -210,7 +216,8 @@ export function SystemConfigTab() {
     [policies, initialPoliciesJson]
   );
 
-  const hasUnsavedChanges = dirtyConfigKeys.length > 0 || policiesDirty;
+  const modifiedCount = dirtyConfigKeys.length + (policiesDirty ? 1 : 0);
+  const hasUnsavedChanges = modifiedCount > 0;
 
   const handleResetDrafts = () => {
     const map: Record<string, string> = {};
@@ -444,7 +451,7 @@ export function SystemConfigTab() {
             size="sm"
             onClick={() => void load()}
             disabled={loading || saving}
-            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />}
           >
             Làm mới
           </Button>
@@ -473,7 +480,7 @@ export function SystemConfigTab() {
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-moss-soft text-moss border border-moss-border/70 inline-flex items-center justify-center shrink-0">
-                    <Sliders className="w-4 h-4" />
+                    <Sliders className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div>
                     <h3 className="font-display font-bold text-lg text-ink leading-tight">
@@ -503,7 +510,7 @@ export function SystemConfigTab() {
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
                 <div className="flex items-center gap-2.5">
                   <span className="w-9 h-9 rounded-xl bg-gold-soft text-gold border border-gold-border/70 inline-flex items-center justify-center shrink-0">
-                    <Mail className="w-4 h-4" />
+                    <Mail className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <div>
                     <h3 className="font-display font-bold text-lg text-ink leading-tight">
@@ -520,7 +527,7 @@ export function SystemConfigTab() {
               </div>
 
               <div className="rounded-xl bg-cream/65 border border-border-warm p-3.5 flex items-start gap-2.5 text-xs text-ink-body">
-                <Info className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-gold shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
                   Cấu hình SMTP email, mẫu thông báo và công thức điểm/huy hiệu Hộ chiếu di sản
                   hiện được <strong>quản lý qua biến môi trường &amp; mã nguồn Backend</strong>.
@@ -565,7 +572,7 @@ export function SystemConfigTab() {
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-border-warm">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-accent-soft text-accent border border-accent-border/70 inline-flex items-center justify-center shrink-0">
-                  <CreditCard className="w-4 h-4" />
+                  <CreditCard className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div>
                   <h3 className="font-display font-bold text-lg text-ink leading-tight">
@@ -582,7 +589,7 @@ export function SystemConfigTab() {
                 variant="outline"
                 size="sm"
                 onClick={handleAddPolicyRow}
-                leftIcon={<Plus className="w-3.5 h-3.5" />}
+                leftIcon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
               >
                 Thêm bậc hoàn tiền
               </Button>
@@ -597,7 +604,7 @@ export function SystemConfigTab() {
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                  <RotateCcw className="w-3.5 h-3.5 text-accent" />
+                  <RotateCcw className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                   Bảng bậc hoàn tiền khi khách hủy đơn
                 </h4>
                 {policiesDirty && (
@@ -688,7 +695,7 @@ export function SystemConfigTab() {
                             aria-label="Xóa bậc hoàn tiền"
                             className="w-8 h-8 rounded-lg hover:bg-danger-soft text-ink-muted hover:text-danger disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </td>
                       </tr>
@@ -704,7 +711,7 @@ export function SystemConfigTab() {
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-warm">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-moss-soft text-moss border border-moss-border/70 inline-flex items-center justify-center shrink-0">
-                  <Palette className="w-4 h-4" />
+                  <Palette className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div>
                   <h3 className="font-display font-bold text-lg text-ink leading-tight">
@@ -730,7 +737,7 @@ export function SystemConfigTab() {
               >
                 <div className="flex items-center gap-3">
                   <span className="w-10 h-10 rounded-xl bg-[#F7F1E5] border border-[#D7C7B0] inline-flex items-center justify-center text-[#9E2A2B] shrink-0">
-                    <Sun className="w-5 h-5" />
+                    <Sun className="w-5 h-5" aria-hidden="true" />
                   </span>
                   <div>
                     <p className="font-semibold text-sm text-ink">Lụa Kem (Sáng)</p>
@@ -756,7 +763,7 @@ export function SystemConfigTab() {
               >
                 <div className="flex items-center gap-3">
                   <span className="w-10 h-10 rounded-xl bg-[#231A15] border border-[#4D3F34] inline-flex items-center justify-center text-[#E8BC66] shrink-0">
-                    <Moon className="w-5 h-5" />
+                    <Moon className="w-5 h-5" aria-hidden="true" />
                   </span>
                   <div>
                     <p className="font-semibold text-sm text-ink">Sơn Mài Đêm (Tối)</p>
@@ -772,8 +779,13 @@ export function SystemConfigTab() {
             </div>
           </Card>
 
-          {/* Sticky / Prominent Save Bar with Audit Reason & Moss-Green CTA */}
-          <Card padding="md" className="border-moss-border/80 bg-cream/65">
+          {/* Sticky Save Bar with Audit Reason & Moss-Green CTA */}
+          <Card
+            padding="md"
+            className={`border-moss-border/80 bg-cream/95 backdrop-blur-xs ${
+              hasUnsavedChanges ? 'sticky bottom-4 z-20 shadow-[var(--shadow-card)]' : ''
+            }`}
+          >
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <FormField
                 label="Lý do cập nhật (bắt buộc ghi vào Audit Log)"
@@ -794,11 +806,21 @@ export function SystemConfigTab() {
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 {hasUnsavedChanges && (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-warning-soft border border-warning-border text-warning-strong text-xs font-bold whitespace-nowrap"
+                  >
+                    <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {modifiedCount} thay đổi chưa lưu
+                  </span>
+                )}
+                {hasUnsavedChanges && (
                   <Button
                     variant="outline"
                     size="md"
                     disabled={saving}
                     onClick={handleResetDrafts}
+                    leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
                   >
                     Hoàn tác
                   </Button>
@@ -809,12 +831,12 @@ export function SystemConfigTab() {
                   size="lg"
                   disabled={!hasUnsavedChanges || saving}
                   loading={saving}
-                  leftIcon={<Save className="w-4 h-4" />}
+                  leftIcon={<Save className="w-4 h-4" aria-hidden="true" />}
                 >
                   {saving
                     ? 'Đang lưu...'
                     : hasUnsavedChanges
-                      ? `Lưu thay đổi (${dirtyConfigKeys.length + (policiesDirty ? 1 : 0)})`
+                      ? `Lưu thay đổi (${modifiedCount})`
                       : 'Lưu thay đổi'}
                 </Button>
               </div>

@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  BookOpenCheck,
   CalendarCheck2,
   CheckCircle2,
   Download,
   Landmark,
   Play,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
   Star,
+  Store,
   Wallet,
 } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
@@ -195,15 +198,43 @@ function DailyRevenueStockChart({
     setHoverIdx(Math.max(0, Math.min(plottedPoints.length - 1, idx)));
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    if (activePlotted.length === 0) return;
+    const activeIndices = activePlotted.map((pt) => pt.idx);
+    const currentPos =
+      hoverIdx !== null ? activeIndices.indexOf(hoverIdx) : activeIndices.length - 1;
+    let nextPos: number;
+    if (currentPos < 0) {
+      nextPos = e.key === 'ArrowRight' ? 0 : activeIndices.length - 1;
+    } else {
+      nextPos = Math.max(
+        0,
+        Math.min(
+          activeIndices.length - 1,
+          currentPos + (e.key === 'ArrowRight' ? 1 : -1)
+        )
+      );
+    }
+    setHoverIdx(activeIndices[nextPos]);
+  };
+
   return (
     <div className="relative">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-60 sm:h-64 block select-none cursor-crosshair"
+        className="w-full h-60 sm:h-64 block select-none cursor-crosshair rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         role="img"
-        aria-label="Biểu đồ đường thẳng doanh thu theo ngày trong tháng"
+        tabIndex={0}
+        aria-label="Biểu đồ đường thẳng doanh thu theo ngày trong tháng. Dùng phím mũi tên Trái và Phải để xem doanh thu từng ngày."
         onMouseMove={handlePointerMove}
         onMouseLeave={() => setHoverIdx(null)}
+        onFocus={() =>
+          setHoverIdx((prev) => prev ?? (lastActivePoint ? lastActivePoint.idx : 0))
+        }
+        onBlur={() => setHoverIdx(null)}
+        onKeyDown={handleKeyDown}
       >
         <defs>
           <linearGradient id="dss-stock-area" x1="0" y1="0" x2="0" y2="1">
@@ -527,7 +558,13 @@ function CraftDonutChart({
   );
 }
 
-export function AnalyticsOverviewTab() {
+type AnalyticsSelectableTab = 'refunds' | 'providers' | 'tours' | 'bookings';
+
+export function AnalyticsOverviewTab({
+  onSelectTab,
+}: {
+  onSelectTab?: (tab: AnalyticsSelectableTab) => void;
+} = {}) {
   const { confirmAction } = useAdminAuth();
   const [analytics, setAnalytics] = useState<any>(null);
   const [rankings, setRankings] = useState<any[]>([]);
@@ -705,7 +742,11 @@ export function AnalyticsOverviewTab() {
               size="sm"
               loading={busyAction === 'jobs'}
               disabled={busyAction !== null && busyAction !== 'jobs'}
-              leftIcon={busyAction !== 'jobs' ? <Play className="w-3.5 h-3.5 text-moss" /> : undefined}
+              leftIcon={
+                busyAction !== 'jobs' ? (
+                  <Play className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
+                ) : undefined
+              }
               onClick={handleRunSchedulerJobs}
             >
               Chạy job định kỳ
@@ -716,7 +757,9 @@ export function AnalyticsOverviewTab() {
               loading={busyAction === 'recalc'}
               disabled={busyAction !== null && busyAction !== 'recalc'}
               leftIcon={
-                busyAction !== 'recalc' ? <RefreshCw className="w-3.5 h-3.5 text-accent" /> : undefined
+                busyAction !== 'recalc' ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                ) : undefined
               }
               onClick={handleRecalcRankings}
             >
@@ -727,7 +770,11 @@ export function AnalyticsOverviewTab() {
               size="sm"
               loading={busyAction === 'csv'}
               disabled={busyAction !== null && busyAction !== 'csv'}
-              leftIcon={busyAction !== 'csv' ? <Download className="w-3.5 h-3.5" /> : undefined}
+              leftIcon={
+                busyAction !== 'csv' ? (
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : undefined
+              }
               onClick={handleExportCsv}
             >
               Xuất báo cáo CSV
@@ -744,8 +791,9 @@ export function AnalyticsOverviewTab() {
           label="Đơn đặt"
           value={Number(ov.total_bookings || 0).toLocaleString('vi-VN')}
           hint={`${ov.paid_bookings} đã thanh toán · ${pendingTotal} chờ duyệt`}
-          icon={<CalendarCheck2 className="w-5 h-5" />}
+          icon={<CalendarCheck2 className="w-5 h-5" aria-hidden="true" />}
           tone="moss"
+          onClick={onSelectTab ? () => onSelectTab('bookings') : undefined}
         />
         <KpiCard
           label="Doanh thu (GMV)"
@@ -755,59 +803,61 @@ export function AnalyticsOverviewTab() {
             </span>
           }
           hint={`Hoa hồng nền tảng: ${formatVND(ov.platform_commission)}`}
-          icon={<Wallet className="w-5 h-5" />}
+          icon={<Wallet className="w-5 h-5" aria-hidden="true" />}
           tone="crimson"
         />
         <KpiCard
           label="Tỷ lệ hoàn thành"
           value={`${ov.completion_rate}%`}
           hint={`${ov.completed_bookings} hoàn tất · Lấp đầy ${ov.occupancy_rate}%`}
-          icon={<CheckCircle2 className="w-5 h-5" />}
+          icon={<CheckCircle2 className="w-5 h-5" aria-hidden="true" />}
           tone="gold"
         />
         <KpiCard
           label="Làng nghề hoạt động"
           value={Number(ov.active_providers || 0).toLocaleString('vi-VN')}
           hint={`${ov.published_tours} tour đang mở · Thực chi ${formatCompactVND(ov.net_payout)}`}
-          icon={<Landmark className="w-5 h-5" />}
+          icon={<Landmark className="w-5 h-5" aria-hidden="true" />}
           tone="info"
         />
       </div>
 
-      {/* Compact secondary queue & payout summary strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          {
-            label: 'Thực chi làng nghề',
-            value: formatVND(ov.net_payout),
-            tone: 'text-success-strong',
-          },
-          {
-            label: 'Hoàn tiền chờ duyệt',
-            value: String(ov.pending_refunds ?? 0),
-            tone: Number(ov.pending_refunds) > 0 ? 'text-warning-strong' : 'text-ink',
-          },
-          {
-            label: 'Xưởng chờ duyệt',
-            value: String(ov.pending_providers ?? 0),
-            tone: Number(ov.pending_providers) > 0 ? 'text-warning-strong' : 'text-ink',
-          },
-          {
-            label: 'Tour chờ duyệt',
-            value: String(ov.pending_tours ?? 0),
-            tone: Number(ov.pending_tours) > 0 ? 'text-warning-strong' : 'text-ink',
-          },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-xl border border-border-warm bg-cream/60 px-4 py-3 flex items-center justify-between gap-2"
-          >
-            <span className="text-[11px] font-medium text-ink-muted truncate">{item.label}</span>
-            <span className={`font-mono text-xs sm:text-sm font-bold tabular-nums shrink-0 ${item.tone}`}>
-              {item.value}
+      {/* Secondary queue & payout summary cards — queue cards jump to moderation tabs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <KpiCard
+          label="Thực chi làng nghề"
+          value={
+            <span className="text-base xl:text-xl whitespace-nowrap" title={formatVND(ov.net_payout)}>
+              {formatVND(ov.net_payout)}
             </span>
-          </div>
-        ))}
+          }
+          hint="Tổng chi trả cho làng nghề"
+          tone="moss"
+        />
+        <KpiCard
+          label="Hoàn tiền chờ duyệt"
+          value={Number(ov.pending_refunds ?? 0).toLocaleString('vi-VN')}
+          hint={onSelectTab ? 'Mở hàng đợi hoàn tiền' : 'Đang chờ Super Admin xử lý'}
+          icon={<RotateCcw className="w-4 h-4" aria-hidden="true" />}
+          tone="gold"
+          onClick={onSelectTab ? () => onSelectTab('refunds') : undefined}
+        />
+        <KpiCard
+          label="Xưởng chờ duyệt"
+          value={Number(ov.pending_providers ?? 0).toLocaleString('vi-VN')}
+          hint={onSelectTab ? 'Mở duyệt hồ sơ làng nghề' : 'Hồ sơ làng nghề chờ thẩm định'}
+          icon={<Store className="w-4 h-4" aria-hidden="true" />}
+          tone="crimson"
+          onClick={onSelectTab ? () => onSelectTab('providers') : undefined}
+        />
+        <KpiCard
+          label="Tour chờ duyệt"
+          value={Number(ov.pending_tours ?? 0).toLocaleString('vi-VN')}
+          hint={onSelectTab ? 'Mở kiểm duyệt tour' : 'Tour mới chờ kiểm duyệt'}
+          icon={<BookOpenCheck className="w-4 h-4" aria-hidden="true" />}
+          tone="info"
+          onClick={onSelectTab ? () => onSelectTab('tours') : undefined}
+        />
       </div>
 
       {/* Row 1: Daily Stock-Style Revenue Line Chart + Craft Donut Chart */}

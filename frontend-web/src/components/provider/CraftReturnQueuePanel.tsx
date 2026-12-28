@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { Check, PackageCheck } from 'lucide-react';
 import type { Booking, CraftDeliveryStatus, Tour } from '../../types/domain';
 import { CRAFT_DELIVERY_LABELS } from '../../utils/workflow';
-import { ScrollableArea } from '../ui/DesignSystem';
+import { ScrollableArea, StatusBadge, type BadgeTone } from '../ui/DesignSystem';
+
+const CRAFT_BADGE_TONE: Record<CraftDeliveryStatus, BadgeTone> = {
+  none: 'neutral',
+  crafting: 'warning',
+  ready_pickup: 'info',
+  shipped: 'crimson',
+  delivered: 'success',
+};
 
 export function CraftReturnQueuePanel({
   bookings,
@@ -30,7 +38,10 @@ export function CraftReturnQueuePanel({
   return (
     <div className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6 space-y-4 shadow-[var(--shadow-soft)]">
       <div className="flex items-start gap-3">
-        <span className="w-10 h-10 rounded-xl bg-moss-soft text-moss flex items-center justify-center shrink-0">
+        <span
+          className="w-10 h-10 rounded-xl bg-moss-soft text-moss border border-moss-border/70 flex items-center justify-center shrink-0"
+          aria-hidden="true"
+        >
           <PackageCheck className="w-5 h-5" />
         </span>
         <div>
@@ -68,7 +79,8 @@ export function CraftReturnQueuePanel({
               statuses[bk.id] || bk.craftStatus || 'crafting';
             const currentNote =
               notes[bk.id] !== undefined ? notes[bk.id] : bk.craftNote || '';
-            const meta = CRAFT_DELIVERY_LABELS[bk.craftStatus || 'none'];
+            const statusKey = (bk.craftStatus || 'none') as CraftDeliveryStatus;
+            const meta = CRAFT_DELIVERY_LABELS[statusKey] || CRAFT_DELIVERY_LABELS.none;
 
             return (
               <div
@@ -76,21 +88,19 @@ export function CraftReturnQueuePanel({
                 className="rounded-2xl border border-border-warm bg-canvas p-4 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-surface border border-border-warm font-mono font-bold text-ink">
+                  <div className="text-xs flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-surface border border-border-warm font-mono font-bold text-ink tabular-nums">
                       {bk.code}
                     </span>
                     <span className="font-semibold text-ink">{bk.visitorName}</span>
                     <span className="text-ink-muted">·</span>
-                    <span className="text-ink-muted">
+                    <span className="text-ink-muted truncate">
                       {tourMap.get(bk.tourId)?.title}
                     </span>
                   </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${meta.cls}`}
-                  >
+                  <StatusBadge tone={CRAFT_BADGE_TONE[statusKey] || 'neutral'} dot>
                     {meta.label}
-                  </span>
+                  </StatusBadge>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
@@ -103,7 +113,7 @@ export function CraftReturnQueuePanel({
                         [bk.id]: e.target.value as CraftDeliveryStatus,
                       }))
                     }
-                    className="md:col-span-4 h-10 px-3 rounded-xl bg-surface border border-border text-xs text-ink cursor-pointer"
+                    className="md:col-span-4 min-h-[40px] px-3 rounded-xl bg-surface border border-border text-xs text-ink cursor-pointer focus:border-accent"
                   >
                     <option value="none">Mang về ngay tại xưởng</option>
                     <option value="crafting">Đang phơi / nung hoàn thiện</option>
@@ -120,12 +130,13 @@ export function CraftReturnQueuePanel({
                       setNotes((prev) => ({ ...prev, [bk.id]: e.target.value }))
                     }
                     placeholder="VD: Đã ra lò men lam, mời ghé nhận hoặc mã vận đơn..."
-                    className="md:col-span-6 h-10 px-3 rounded-xl bg-surface border border-border text-xs text-ink"
+                    className="md:col-span-6 min-h-[40px] px-3 rounded-xl bg-surface border border-border text-xs text-ink focus:border-accent"
                   />
 
                   <button
                     type="button"
                     disabled={savingId === bk.id}
+                    aria-label={`Lưu cập nhật thành phẩm cho đơn ${bk.code}`}
                     onClick={async () => {
                       if (savingId) return;
                       setSavingId(bk.id);
@@ -144,13 +155,13 @@ export function CraftReturnQueuePanel({
                         setSavingId(null);
                       }
                     }}
-                    className="md:col-span-2 h-10 px-3 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="md:col-span-2 min-h-[40px] px-3 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                   >
                     {savingId === bk.id ? (
                       'Đang lưu...'
                     ) : savedId === bk.id ? (
                       <>
-                        <Check className="w-3.5 h-3.5" /> Đã lưu
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" /> Đã lưu
                       </>
                     ) : (
                       'Cập nhật'

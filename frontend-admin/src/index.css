@@ -79,6 +79,10 @@
   --shadow-lift: 0 6px 14px rgb(36 27 21 / 0.08), 0 24px 48px -14px rgb(36 27 21 / 0.18);
 }
 
+:root {
+  color-scheme: light;
+}
+
 /* Dark Theme — "Sơn Mài Đêm" */
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -155,6 +159,7 @@
     font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);
+    accent-color: var(--color-moss);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -169,19 +174,85 @@
   }
 }
 
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  border-radius: 0.75rem;
+  background-color: var(--color-moss);
+  color: #FFFFFF;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-lift);
+  text-decoration: none;
+}
+.skip-link:not(:focus-visible):not(:active) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+dialog.dss-dialog {
+  padding: 0;
+  margin: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: 100%;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+}
+dialog.dss-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.dss-dialog::backdrop {
+  background: rgb(18 14 11 / 0.6);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.dss-dialog[open] {
+  animation: modal-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-:where(a, button, [role="tab"], summary):focus-visible {
+:where(a, button, [role="tab"], summary, [tabindex="0"]):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 8px;
 }
-:where(input, select, textarea):focus {
+:where(input, select, textarea):focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+:where(input, select, textarea):focus:not(:focus-visible) {
   outline: none;
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+@media (forced-colors: active) {
+  :where(input, select, textarea):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
 }
 
 .paper-grain {
@@ -213,12 +284,12 @@ main table tbody tr:hover {
   background-color: color-mix(in srgb, var(--color-surface-muted) 55%, transparent);
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Refined Heritage Thin Scrollbars (Light & Dark theme-aware) */
@@ -226,23 +297,6 @@ main table tbody tr:hover {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-border-strong) 82%, transparent) transparent;
   -webkit-overflow-scrolling: touch;
-}
-.heritage-scroll::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-.heritage-scroll::-webkit-scrollbar-track {
-  background: color-mix(in srgb, var(--color-cream) 55%, transparent);
-  border-radius: 9999px;
-}
-.heritage-scroll::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--color-border-strong) 80%, transparent);
-  border-radius: 9999px;
-  border: 1.5px solid transparent;
-  background-clip: content-box;
-}
-.heritage-scroll:hover::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--color-moss) 62%, var(--color-border-strong));
 }
 
 .heritage-scroll-x {
@@ -254,19 +308,43 @@ main table tbody tr:hover {
   scrollbar-color: rgb(255 255 255 / 0.28) transparent;
   -webkit-overflow-scrolling: touch;
 }
-.heritage-scroll-dark::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.heritage-scroll-dark::-webkit-scrollbar-track {
-  background: transparent;
-}
-.heritage-scroll-dark::-webkit-scrollbar-thumb {
-  background-color: rgb(255 255 255 / 0.24);
-  border-radius: 9999px;
-}
-.heritage-scroll-dark:hover::-webkit-scrollbar-thumb {
-  background-color: rgb(255 255 255 / 0.45);
+
+@supports not (scrollbar-color: auto) {
+  .heritage-scroll,
+  .heritage-scroll-dark {
+    scrollbar-width: auto;
+  }
+  .heritage-scroll::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  .heritage-scroll::-webkit-scrollbar-track {
+    background: color-mix(in srgb, var(--color-cream) 55%, transparent);
+    border-radius: 9999px;
+  }
+  .heritage-scroll::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--color-border-strong) 80%, transparent);
+    border-radius: 9999px;
+    border: 1.5px solid transparent;
+    background-clip: content-box;
+  }
+  .heritage-scroll:hover::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--color-moss) 62%, var(--color-border-strong));
+  }
+  .heritage-scroll-dark::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .heritage-scroll-dark::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .heritage-scroll-dark::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.24);
+    border-radius: 9999px;
+  }
+  .heritage-scroll-dark:hover::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.45);
+  }
 }
 
 @keyframes rise-in {
@@ -276,7 +354,7 @@ main table tbody tr:hover {
 @keyframes shimmer {
   to { background-position: -200% 0; }
 }
-.tab-enter { animation: rise-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tab-enter { animation: rise-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .skeleton {
   background: linear-gradient(90deg, var(--color-parchment) 25%, var(--color-cream) 50%, var(--color-parchment) 75%);
   background-size: 200% 100%;
@@ -285,6 +363,6 @@ main table tbody tr:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-enter, .skeleton { animation: none; }
+  .tab-enter, .skeleton, dialog.dss-dialog[open] { animation: none; }
   * { transition-duration: 0.01ms !important; }
 }

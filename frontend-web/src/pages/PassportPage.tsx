@@ -453,15 +453,19 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
               {stamps.map((s, idx) => (
                 <div
                   key={s.id}
-                  className="relative rounded-2xl border border-border bg-canvas/95 p-5 shadow-[var(--shadow-soft)] flex items-center gap-4"
+                  className="group relative rounded-2xl border-2 border-[#D8A242]/45 bg-gradient-to-br from-canvas via-surface to-cream/80 p-5 shadow-[0_6px_18px_-10px_rgb(36_27_21/0.35),inset_0_1px_0_rgb(255_255_255/0.65)] hover:border-[#D8A242]/80 hover:shadow-[0_14px_30px_-14px_rgb(36_27_21/0.4)] hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-4"
                 >
+                  <span
+                    className="pointer-events-none absolute inset-1.5 rounded-xl border border-dashed border-[#D8A242]/30 group-hover:border-[#D8A242]/55 transition-colors"
+                    aria-hidden="true"
+                  />
                   <span className="absolute top-3 right-3.5 font-mono text-[10px] font-bold text-ink-muted/70 tabular-nums">
                     VISA #{String(idx + 1).padStart(2, '0')}
                   </span>
-                  <div className={ROTATIONS[idx % ROTATIONS.length]}>
+                  <div className={`relative z-10 shrink-0 ${ROTATIONS[idx % ROTATIONS.length]}`}>
                     <HeritageStampSeal title={s.title} location={s.craft} size="sm" />
                   </div>
-                  <div className="min-w-0 flex-1">
+                  <div className="relative z-10 min-w-0 flex-1">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent uppercase tracking-wider">
                       <CraftGlyph craft={s.craft} className="w-3 h-3" />
                       {s.craft}

@@ -171,7 +171,7 @@ export function HorizontalScrollArea({
       variant === 'carousel'
         ? Math.max(260, Math.round(el.clientWidth * 0.75))
         : Math.max(180, Math.round(el.clientWidth * 0.65));
-    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+    el.scrollBy({ left: direction * step, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -257,7 +257,7 @@ export function HorizontalScrollArea({
         ref={scrollRef}
         role={role}
         aria-label={ariaLabel}
-        tabIndex={hasOverflow ? 0 : undefined}
+        tabIndex={hasOverflow && role !== 'tablist' ? 0 : undefined}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={finishDrag}
@@ -412,7 +412,7 @@ export function ScrollableArea({
   }, [updateEdges, scheduleUpdateEdges]);
 
   const scrollToTop = () => {
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollRef.current?.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
 
   const frameClass = framed

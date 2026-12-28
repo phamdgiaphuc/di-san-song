@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronRight,
   Info,
   Loader2,
   Moon,
@@ -15,6 +16,22 @@ import {
 } from './ScrollContainers';
 
 export { HorizontalScrollArea, ScrollableArea, type ScrollFadeTone };
+
+export const ADMIN_THEME_EVENT = 'dss-admin-theme-change';
+
+export function setAdminTheme(next: 'light' | 'dark') {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = next;
+  }
+  try {
+    localStorage.setItem('dss_admin_theme', next);
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_THEME_EVENT, { detail: next }));
+  }
+}
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
@@ -78,7 +95,7 @@ const STATUS: Record<string, [Tone, string]> = {
   suspended: ['danger', 'Tạm đình chỉ'],
 };
 
-/** Signature Vietnamese Lotus line-art logo mark matching ref-2.png */
+/** Signature Vietnamese Lotus line-art logo mark */
 export function LotusLogoIcon({ className = 'w-9 h-7' }: { className?: string }) {
   return (
     <svg
@@ -163,7 +180,8 @@ export function AlertNotice({
 }) {
   return (
     <div
-      role="status"
+      role={ok ? 'status' : 'alert'}
+      aria-live={ok ? 'polite' : 'assertive'}
       className={`px-4 py-3 rounded-xl text-xs font-medium border flex items-center justify-between gap-3 ${
         ok
           ? 'bg-success-soft border-success-border text-success-strong'
@@ -172,9 +190,9 @@ export function AlertNotice({
     >
       <span className="inline-flex items-center gap-2">
         {ok ? (
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
         ) : (
-          <AlertCircle className="w-4 h-4 shrink-0" />
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
         )}
         <span>{text}</span>
       </span>
@@ -183,9 +201,9 @@ export function AlertNotice({
           type="button"
           onClick={onClose}
           aria-label="Đóng thông báo"
-          className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+          className="p-1 opacity-70 hover:opacity-100 cursor-pointer rounded-lg"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -199,18 +217,18 @@ export function AdminThemeToggle() {
   });
 
   useEffect(() => {
-    setDark(document.documentElement.dataset.theme === 'dark');
+    const sync = () => setDark(document.documentElement.dataset.theme === 'dark');
+    sync();
+    window.addEventListener(ADMIN_THEME_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(ADMIN_THEME_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
   const toggle = () => {
-    const next = dark ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem('dss_admin_theme', next);
-    } catch {
-      // ignore
-    }
-    setDark(!dark);
+    setAdminTheme(dark ? 'light' : 'dark');
   };
 
   return (
@@ -234,17 +252,36 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`skeleton ${className}`} aria-hidden="true" />;
 }
 
-export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+export function EmptyState({
+  icon,
+  title,
+  hint,
+  action,
+}: {
+  icon?: React.ReactNode;
+  title: string;
+  hint?: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+    <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-12 text-center flex flex-col items-center">
+      {icon && (
+        <div
+          className="w-11 h-11 rounded-2xl bg-moss-soft text-moss border border-moss-border/60 inline-flex items-center justify-center mb-3"
+          aria-hidden="true"
+        >
+          {icon}
+        </div>
+      )}
       <p className="font-display font-semibold text-lg text-ink">{title}</p>
-      {hint && <p className="mt-1 text-xs sm:text-sm text-ink-muted">{hint}</p>}
+      {hint && <p className="mt-1 text-xs sm:text-sm text-ink-muted max-w-md">{hint}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Extended Design System Primitives (Step 1.1)                               */
+/* Extended Design System Primitives                                          */
 /* -------------------------------------------------------------------------- */
 
 export type ButtonVariant = 'moss' | 'crimson' | 'outline' | 'ghost' | 'danger';
@@ -290,10 +327,14 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${ADMIN_BTN_VARIANTS[variant]} ${ADMIN_BTN_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer active:scale-[0.985] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${ADMIN_BTN_VARIANTS[variant]} ${ADMIN_BTN_SIZES[size]} ${className}`}
       {...rest}
     >
-      {loading ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : leftIcon}
+      {loading ? (
+        <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+      ) : (
+        leftIcon
+      )}
       <span>{children}</span>
       {!loading && rightIcon}
     </button>
@@ -332,6 +373,7 @@ export function KpiCard({
   hint,
   icon,
   tone = 'crimson',
+  onClick,
   className = '',
 }: {
   label: string;
@@ -339,8 +381,20 @@ export function KpiCard({
   hint?: React.ReactNode;
   icon?: React.ReactNode;
   tone?: 'crimson' | 'moss' | 'gold' | 'info' | 'neutral';
+  onClick?: () => void;
   className?: string;
 }) {
+  const accentBar =
+    tone === 'moss'
+      ? 'bg-moss'
+      : tone === 'gold'
+        ? 'bg-gold-bright'
+        : tone === 'info'
+          ? 'bg-info'
+          : tone === 'neutral'
+            ? 'bg-border-strong'
+            : 'bg-accent';
+
   const iconWrap =
     tone === 'moss'
       ? 'bg-moss-soft text-moss border border-moss-border/70'
@@ -352,12 +406,14 @@ export function KpiCard({
             ? 'bg-neutral-soft text-neutral border border-border-warm'
             : 'bg-accent-soft text-accent border border-accent-border/70';
 
-  return (
-    <div
-      className={`rounded-2xl border border-border-warm bg-surface p-4 xl:p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-2 min-w-0 ${className}`}
-    >
-      <div className="flex items-start justify-between gap-2 min-w-0">
-        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted leading-snug">
+  const content = (
+    <>
+      <span
+        className={`absolute inset-x-0 top-0 h-[2.5px] ${accentBar} opacity-80`}
+        aria-hidden="true"
+      />
+      <div className="flex items-start justify-between gap-2 min-w-0 w-full">
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted leading-snug text-left">
           {label}
         </p>
         {icon && (
@@ -369,17 +425,44 @@ export function KpiCard({
           </span>
         )}
       </div>
-      <p className="font-display font-bold text-xl xl:text-[26px] text-ink tabular-nums whitespace-nowrap leading-none">
+      <p className="font-display font-bold text-xl xl:text-[26px] text-ink tabular-nums whitespace-nowrap leading-none text-left">
         {value}
       </p>
-      {hint && <p className="text-xs text-ink-muted leading-snug">{hint}</p>}
-    </div>
+      {hint && (
+        <div className="text-xs text-ink-muted leading-snug flex items-center justify-between gap-2 w-full text-left">
+          <span>{hint}</span>
+          {onClick && (
+            <ChevronRight
+              className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 transition-transform shrink-0"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+      )}
+    </>
   );
+
+  const baseClass = `relative overflow-hidden rounded-2xl border border-border-warm bg-surface p-4 xl:p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-2 min-w-0 ${className}`;
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${baseClass} group w-full text-left cursor-pointer hover:border-border-strong hover:shadow-[var(--shadow-card)] hover:-translate-y-0.5 transition-all`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={baseClass}>{content}</div>;
 }
 
 export function DataTable({
   headers,
   children,
+  footer,
   empty,
   ariaLabel = 'Bảng dữ liệu',
   compact = false,
@@ -388,6 +471,7 @@ export function DataTable({
 }: {
   headers: Array<{ key: string; label: string; align?: 'left' | 'right' | 'center' }>;
   children?: React.ReactNode;
+  footer?: React.ReactNode;
   empty?: React.ReactNode;
   ariaLabel?: string;
   compact?: boolean;
@@ -405,11 +489,13 @@ export function DataTable({
         aria-label={ariaLabel}
       >
         <table className={`w-full border-collapse ${compact ? 'text-xs' : 'text-xs sm:text-sm'}`}>
+          <caption className="sr-only">{ariaLabel}</caption>
           <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm shadow-[0_1px_0_var(--color-border-warm)]">
             <tr>
               {headers.map((col) => (
                 <th
                   key={col.key}
+                  scope="col"
                   className={`${compact ? 'px-2.5 py-2' : 'px-4 py-3'} text-ink-muted ${
                     col.align === 'right'
                       ? 'text-right'
@@ -424,6 +510,11 @@ export function DataTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border-warm/70">{children}</tbody>
+          {footer && (
+            <tfoot className="bg-cream/80 border-t border-border-warm font-semibold">
+              {footer}
+            </tfoot>
+          )}
         </table>
       </div>
       {empty}
@@ -448,10 +539,27 @@ export function FilterTabs<T extends string>({
   ariaLabel?: string;
   className?: string;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeCls =
     variant === 'crimson'
-      ? 'bg-accent text-white border-accent'
-      : 'bg-moss text-white border-moss';
+      ? 'bg-accent text-white border-accent shadow-xs ring-2 ring-accent/20'
+      : 'bg-moss text-white border-moss shadow-xs ring-2 ring-moss/20';
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = items.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const target = items[nextIdx];
+    onChange(target.id);
+    const btn = tabRefs.current[nextIdx];
+    btn?.focus();
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+
   return (
     <HorizontalScrollArea
       role="tablist"
@@ -462,19 +570,27 @@ export function FilterTabs<T extends string>({
       className={className}
       contentClassName="flex items-center gap-2 pb-1 px-0.5"
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = item.id === value;
         return (
           <button
             key={item.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
-            onClick={() => onChange(item.id)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            onClick={(e) => {
+              onChange(item.id);
+              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               active
                 ? activeCls
-                : 'bg-surface border-border-warm text-ink-body hover:border-border-strong'
+                : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'
             }`}
           >
             <span>{item.label}</span>
@@ -511,46 +627,86 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg';
   children: React.ReactNode;
 }) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pressedOutsideRef = useRef(false);
+  const titleId = useId();
+  const descId = useId();
+
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          dialog.setAttribute('open', '');
+        }
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
 
   if (!open) return null;
   const widthCls =
     size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
 
+  const isPointerOutside = (e: React.PointerEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center bg-black/55 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="admin-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, unknown>)}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
+      onClose={() => {
+        if (open) onClose();
+      }}
+      onPointerDown={(e) => {
+        pressedOutsideRef.current = isPointerOutside(e);
+      }}
+      onPointerUp={(e) => {
+        if (pressedOutsideRef.current && isPointerOutside(e)) {
+          onClose();
+        }
+        pressedOutsideRef.current = false;
+      }}
+      className={`dss-dialog ${widthCls}`}
     >
-      <div
-        className={`w-full ${widthCls} max-h-[90vh] overflow-y-auto my-auto rounded-3xl border border-border-warm bg-surface shadow-[var(--shadow-lift)] tab-enter flex flex-col`}
-      >
+      <div className="w-full max-h-[88dvh] overflow-hidden rounded-3xl border border-border-warm bg-surface shadow-[var(--shadow-lift)] flex flex-col">
         <div className="px-6 py-4 border-b border-border-warm flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <h2 id="admin-modal-title" className="font-display font-bold text-xl text-ink">
+            <h2 id={titleId} className="font-display font-bold text-xl text-ink leading-snug">
               {title}
             </h2>
-            {description && <p className="mt-1 text-xs text-ink-muted">{description}</p>}
+            {description && (
+              <p id={descId} className="mt-1 text-xs text-ink-muted">
+                {description}
+              </p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại"
-            className="w-8 h-8 rounded-lg hover:bg-surface-muted text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-lg hover:bg-surface-muted text-ink-muted hover:text-ink inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
         <div className="px-6 py-5 flex-1 min-h-0 overflow-y-auto heritage-scroll">{children}</div>
@@ -560,7 +716,7 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -585,12 +741,17 @@ export function FormField({
     <div className={`space-y-1.5 ${className}`}>
       <label htmlFor={htmlFor} className="block text-xs font-semibold text-ink-body">
         {label}
-        {required && <span className="ml-1 text-accent">*</span>}
+        {required && (
+          <>
+            <span className="ml-1 text-accent" aria-hidden="true">*</span>
+            <span className="sr-only"> (bắt buộc)</span>
+          </>
+        )}
       </label>
       {children}
       {error ? (
         <p role="alert" className="text-xs font-medium text-danger flex items-center gap-1">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : (
@@ -634,11 +795,12 @@ export function Toast({
 
   return (
     <div
-      role="status"
+      role={tone === 'error' ? 'alert' : 'status'}
+      aria-live={tone === 'error' ? 'assertive' : 'polite'}
       className={`rounded-2xl border px-4 py-3 text-xs font-medium shadow-[var(--shadow-card)] flex items-center justify-between gap-3 ${cls}`}
     >
       <span className="inline-flex items-center gap-2 min-w-0">
-        <Icon className="w-4 h-4 shrink-0" />
+        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>{message}</span>
       </span>
       {onClose && (
@@ -646,9 +808,9 @@ export function Toast({
           type="button"
           onClick={onClose}
           aria-label="Đóng thông báo"
-          className="p-1 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+          className="p-1 opacity-70 hover:opacity-100 cursor-pointer shrink-0 rounded-lg"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -669,7 +831,7 @@ export function ErrorState({
       role="alert"
       className="rounded-2xl border border-danger-border bg-danger-soft/60 px-6 py-8 text-center flex flex-col items-center"
     >
-      <AlertCircle className="w-6 h-6 text-danger mb-2" />
+      <AlertCircle className="w-6 h-6 text-danger mb-2" aria-hidden="true" />
       <h3 className="font-display font-bold text-lg text-ink">{title}</h3>
       <p className="mt-1 text-xs sm:text-sm text-ink-body max-w-md">{message}</p>
       {onRetry && (

@@ -110,6 +110,15 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
     }
   }, [messages, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
   if (!aiStatus.enabled || !currentUser || currentUser.role !== 'customer') {
     return null;
   }
@@ -221,7 +230,7 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
+    <div className="fixed bottom-20 lg:bottom-5 right-4 sm:right-5 z-50 flex flex-col items-end gap-3">
       {open && (
         <div
           role="dialog"
@@ -302,10 +311,22 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
                         if (m.cards && m.cards.length > 0) {
                           return 'Mình đã tìm thấy các trải nghiệm phù hợp ở thẻ bên dưới. Bạn bấm vào thẻ để xem chi tiết và đặt chỗ nhé!';
                         }
-                        if (sending && isLast) return 'Đang tra cứu thông tin...';
+                        if (sending && isLast) {
+                          return (
+                            <span
+                              role="status"
+                              aria-label="Trợ lý đang tra cứu thông tin"
+                              className="inline-flex items-center gap-1.5 py-0.5"
+                            >
+                              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-accent" />
+                              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-accent" />
+                              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-accent" />
+                            </span>
+                          );
+                        }
                         return '';
                       }
-                      return m.content || (sending && isLast ? 'Đang tra cứu thông tin...' : '');
+                      return m.content;
                     })()}
                   </div>
                   {m.cards && m.cards.length > 0 && (

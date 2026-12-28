@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -8,7 +8,9 @@ import {
   LayoutDashboard,
   MessageSquare,
   QrCode,
+  Star,
   Store,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { computeProviderDashboardMetrics } from '../utils/business';
@@ -22,13 +24,47 @@ import { HorizontalScrollArea } from '../components/ui/DesignSystem';
 
 type ProviderTab = 'overview' | 'bookings' | 'tours' | 'statement' | 'reviews';
 
+const PROVIDER_TABS: ProviderTab[] = [
+  'overview',
+  'bookings',
+  'tours',
+  'statement',
+  'reviews',
+];
+
+function readTabFromUrl(): ProviderTab {
+  if (typeof window === 'undefined') return 'overview';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  return param && (PROVIDER_TABS as string[]).includes(param)
+    ? (param as ProviderTab)
+    : 'overview';
+}
+
 export function ProviderDashboardPage({
   onNavigate,
 }: {
   onNavigate: (to: string) => void;
 }) {
   const { data, currentUser, currentProvider } = useApp();
-  const [activeTab, setActiveTab] = useState<ProviderTab>('overview');
+  const [activeTab, setActiveTab] = useState<ProviderTab>(() => readTabFromUrl());
+  const [attentionDismissed, setAttentionDismissed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem('provider-attention-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const desktopTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const mobileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(readTabFromUrl());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   if (!currentUser || currentUser.role !== 'provider' || !currentProvider) {
     return null;
@@ -57,6 +93,30 @@ export function ProviderDashboardPage({
     (b) => b.status === 'confirmed' || b.status === 'checked_in'
   ).length;
   const unrepliedReviewsCount = providerReviews.filter((r) => !r.providerReply).length;
+
+  const selectTab = (tab: ProviderTab) => {
+    setActiveTab(tab);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tab);
+      window.history.replaceState(
+        null,
+        '',
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    } catch {
+      // ignore history API failures in restricted environments
+    }
+  };
+
+  const dismissAttention = () => {
+    setAttentionDismissed(true);
+    try {
+      window.sessionStorage.setItem('provider-attention-dismissed', '1');
+    } catch {
+      // ignore storage failures
+    }
+  };
 
   const tabs: Array<{
     id: ProviderTab;
@@ -92,10 +152,32 @@ export function ProviderDashboardPage({
 
   const activeTabMeta = tabs.find((t) => t.id === activeTab) || tabs[0];
 
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+    group: 'desktop' | 'mobile'
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % tabs.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = tabs.length - 1;
+    }
+    if (nextIdx === null) return;
+    e.preventDefault();
+    selectTab(tabs[nextIdx].id);
+    const refs = group === 'desktop' ? desktopTabRefs : mobileTabRefs;
+    refs.current[nextIdx]?.focus();
+  };
+
   const statusPill =
     currentProvider.verificationStatus === 'approved' ? (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#2E6B47]/25 text-[#94D9AD] border border-[#2E6B47]/50">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         Hồ sơ đã xác minh
       </span>
     ) : currentProvider.verificationStatus === 'pending' ? (
@@ -108,8 +190,12 @@ export function ProviderDashboardPage({
       </span>
     );
 
+  const showAttentionBanner =
+    !attentionDismissed &&
+    (actionableBookingsCount > 0 || unrepliedReviewsCount > 0);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 lg:pb-10">
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Desktop Dark Vertical Navigation Sidebar (#23272E) — ref-2.png + ref-1.png */}
         <aside
@@ -143,16 +229,22 @@ export function ProviderDashboardPage({
 
             {/* Vertical Tab Navigation */}
             <nav role="tablist" aria-label="Chức năng quản lý làng nghề" className="space-y-1.5">
-              {tabs.map((t) => {
+              {tabs.map((t, idx) => {
                 const Icon = t.icon;
                 const active = activeTab === t.id;
                 return (
                   <button
                     key={t.id}
+                    ref={(el) => {
+                      desktopTabRefs.current[idx] = el;
+                    }}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveTab(t.id)}
+                    aria-current={active ? 'page' : undefined}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx, 'desktop')}
+                    onClick={() => selectTab(t.id)}
                     className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-11 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                       active
                         ? 'bg-accent text-white shadow-sm'
@@ -160,7 +252,10 @@ export function ProviderDashboardPage({
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5 min-w-0">
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-gold-bright/85'}`} />
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-gold-bright/85'}`}
+                        aria-hidden="true"
+                      />
                       <span className="truncate">{t.label}</span>
                     </span>
                     {typeof t.badge === 'number' && t.badge > 0 && (
@@ -177,6 +272,54 @@ export function ProviderDashboardPage({
               })}
             </nav>
 
+            {/* Workshop Health Snapshot */}
+            <div className="rounded-2xl border border-white/12 bg-white/6 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gold-bright/90">
+                  Sức khỏe xưởng
+                </p>
+                <span
+                  className="w-7 h-7 rounded-lg bg-white/10 border border-white/10 inline-flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <Star className="w-3.5 h-3.5 fill-gold-bright text-gold-bright" />
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] text-white/70">Đánh giá TB</span>
+                <span className="font-mono text-sm font-bold text-white tabular-nums">
+                  {metrics.avgRating > 0 ? `${metrics.avgRating.toFixed(1)} / 5` : '—'}
+                </span>
+              </div>
+              <div className="space-y-1.5 pt-0.5 border-t border-white/10">
+                <div className="flex items-center justify-between text-[11px] pt-2">
+                  <span className="text-white/70">Lấp đầy suất</span>
+                  <span className="font-mono font-bold text-gold-bright tabular-nums">
+                    {metrics.occupancyRate}%
+                  </span>
+                </div>
+                <div
+                  className="h-1.5 rounded-full bg-white/12 overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={metrics.occupancyRate}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Tỷ lệ lấp đầy suất trải nghiệm"
+                >
+                  <div
+                    className="h-full rounded-full bg-gold-bright transition-all duration-500"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, metrics.occupancyRate))}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] text-white/55 tabular-nums">
+                  {metrics.totalSeatsBooked}/{metrics.totalSeatsCapacity} chỗ đã đặt ·{' '}
+                  {metrics.reviewCount} đánh giá
+                </p>
+              </div>
+            </div>
+
             {/* Bottom Action */}
             <div className="pt-4 border-t border-white/10">
               <button
@@ -185,7 +328,7 @@ export function ProviderDashboardPage({
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 min-h-10 py-2 rounded-xl border border-white/15 bg-white/6 hover:bg-white/12 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
                 <span>Trang xưởng công khai</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-gold-bright" />
+                <ArrowUpRight className="w-3.5 h-3.5 text-gold-bright" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -215,7 +358,7 @@ export function ProviderDashboardPage({
                   className="inline-flex items-center gap-1 px-3 min-h-9 rounded-xl border border-white/15 bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-white cursor-pointer"
                 >
                   <span>Trang xưởng</span>
-                  <ArrowUpRight className="w-3 h-3 text-gold-bright" />
+                  <ArrowUpRight className="w-3 h-3 text-gold-bright" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -228,23 +371,29 @@ export function ProviderDashboardPage({
               wheelToHorizontal
               contentClassName="flex items-center gap-1.5 pb-0.5"
             >
-              {tabs.map((t) => {
+              {tabs.map((t, idx) => {
                 const Icon = t.icon;
                 const active = activeTab === t.id;
                 return (
                   <button
                     key={t.id}
+                    ref={(el) => {
+                      mobileTabRefs.current[idx] = el;
+                    }}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveTab(t.id)}
+                    aria-current={active ? 'page' : undefined}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx, 'mobile')}
+                    onClick={() => selectTab(t.id)}
                     className={`inline-flex items-center gap-1.5 px-3.5 min-h-10 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
                         ? 'bg-accent text-white'
                         : 'bg-white/6 text-white/75 hover:text-white hover:bg-sidebar-hover'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{t.shortLabel}</span>
                     {typeof t.badge === 'number' && t.badge > 0 && (
                       <span
@@ -268,7 +417,7 @@ export function ProviderDashboardPage({
           <div className="rounded-3xl border border-border-warm bg-surface px-5 py-4 sm:px-7 sm:py-5 shadow-[var(--shadow-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.14em] text-moss uppercase">
-                <Store className="w-3.5 h-3.5" />
+                <Store className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Dashboard nhà cung cấp</span>
               </div>
               <h1 className="mt-0.5 font-display font-bold text-2xl sm:text-3xl text-ink truncate">
@@ -279,14 +428,22 @@ export function ProviderDashboardPage({
                 <strong className="font-mono text-ink">{currentProvider.commissionRate}%</strong>
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveTab('bookings')}
+                onClick={() => selectTab('bookings')}
                 className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
               >
-                <QrCode className="w-3.5 h-3.5" />
+                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Quét QR Check-in</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectTab('tours')}
+                className="inline-flex items-center gap-1.5 px-4 min-h-10 py-2 rounded-xl bg-moss hover:bg-moss-hover text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>+ Tour &amp; Lịch suất</span>
               </button>
             </div>
           </div>
@@ -296,7 +453,7 @@ export function ProviderDashboardPage({
               role="alert"
               className="rounded-2xl border border-warning-border bg-warning-soft p-4 flex items-start gap-3 text-xs text-warning-strong shadow-[var(--shadow-soft)]"
             >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-bold">
                   Hồ sơ xưởng đang ở trạng thái:{' '}
@@ -314,13 +471,63 @@ export function ProviderDashboardPage({
             </div>
           )}
 
+          {showAttentionBanner && (
+            <div
+              role="region"
+              aria-label="Việc cần chú ý"
+              className="rounded-2xl border border-accent-border bg-accent-soft/70 p-4 shadow-[var(--shadow-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  className="w-9 h-9 rounded-xl bg-surface border border-accent-border text-accent inline-flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-ink">Cần bạn xử lý ngay</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {actionableBookingsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectTab('bookings')}
+                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border-warm hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                        <span>{actionableBookingsCount} đơn chờ check-in / xác nhận</span>
+                      </button>
+                    )}
+                    {unrepliedReviewsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectTab('reviews')}
+                        className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border-warm hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                        <span>{unrepliedReviewsCount} đánh giá chưa phản hồi</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={dismissAttention}
+                aria-label="Ẩn nhắc việc cần chú ý trong phiên này"
+                className="self-start sm:self-center w-9 h-9 rounded-xl inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface border border-transparent hover:border-border-warm shrink-0 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           <div key={activeTab} className="page-enter">
             {activeTab === 'overview' && (
               <ProviderOverviewTab
                 provider={currentProvider}
                 metrics={metrics}
                 bookings={providerBookings}
-                onGoBookings={() => setActiveTab('bookings')}
+                onGoBookings={() => selectTab('bookings')}
               />
             )}
             {activeTab === 'bookings' && (

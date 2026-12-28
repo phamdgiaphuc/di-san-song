@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
+  Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { BookingCompanion, TourSlot } from '../types/domain';
@@ -103,6 +104,7 @@ export function TourDetailPage({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const now = new Date(nowMs);
   const firstBookable = slots.find((s) => isSlotBookableNow(s, now));
+  const firstBookableRemaining = firstBookable ? getSlotRemaining(firstBookable) : 0;
   const preferredSlot = initialSlotId
     ? slots.find((s) => s.id === initialSlotId && isSlotBookableNow(s, now))
     : undefined;
@@ -361,7 +363,7 @@ export function TourDetailPage({
   const redirectTarget = `/tours/${tour.id}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-9">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-9 pb-24 lg:pb-0">
       {/* Breadcrumb back to /tours */}
       <nav aria-label="Đường dẫn" className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted mb-5">
         <button
@@ -396,7 +398,7 @@ export function TourDetailPage({
         />
 
         {/* Right Column: Sticky "Đặt trải nghiệm" Card */}
-        <div ref={bookingCardRef} id="booking-card" className="lg:col-span-5 scroll-mt-24">
+        <div ref={bookingCardRef} id="booking-panel" className="lg:col-span-5 scroll-mt-24">
           <div className="lg:sticky lg:top-24 rounded-3xl border border-border-warm bg-surface p-6 shadow-[var(--shadow-card)]">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border-warm">
               <div>
@@ -538,6 +540,39 @@ export function TourDetailPage({
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Fixed Mobile Sticky Booking Bar (above bottom navigation) */}
+      <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 lg:hidden border-t border-border-warm bg-surface/95 backdrop-blur-md px-4 py-2.5 shadow-[0_-4px_16px_-6px_rgb(36_27_21/0.16)]">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-display font-bold text-lg text-accent tabular-nums leading-tight">
+              {formatVND(tour.pricePerPerson)}
+              <span className="text-[11px] font-sans font-normal text-ink-muted"> / khách</span>
+            </p>
+            <p
+              className={`mt-0.5 text-[11px] font-medium truncate inline-flex items-center gap-1 ${
+                firstBookable ? 'text-moss' : 'text-ink-muted'
+              }`}
+            >
+              <Users className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {firstBookable
+                  ? `Còn ${firstBookableRemaining} chỗ · ${formatSlotDate(firstBookable.date)} ${firstBookable.startTime}`
+                  : 'Chưa có suất mở đặt'}
+              </span>
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
+            onClick={scrollToBooking}
+            className="shrink-0 min-h-[42px] px-4"
+          >
+            Đặt lịch ngay
+          </Button>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { CheckCircle2, QrCode, Stamp, Users } from 'lucide-react';
 import type { Booking, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate } from '../../utils/business';
-import { HorizontalScrollArea } from '../ui/DesignSystem';
+import { HorizontalScrollArea, StatusBadge } from '../ui/DesignSystem';
 
 export function SessionCheckInPanel({
   slots,
@@ -61,11 +61,11 @@ export function SessionCheckInPanel({
           return (
             <div
               key={slot.id}
-              className="w-[300px] sm:w-[375px] shrink-0 snap-start rounded-2xl border border-border-warm bg-canvas p-4 space-y-3 flex flex-col"
+              className="w-[300px] sm:w-[375px] shrink-0 snap-start rounded-2xl border border-border-warm bg-canvas p-4 space-y-3 flex flex-col shadow-[var(--shadow-soft)]"
             >
               <div className="space-y-2 pb-2.5 border-b border-border-warm">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-mono font-bold text-accent tabular-nums">
                       {slot.startTime} · {formatSlotDate(slot.date)}
                     </p>
@@ -73,12 +73,19 @@ export function SessionCheckInPanel({
                       {tour?.title || 'Buổi trải nghiệm'}
                     </h3>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface border border-border-warm text-xs font-mono font-semibold text-ink tabular-nums shrink-0">
-                    <Users className="w-3.5 h-3.5 text-accent" />
+                  <StatusBadge tone="moss" className="shrink-0 font-mono tabular-nums">
+                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
                     {checkedCount}/{slotBookings.length}
-                  </span>
+                  </StatusBadge>
                 </div>
-                <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden">
+                <div
+                  className="h-1.5 rounded-full bg-surface-muted overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Tiến độ check-in ca ${slot.startTime}: ${checkedCount}/${slotBookings.length} khách`}
+                >
                   <div
                     className="h-full rounded-full bg-moss transition-all duration-300"
                     style={{ width: `${pct}%` }}
@@ -90,12 +97,12 @@ export function SessionCheckInPanel({
                 {slotBookings.map((bk) => (
                   <div
                     key={bk.id}
-                    className="flex items-center justify-between gap-2 text-xs bg-surface border border-border-warm rounded-xl px-3 py-2"
+                    className="flex items-center justify-between gap-2 text-xs bg-surface border border-border-warm rounded-xl px-3 py-2 min-h-[44px]"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-ink truncate">
                         {bk.visitorName}{' '}
-                        <span className="font-mono font-normal text-ink-muted">
+                        <span className="font-mono font-normal text-ink-muted tabular-nums">
                           ({bk.code} · {bk.guests} khách)
                         </span>
                       </p>
@@ -105,9 +112,10 @@ export function SessionCheckInPanel({
                         type="button"
                         disabled={busy}
                         onClick={() => onCheckIn(bk.id)}
-                        className="px-3 min-h-9 py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        aria-label={`Quét vé QR check-in cho ${bk.visitorName} (${bk.code})`}
+                        className="px-3 min-h-[40px] py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <QrCode className="w-3 h-3" />
+                        <QrCode className="w-3 h-3" aria-hidden="true" />
                         <span>Quét vé QR</span>
                       </button>
                     )}
@@ -116,17 +124,18 @@ export function SessionCheckInPanel({
                         type="button"
                         disabled={busy}
                         onClick={() => onStamp(bk.id)}
-                        className="px-3 min-h-9 py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        aria-label={`Đóng dấu hoàn tất cho ${bk.visitorName} (${bk.code})`}
+                        className="px-3 min-h-[40px] py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Stamp className="w-3 h-3" />
+                        <Stamp className="w-3 h-3" aria-hidden="true" />
                         <span>Đóng dấu</span>
                       </button>
                     )}
                     {bk.status === 'completed' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-soft text-success-strong font-semibold shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <StatusBadge tone="success" className="shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Đã đóng dấu
-                      </span>
+                      </StatusBadge>
                     )}
                   </div>
                 ))}

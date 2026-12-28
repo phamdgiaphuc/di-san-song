@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUpRight,
@@ -49,6 +49,7 @@ export function TourInfoColumn({
   const [activeTab, setActiveTab] = useState<InfoTab>('intro');
   const [reviewSummary, setReviewSummary] = useState<ReviewSummaryResult | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     let active = true;
@@ -76,6 +77,19 @@ export function TourInfoColumn({
     { id: 'reviews', label: 'Đánh giá', count: tourReviews.length },
     { id: 'faq', label: 'Lưu ý / FAQ' },
   ];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = tabs[nextIdx];
+    setActiveTab(nextTab.id);
+    tabRefs.current[nextIdx]?.focus();
+  };
 
   // Derived honest experience flow built from real tour fields
   const scheduleSteps = [
@@ -230,14 +244,21 @@ export function TourInfoColumn({
           wheelToHorizontal
           contentClassName="flex items-center gap-1 sm:gap-2 -mb-px"
         >
-          {tabs.map((tab) => {
+          {tabs.map((tab, idx) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`tour-info-tab-${tab.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={`tour-info-panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 onClick={() => setActiveTab(tab.id)}
                 className={`relative px-2.5 sm:px-4 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 ${
                   active
@@ -262,7 +283,14 @@ export function TourInfoColumn({
       </div>
 
       {/* Tab Content */}
-      <div key={activeTab} className="tab-enter space-y-6">
+      <div
+        key={activeTab}
+        id={`tour-info-panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`tour-info-tab-${activeTab}`}
+        tabIndex={0}
+        className="tab-enter space-y-6"
+      >
         {activeTab === 'intro' && (
           <>
             <div className="text-sm sm:text-base text-ink-body leading-relaxed whitespace-pre-line">

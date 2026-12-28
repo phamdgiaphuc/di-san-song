@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  X,
   XCircle,
 } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
@@ -33,10 +34,17 @@ import {
   LoadMoreFooter,
   Modal,
   PageHeader,
-  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
+
+const QUEUE_UPDATED_EVENT = 'dss-admin-queue-updated';
+
+function notifyQueueUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(QUEUE_UPDATED_EVENT));
+  }
+}
 
 type ProviderStatusFilter = 'all' | 'pending' | 'approved' | 'rejected';
 
@@ -233,6 +241,7 @@ export function ProvidersModerationTab() {
           commission_rate: parsedRate,
         }),
       });
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text:
@@ -271,7 +280,12 @@ export function ProvidersModerationTab() {
             size="sm"
             onClick={() => void load()}
             disabled={loading}
-            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            leftIcon={
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+            }
           >
             Làm mới
           </Button>
@@ -301,8 +315,18 @@ export function ProvidersModerationTab() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm làng nghề, nghệ nhân, tỉnh thành..."
             aria-label="Tìm kiếm hồ sơ làng nghề"
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
+            className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted focus:bg-surface"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </Card>
 
@@ -325,13 +349,7 @@ export function ProvidersModerationTab() {
           hint="Chọn trạng thái khác hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
-        <ScrollableArea
-          framed
-          tone="cream"
-          maxHeightClass="max-h-[62vh]"
-          ariaLabel="Danh sách hồ sơ làng nghề"
-          contentClassName="space-y-3.5 p-0.5"
-        >
+        <div className="space-y-3.5">
           {filtered.map((p) => {
             const isBusy = busyId === p.id;
             const craftCls = getCraftBadgeStyle(p.craft);
@@ -446,7 +464,7 @@ export function ProvidersModerationTab() {
                         size="sm"
                         className="h-10"
                         onClick={() => void openDetailModal(p)}
-                        leftIcon={<Eye className="w-3.5 h-3.5" />}
+                        leftIcon={<Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                       >
                         Xem
                       </Button>
@@ -463,7 +481,7 @@ export function ProvidersModerationTab() {
                             : PROVIDER_REJECT_LOCKED_REASON
                         }
                         onClick={() => void handleVerify(p, 'reject')}
-                        leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                        leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
                       >
                         Từ chối
                       </Button>
@@ -475,7 +493,7 @@ export function ProvidersModerationTab() {
                         disabled={isBusy}
                         loading={isBusy}
                         onClick={() => void handleVerify(p, 'approve')}
-                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                       >
                         {getProviderApproveLabel(p.verification_status, false)}
                       </Button>
@@ -485,7 +503,7 @@ export function ProvidersModerationTab() {
               </Card>
             );
           })}
-        </ScrollableArea>
+        </div>
       )}
       {!loading && !error && (
         <LoadMoreFooter
@@ -523,7 +541,7 @@ export function ProvidersModerationTab() {
                     : PROVIDER_REJECT_LOCKED_REASON
                 }
                 onClick={() => void handleVerify(detailProvider, 'reject')}
-                leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
               >
                 Từ chối
               </Button>
@@ -532,7 +550,7 @@ export function ProvidersModerationTab() {
                 size="sm"
                 disabled={busyId === detailProvider.id}
                 onClick={() => void handleVerify(detailProvider, 'approve')}
-                leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
               >
                 {getProviderApproveLabel(detailProvider.verification_status, true)}
               </Button>
@@ -542,7 +560,7 @@ export function ProvidersModerationTab() {
       >
         {detailLoading ? (
           <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-ink-muted">
-            <Loader2 className="w-6 h-6 animate-spin text-moss" />
+            <Loader2 className="w-6 h-6 animate-spin text-moss" aria-hidden="true" />
             <span>Đang tải hồ sơ và ghi nhận Audit READ_PII...</span>
           </div>
         ) : detailError ? (
@@ -576,7 +594,7 @@ export function ProvidersModerationTab() {
                 )}
               </div>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-moss-soft text-moss border border-moss-border/80 text-[10px] font-bold">
-                <ShieldCheck className="w-3 h-3" />
+                <ShieldCheck className="w-3 h-3" aria-hidden="true" />
                 Đã ghi nhận READ_PII
               </span>
             </div>
@@ -584,7 +602,7 @@ export function ProvidersModerationTab() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-moss" />
+                  <Building2 className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
                   Thông tin làng nghề
                 </p>
                 <p className="text-ink-body">
@@ -615,7 +633,7 @@ export function ProvidersModerationTab() {
 
               <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                  <Landmark className="w-3.5 h-3.5 text-gold" />
+                  <Landmark className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
                   Thanh toán & Chiết khấu (PII)
                 </p>
                 <p className="text-ink-body">
@@ -643,7 +661,7 @@ export function ProvidersModerationTab() {
 
             <div className="rounded-xl bg-canvas border border-border-warm p-3.5 space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-accent" />
+                <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                 Giới thiệu & Ấn triện Hộ chiếu
               </p>
               <p className="text-ink-body leading-relaxed">

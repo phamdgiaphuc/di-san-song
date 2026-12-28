@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Star,
   Trophy,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { LeaderboardEntry } from '../utils/business';
@@ -20,7 +21,6 @@ import {
   Card,
   EmptyState,
   FilterTabs,
-  ScrollableArea,
   SkeletonState,
   StatusBadge,
 } from '../components/ui/DesignSystem';
@@ -157,7 +157,7 @@ export function LeaderboardPage({
         : 'Tổng điểm*';
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 page-enter">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-8 pb-24 sm:pt-12 lg:pb-12 space-y-8 page-enter">
       {/* Centered Editorial Serif Header */}
       <header className="text-center space-y-4">
         <div className="inline-flex items-center justify-center gap-2.5 px-4 py-1.5 rounded-full bg-gold-soft border border-gold-border text-gold text-xs font-bold tracking-[0.12em] uppercase">
@@ -231,10 +231,10 @@ export function LeaderboardPage({
                 const isSecond = place === 2;
 
                 const ringClass = isFirst
-                  ? 'border-[#D8A242] ring-4 ring-[#FBF2DC] bg-gradient-to-br from-[#FBF2DC] to-[#F3E2B5] text-[#7A510A]'
+                  ? 'border-gold-bright ring-4 ring-gold-soft bg-gradient-to-br from-gold-soft to-cream text-gold'
                   : isSecond
-                    ? 'border-[#B8B4AC] ring-4 ring-[#EFECE6] bg-gradient-to-br from-[#F5F3EF] to-[#E2DED6] text-[#4B463F]'
-                    : 'border-[#C98B63] ring-4 ring-[#F6EAE1] bg-gradient-to-br from-[#F6EAE1] to-[#E6CBB8] text-[#7A4322]';
+                    ? 'border-border-strong ring-4 ring-surface-muted bg-gradient-to-br from-surface-muted to-cream text-ink-body'
+                    : 'border-accent-border ring-4 ring-accent-soft bg-gradient-to-br from-accent-soft to-cream text-accent';
 
                 const badgeClass = isFirst
                   ? 'bg-[#D8A242] text-white shadow-xs'
@@ -368,8 +368,18 @@ export function LeaderboardPage({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Tìm làng nghề, nghệ nhân, nghề..."
                   aria-label="Tìm kiếm làng nghề trong bảng xếp hạng"
-                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted"
+                  className="w-full h-10 pl-9 pr-8 rounded-xl bg-surface border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted"
                 />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -390,13 +400,7 @@ export function LeaderboardPage({
                 />
               </div>
             ) : (
-              <ScrollableArea
-                maxHeightClass="max-h-[540px]"
-                tone="surface"
-                ariaLabel="Danh sách xếp hạng làng nghề"
-                contentClassName="pr-0"
-              >
-                <ul className="divide-y divide-border-warm/80">
+              <ul className="divide-y divide-border-warm/80" aria-label="Danh sách xếp hạng làng nghề">
                 {restEntries.map((entry) => {
                   const barWidth = Math.max(
                     8,
@@ -495,8 +499,7 @@ export function LeaderboardPage({
                     </li>
                   );
                 })}
-                </ul>
-              </ScrollableArea>
+              </ul>
             )}
           </Card>
         </>

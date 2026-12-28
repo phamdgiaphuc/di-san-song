@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -15,10 +15,6 @@ import {
 
 export { HorizontalScrollArea, ScrollableArea, type ScrollFadeTone };
 
-/* -------------------------------------------------------------------------- */
-/* Button                                                                     */
-/* -------------------------------------------------------------------------- */
-
 export type ButtonVariant =
   | 'primary'
   | 'moss'
@@ -30,9 +26,9 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent hover:bg-accent-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
+    'bg-accent hover:bg-accent-hover text-white shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] border border-transparent',
   moss:
-    'bg-moss hover:bg-moss-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
+    'bg-moss hover:bg-moss-hover text-white shadow-[var(--shadow-soft)] hover:shadow-[var(--shadow-card)] border border-transparent',
   secondary:
     'bg-accent-soft hover:bg-accent-border/50 text-accent border border-accent-border/80',
   outline:
@@ -44,7 +40,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs rounded-xl min-h-[34px] gap-1.5',
+  sm: 'px-3 py-1.5 text-xs rounded-xl min-h-[36px] gap-1.5',
   md: 'px-4 py-2.5 text-sm rounded-xl min-h-[42px] gap-2',
   lg: 'px-6 py-3 text-sm sm:text-base rounded-2xl min-h-[48px] gap-2.5',
 };
@@ -73,7 +69,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer active:scale-[0.985] disabled:active:scale-100 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     >
       {loading ? (
@@ -86,10 +82,6 @@ export function Button({
     </button>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Card                                                                       */
-/* -------------------------------------------------------------------------- */
 
 export type CardTone = 'default' | 'elevated' | 'cream' | 'outlined' | 'burgundy';
 
@@ -128,9 +120,78 @@ export function Card({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* StatusBadge                                                                */
-/* -------------------------------------------------------------------------- */
+export function StatCard({
+  label,
+  value,
+  hint,
+  icon,
+  tone = 'crimson',
+  progress,
+  className = '',
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  icon?: React.ReactNode;
+  tone?: 'crimson' | 'moss' | 'gold' | 'info' | 'neutral';
+  progress?: number;
+  className?: string;
+}) {
+  const accentBar =
+    tone === 'moss'
+      ? 'bg-moss'
+      : tone === 'gold'
+        ? 'bg-gold-bright'
+        : tone === 'info'
+          ? 'bg-info'
+          : tone === 'neutral'
+            ? 'bg-border-strong'
+            : 'bg-accent';
+
+  const iconWrap =
+    tone === 'moss'
+      ? 'bg-moss-soft text-moss border border-moss-border/70'
+      : tone === 'gold'
+        ? 'bg-gold-soft text-gold border border-gold-border/70'
+        : tone === 'info'
+          ? 'bg-info-soft text-info border border-info-border/70'
+          : tone === 'neutral'
+            ? 'bg-neutral-soft text-neutral border border-border-warm'
+            : 'bg-accent-soft text-accent border border-accent-border/70';
+
+  return (
+    <div
+      className={`relative overflow-hidden rounded-2xl border border-border-warm bg-surface p-4 sm:p-5 shadow-[var(--shadow-soft)] hover:border-border-strong/90 transition-colors flex flex-col justify-between gap-2.5 min-w-0 ${className}`}
+    >
+      <span className={`absolute inset-x-0 top-0 h-[2.5px] ${accentBar} opacity-80`} aria-hidden="true" />
+      <div className="flex items-start justify-between gap-2.5 min-w-0">
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted leading-snug">
+          {label}
+        </p>
+        {icon && (
+          <span
+            className={`w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 ${iconWrap}`}
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
+        )}
+      </div>
+      <div className="font-mono font-bold text-xl sm:text-2xl text-ink tabular-nums leading-tight">
+        {value}
+      </div>
+      {typeof progress === 'number' && (
+        <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden="true">
+          <div
+            className={`h-full rounded-full ${accentBar} transition-all duration-500`}
+            style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
+          />
+        </div>
+      )}
+      {hint && <p className="text-xs text-ink-muted leading-snug">{hint}</p>}
+    </div>
+  );
+}
 
 export type BadgeTone =
   | 'crimson'
@@ -199,10 +260,6 @@ export function StatusBadge({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* FilterTabs                                                                 */
-/* -------------------------------------------------------------------------- */
-
 export interface FilterTabItem<T extends string> {
   id: T;
   label: string;
@@ -227,10 +284,26 @@ export function FilterTabs<T extends string>({
   ariaLabel?: string;
   className?: string;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeClass =
     variant === 'moss'
-      ? 'bg-moss text-white border-moss shadow-xs'
-      : 'bg-accent text-white border-accent shadow-xs';
+      ? 'bg-moss text-white border-moss shadow-xs ring-2 ring-moss/20'
+      : 'bg-accent text-white border-accent shadow-xs ring-2 ring-accent/20';
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = items.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const target = items[nextIdx];
+    onChange(target.id);
+    const btn = tabRefs.current[nextIdx];
+    btn?.focus();
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
 
   return (
     <HorizontalScrollArea
@@ -242,15 +315,23 @@ export function FilterTabs<T extends string>({
       className={className}
       contentClassName="flex items-center gap-2 pb-1 px-0.5"
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = item.id === value;
         return (
           <button
             key={item.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
-            onClick={() => onChange(item.id)}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            onClick={(e) => {
+              onChange(item.id);
+              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? activeClass
@@ -275,10 +356,6 @@ export function FilterTabs<T extends string>({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Modal                                                                      */
-/* -------------------------------------------------------------------------- */
-
 export function Modal({
   open,
   onClose,
@@ -296,68 +373,104 @@ export function Modal({
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pressedOutsideRef = useRef(false);
+  const titleId = useId();
+  const descId = useId();
+
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          dialog.setAttribute('open', '');
+        }
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
 
   if (!open) return null;
 
   const widthClass =
     size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
 
+  const isPointerOutside = (e: React.PointerEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="dss-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, unknown>)}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
+      onClose={() => {
+        if (open) onClose();
+      }}
+      onPointerDown={(e) => {
+        pressedOutsideRef.current = isPointerOutside(e);
+      }}
+      onPointerUp={(e) => {
+        if (pressedOutsideRef.current && isPointerOutside(e)) {
+          onClose();
+        }
+        pressedOutsideRef.current = false;
+      }}
+      className={`dss-dialog ${widthClass}`}
     >
-      <div
-        className={`w-full ${widthClass} rounded-3xl bg-surface border border-border-warm shadow-[var(--shadow-lift)] overflow-hidden page-enter`}
-      >
-        <div className="px-6 py-4 border-b border-border-warm flex items-start justify-between gap-4">
+      <div className="w-full rounded-3xl bg-surface border border-border-warm shadow-[var(--shadow-lift)] overflow-hidden flex flex-col max-h-[88dvh]">
+        <div className="px-6 py-4 border-b border-border-warm flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h2
-              id="dss-modal-title"
+              id={titleId}
               className="font-display font-bold text-xl text-ink leading-snug"
             >
               {title}
             </h2>
             {description && (
-              <p className="mt-1 text-xs sm:text-sm text-ink-muted">{description}</p>
+              <p id={descId} className="mt-1 text-xs sm:text-sm text-ink-muted">
+                {description}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại"
-            className="w-9 h-9 rounded-xl hover:bg-surface-muted text-ink-muted hover:text-ink inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-xl hover:bg-surface-muted text-ink-muted hover:text-ink inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="px-6 py-5 max-h-[75vh] overflow-y-auto heritage-scroll">{children}</div>
+        <div className="px-6 py-5 flex-1 min-h-0 overflow-y-auto heritage-scroll">
+          {children}
+        </div>
         {footer && (
-          <div className="px-6 py-4 border-t border-border-warm bg-cream/60 flex flex-wrap items-center justify-end gap-2">
+          <div className="px-6 py-4 border-t border-border-warm bg-cream/60 flex flex-wrap items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* FormField                                                                  */
-/* -------------------------------------------------------------------------- */
 
 export function FormField({
   label,
@@ -383,7 +496,12 @@ export function FormField({
         className="block text-xs font-semibold text-ink-body"
       >
         {label}
-        {required && <span className="ml-1 text-accent">*</span>}
+        {required && (
+          <>
+            <span className="ml-1 text-accent" aria-hidden="true">*</span>
+            <span className="sr-only"> (bắt buộc)</span>
+          </>
+        )}
       </label>
       {children}
       {error ? (
@@ -397,10 +515,6 @@ export function FormField({
     </div>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Toast                                                                      */
-/* -------------------------------------------------------------------------- */
 
 export function Toast({
   tone = 'info',
@@ -435,7 +549,8 @@ export function Toast({
 
   return (
     <div
-      role="status"
+      role={tone === 'error' ? 'alert' : 'status'}
+      aria-live={tone === 'error' ? 'assertive' : 'polite'}
       className={`rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-[var(--shadow-card)] flex items-center justify-between gap-3 ${styleMap[tone]}`}
     >
       <span className="inline-flex items-center gap-2 min-w-0">
@@ -449,16 +564,12 @@ export function Toast({
           aria-label="Đóng thông báo"
           className="p-1 rounded-lg opacity-70 hover:opacity-100 cursor-pointer shrink-0"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
     </div>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* SkeletonState                                                              */
-/* -------------------------------------------------------------------------- */
 
 export function SkeletonState({
   variant = 'cards',
@@ -513,10 +624,6 @@ export function SkeletonState({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* EmptyState                                                                 */
-/* -------------------------------------------------------------------------- */
-
 export function EmptyState({
   icon,
   title,
@@ -535,7 +642,7 @@ export function EmptyState({
       className={`rounded-3xl border border-dashed border-border bg-surface/90 px-6 py-12 text-center flex flex-col items-center ${className}`}
     >
       {icon && (
-        <div className="w-12 h-12 rounded-2xl bg-moss-soft text-moss flex items-center justify-center mb-4">
+        <div className="w-12 h-12 rounded-2xl bg-moss-soft text-moss border border-moss-border/60 flex items-center justify-center mb-4">
           {icon}
         </div>
       )}
@@ -549,10 +656,6 @@ export function EmptyState({
     </div>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* ErrorState                                                                 */
-/* -------------------------------------------------------------------------- */
 
 export function ErrorState({
   title = 'Không thể tải dữ liệu',
@@ -584,20 +687,20 @@ export function ErrorState({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* DataTable                                                                  */
-/* -------------------------------------------------------------------------- */
-
 export function DataTable({
   headers,
   children,
+  footer,
   empty,
+  ariaLabel = 'Bảng dữ liệu',
   maxHeightClass = 'max-h-[520px]',
   className = '',
 }: {
   headers: Array<{ key: string; label: string; align?: 'left' | 'right' | 'center' }>;
   children?: React.ReactNode;
+  footer?: React.ReactNode;
   empty?: React.ReactNode;
+  ariaLabel?: string;
   maxHeightClass?: string;
   className?: string;
 }) {
@@ -605,13 +708,20 @@ export function DataTable({
     <div
       className={`rounded-2xl border border-border-warm bg-surface overflow-hidden shadow-[var(--shadow-soft)] ${className}`}
     >
-      <div className={`overflow-auto heritage-scroll heritage-scroll-x ${maxHeightClass}`}>
+      <div
+        className={`overflow-auto heritage-scroll heritage-scroll-x ${maxHeightClass}`}
+        tabIndex={0}
+        role="region"
+        aria-label={ariaLabel}
+      >
         <table className="w-full border-collapse text-sm">
+          <caption className="sr-only">{ariaLabel}</caption>
           <thead className="sticky top-0 z-10 bg-cream border-b border-border-warm shadow-[0_1px_0_var(--color-border-warm)]">
             <tr>
               {headers.map((col) => (
                 <th
                   key={col.key}
+                  scope="col"
                   className={`px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-ink-muted whitespace-nowrap ${
                     col.align === 'right'
                       ? 'text-right'
@@ -626,16 +736,17 @@ export function DataTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border-warm/70">{children}</tbody>
+          {footer && (
+            <tfoot className="bg-cream/80 border-t border-border-warm font-semibold">
+              {footer}
+            </tfoot>
+          )}
         </table>
       </div>
       {empty}
     </div>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* SectionHeading                                                             */
-/* -------------------------------------------------------------------------- */
 
 export function SectionHeading({
   eyebrow,
@@ -680,10 +791,6 @@ export function SectionHeading({
     </div>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* StarRating                                                                 */
-/* -------------------------------------------------------------------------- */
 
 export function StarRating({
   rating,

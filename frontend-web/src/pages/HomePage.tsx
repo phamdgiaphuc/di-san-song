@@ -8,9 +8,12 @@ import {
   Landmark,
   MapPin,
   Palette,
+  QrCode,
   Quote,
   Search,
+  ShieldCheck,
   Sparkles,
+  Stamp,
   Store,
   Timer,
   User as UserIcon,
@@ -60,6 +63,30 @@ const PODIUM_BADGES = [
   { tone: 'crimson' as const, label: 'Hạng #3 tuần này' },
 ];
 
+const HERITAGE_STEPS = [
+  {
+    step: '01',
+    title: 'Chọn xưởng & giữ chỗ 15 phút',
+    description:
+      'Duyệt lịch mở xưởng theo ngày giờ Việt Nam, chọn số khách và khóa tạm chỗ ngồi miễn phí trong 15 phút trước khi thanh toán.',
+    icon: CalendarClock,
+  },
+  {
+    step: '02',
+    title: 'Check-in vé QR mật mã ES256',
+    description:
+      'Vé điện tử ký số ES256 dùng một lần được phát hành ngay sau thanh toán; nghệ nhân quét mã tại xưởng để xác thực điểm danh.',
+    icon: QrCode,
+  },
+  {
+    step: '03',
+    title: 'Đóng ấn Hộ chiếu & mở ưu đãi làng nghề',
+    description:
+      'Hoàn tất buổi thực hành để nhận ấn triện định danh vào Hộ chiếu Di sản và mở khóa mã ưu đãi DISAN10 / DISAN15.',
+    icon: Stamp,
+  },
+];
+
 export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, loading, error, refreshAll } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
@@ -85,9 +112,6 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     () => new Map(data.tours.map((t) => [t.id, t])),
     [data.tours]
   );
-
-  const countByCraft = (craft: string) =>
-    publishedTours.filter((t) => t.craft === craft).length;
 
   const isInitialLoading = loading && data.providers.length === 0 && publishedTours.length === 0;
 
@@ -312,6 +336,22 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                 </button>
               ))}
             </div>
+
+            {/* Compact trust cues */}
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-[#E8D9C5]">
+              <span className="inline-flex items-center gap-1.5">
+                <Timer className="w-3.5 h-3.5 text-[#F0B27A]" aria-hidden="true" />
+                Giữ chỗ 15 phút
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <QrCode className="w-3.5 h-3.5 text-[#F0B27A]" aria-hidden="true" />
+                Vé QR ký số ES256
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#F0B27A]" aria-hidden="true" />
+                Hoàn 100% trước 48h
+              </span>
+            </div>
           </div>
 
           <div className="hidden sm:flex items-center gap-2 absolute bottom-5 right-6 z-10 px-3 py-1.5 rounded-full bg-black/45 backdrop-blur-xs border border-white/15 text-[11px] text-[#EDE1D2]">
@@ -349,6 +389,59 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               );
             })}
           </div>
+        </div>
+      </section>
+
+      {/* 2b. Editorial "3 Bước Trải Nghiệm Di Sản" Process Strip */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-8 sm:pb-10">
+        <div className="rounded-3xl border border-border-warm bg-surface shadow-[var(--shadow-soft)] overflow-hidden">
+          <div className="px-5 sm:px-8 pt-6 sm:pt-7 pb-1 flex flex-col md:flex-row md:items-end md:justify-between gap-3">
+            <div>
+              <p className="eyebrow-pill-moss mb-2.5">Quy trình rõ ràng</p>
+              <h2 className="font-display font-bold text-2xl sm:text-3xl text-ink tracking-tight">
+                3 Bước Trải Nghiệm Di Sản
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-ink-muted max-w-md leading-relaxed">
+              Một hành trình khép kín từ lúc giữ chỗ tại xưởng đến khi lưu dấu ấn triện trong Hộ
+              chiếu Di sản — minh bạch, an toàn và trọn vẹn.
+            </p>
+          </div>
+          <ol className="grid grid-cols-1 md:grid-cols-3 px-5 sm:px-8 pb-6 sm:pb-7 pt-4">
+            {HERITAGE_STEPS.map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <li
+                  key={item.step}
+                  className="relative flex items-start gap-4 py-4 md:px-6 md:first:pl-0 md:last:pr-0"
+                >
+                  {idx > 0 && (
+                    <span
+                      className="hidden md:block absolute left-0 top-6 bottom-5 w-px bg-border-warm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative shrink-0 w-12 h-12 rounded-2xl bg-accent-soft text-accent border border-accent-border/70 flex items-center justify-center shadow-2xs">
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                    <span className="absolute -top-2 -right-2 px-1.5 py-0.5 rounded-md bg-surface border border-border-warm font-mono text-[10px] font-bold text-ink-muted tabular-nums">
+                      {item.step}
+                    </span>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-moss tabular-nums">
+                      Bước {item.step}
+                    </p>
+                    <h3 className="mt-1 font-display font-bold text-base sm:text-lg text-ink leading-snug">
+                      {item.title}
+                    </h3>
+                    <p className="mt-1 text-xs sm:text-[13px] text-ink-muted leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       </section>
 
@@ -429,34 +522,6 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               </div>
             </button>
           ))}
-        </HorizontalScrollArea>
-
-        {/* All craft categories horizontal pill rail */}
-        <HorizontalScrollArea
-          variant="strip"
-          tone="canvas"
-          wheelToHorizontal
-          ariaLabel="Thanh chọn nhanh nhóm nghề thủ công"
-          className="mt-4"
-          contentClassName="flex items-center gap-2 py-1 px-0.5"
-        >
-          {CRAFT_CATEGORIES.map((craft) => {
-            const n = countByCraft(craft);
-            return (
-              <button
-                key={craft}
-                type="button"
-                onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border-warm bg-surface hover:border-accent hover:bg-accent-soft text-xs font-medium text-ink-body hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <CraftGlyph craft={craft} className="w-3.5 h-3.5 text-accent/80" />
-                <span>{craft}</span>
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                  {n}
-                </span>
-              </button>
-            );
-          })}
         </HorizontalScrollArea>
       </section>
 

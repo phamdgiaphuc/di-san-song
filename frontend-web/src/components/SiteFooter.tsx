@@ -289,7 +289,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
         <div className="pointer-events-none absolute inset-0 text-gold-bright opacity-90">
           <TempleCloudMotif className="w-full h-full" />
         </div>
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-7 pb-24 lg:pb-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
           <div className="flex items-center gap-3">
             <span className="text-[#F5E1C8]" aria-hidden="true">
               <LotusLogoIcon className="w-9 h-7" />

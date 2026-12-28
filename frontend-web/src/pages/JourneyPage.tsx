@@ -43,7 +43,7 @@ import {
   FilterTabs,
   HorizontalScrollArea,
   Modal,
-  ScrollableArea,
+  StatCard,
   StatusBadge,
   type BadgeTone,
   type FilterTabItem,
@@ -462,15 +462,15 @@ export function JourneyPage({
     };
   }, [currentUser, hiddenRescheduleTargetsKey, fetchBookingRescheduleSlots]);
 
-  if (!currentUser || currentUser.role !== 'customer') {
-    return null;
-  }
-
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  if (!currentUser || currentUser.role !== 'customer') {
+    return null;
+  }
 
   const copyCode = (code: string) => {
     navigator.clipboard?.writeText(code).catch(() => undefined);
@@ -600,6 +600,38 @@ export function JourneyPage({
         </div>
       </div>
 
+      {/* Top KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <StatCard
+          label="Đang hoạt động"
+          value={counts.active}
+          hint="Đơn chờ xác nhận hoặc đã xác nhận"
+          tone="moss"
+          icon={<Ticket className="w-4 h-4" aria-hidden="true" />}
+        />
+        <StatCard
+          label="Chờ thanh toán"
+          value={myBookings.filter((b) => b.status === 'pending').length}
+          hint="Giữ chỗ tạm thời trong 15 phút"
+          tone="gold"
+          icon={<CreditCard className="w-4 h-4" aria-hidden="true" />}
+        />
+        <StatCard
+          label="Đã hoàn tất"
+          value={counts.completed}
+          hint="Đã check-in hoặc hoàn thành trải nghiệm"
+          tone="info"
+          icon={<CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
+        />
+        <StatCard
+          label="Tổng hành trình"
+          value={counts.all}
+          hint="Toàn bộ vé đã đặt trong sổ"
+          tone="crimson"
+          icon={<Calendar className="w-4 h-4" aria-hidden="true" />}
+        />
+      </div>
+
       {/* Status Filter Pill Tabs */}
       {myBookings.length > 0 && (
         <div className="flex items-center justify-between gap-4">
@@ -658,13 +690,7 @@ export function JourneyPage({
           Không có đơn nào trong nhóm trạng thái này.
         </div>
       ) : (
-        <ScrollableArea
-          framed
-          tone="cream"
-          maxHeightClass="max-h-[72vh]"
-          ariaLabel="Danh sách hành trình và vé QR"
-          contentClassName="space-y-5 p-1"
-        >
+        <div className="space-y-5">
           {visibleBookings.map((bk) => {
             const { tour, slot, displayTourTitle, displayProviderName, slotLabel } =
               resolveBookingMeta(bk);
@@ -1218,7 +1244,7 @@ export function JourneyPage({
               </article>
             );
           })}
-        </ScrollableArea>
+        </div>
       )}
 
       {/* Booking Detail Modal ("Xem chi tiết") */}
@@ -1339,35 +1365,46 @@ export function JourneyPage({
       </Modal>
 
       {/* Fullscreen High-Contrast QR Boarding Modal for Workshop Check-in */}
-      {zoomQrBooking && zoomQrBooking.checkinToken && zoomMeta && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setZoomQrBooking(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Vé QR Check-in ${zoomQrBooking.code}`}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-surface border border-border-warm p-6 text-center shadow-[var(--shadow-float)] space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
-                <QrCode className="w-4 h-4" />
-                Vé Check-in tại xưởng
-              </span>
-              <button
-                type="button"
-                aria-label="Đóng vé phóng to"
-                onClick={() => setZoomQrBooking(null)}
-                className="w-8 h-8 rounded-lg border border-border inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(zoomQrBooking && zoomQrBooking.checkinToken && zoomMeta)}
+        onClose={() => setZoomQrBooking(null)}
+        title={
+          zoomQrBooking
+            ? `Vé QR Check-in · ${zoomQrBooking.code}`
+            : 'Vé QR Check-in tại xưởng'
+        }
+        description="Xuất trình mã QR ký số ES256 tại xưởng để nghệ nhân điểm danh"
+        size="sm"
+        footer={
+          zoomQrBooking &&
+          zoomMeta && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadTicketFromQr(
+                  zoomQrContainerRef.current,
+                  zoomQrBooking,
+                  zoomMeta.displayTourTitle,
+                  zoomMeta.slotLabel
+                )
+              }
+              className="w-full sm:w-auto min-h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>Tải xuống vé QR (PNG)</span>
+            </button>
+          )
+        }
+      >
+        {zoomQrBooking && zoomQrBooking.checkinToken && (
+          <div className="text-center space-y-4">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
+              <QrCode className="w-4 h-4" aria-hidden="true" />
+              Vé Check-in tại xưởng
+            </span>
             <div
               ref={zoomQrContainerRef}
-              className="flex justify-center py-3 bg-white rounded-2xl border border-border-warm"
+              className="flex justify-center py-3 bg-white rounded-2xl border border-border-warm mx-auto w-fit px-4"
             >
               <QrCodeSvg value={zoomQrBooking.checkinToken} size={232} />
             </div>
@@ -1380,24 +1417,9 @@ export function JourneyPage({
                 Đưa màn hình này cho nghệ nhân quét camera hoặc nhập mã đơn
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                downloadTicketFromQr(
-                  zoomQrContainerRef.current,
-                  zoomQrBooking,
-                  zoomMeta.displayTourTitle,
-                  zoomMeta.slotLabel
-                )
-              }
-              className="w-full min-h-11 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Tải xuống vé QR (PNG)</span>
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

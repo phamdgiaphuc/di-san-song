@@ -47,7 +47,7 @@ const PAYMENT_METHODS: Array<{
     label: 'Ví MoMo',
     subtitle: 'Quét mã hoặc mở ứng dụng MoMo',
     badge: 'MoMo',
-    badgeClass: 'bg-[#FCE4EC] text-[#A50064] border-[#F4B6CC]',
+    badgeClass: 'bg-accent-soft text-accent border-accent-border',
     icon: Smartphone,
   },
   {
@@ -55,7 +55,7 @@ const PAYMENT_METHODS: Array<{
     label: 'ZaloPay',
     subtitle: 'Thanh toán nhanh qua ví ZaloPay',
     badge: 'Zalo',
-    badgeClass: 'bg-[#E3F2FD] text-[#0068FF] border-[#B3DAFC]',
+    badgeClass: 'bg-info-soft text-info border-info-border',
     icon: Wallet,
   },
   {
@@ -234,7 +234,7 @@ export function MockPayPage({
   });
 
   return (
-    <div className="max-w-lg mx-auto px-4 sm:px-6 py-8 sm:py-12 page-enter">
+    <div className="max-w-lg mx-auto px-4 sm:px-6 pt-8 pb-24 sm:pt-12 lg:pb-12 page-enter">
       <button
         type="button"
         onClick={() => onNavigate('/journey')}

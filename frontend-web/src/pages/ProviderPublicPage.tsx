@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -34,7 +34,6 @@ import {
   EmptyState,
   ErrorState,
   HorizontalScrollArea,
-  ScrollableArea,
   SkeletonState,
   StarRating,
   StatusBadge,
@@ -52,6 +51,7 @@ export function ProviderPublicPage({
 }) {
   const { data, currentUser, currentProvider, loading, error, refreshAll } = useApp();
   const [activeTab, setActiveTab] = useState<ProfileTab>('about');
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [interactMsg, setInteractMsg] = useState<{
     tone: 'success' | 'info' | 'error';
     text: string;
@@ -442,7 +442,7 @@ export function ProviderPublicPage({
       </section>
 
       {/* Main Content Container */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-9 space-y-7">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 sm:pt-9 lg:pb-12 space-y-7">
         {/* Feedback Toast */}
         {interactMsg && (
           <Toast
@@ -465,15 +465,30 @@ export function ProviderPublicPage({
             wheelToHorizontal
             contentClassName="flex items-center gap-6 sm:gap-8 min-w-max"
           >
-            {tabs.map((tab) => {
+            {tabs.map((tab, idx) => {
               const active = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
                   id={`village-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={(e) => {
+                    let nextIdx: number | null = null;
+                    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+                    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                    else if (e.key === 'Home') nextIdx = 0;
+                    else if (e.key === 'End') nextIdx = tabs.length - 1;
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    setActiveTab(tabs[nextIdx].id);
+                    tabRefs.current[nextIdx]?.focus();
+                  }}
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative pb-3.5 text-sm sm:text-base font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
                     active
@@ -700,14 +715,7 @@ export function ProviderPublicPage({
                 }
               />
             ) : (
-              <ScrollableArea
-                framed
-                tone="cream"
-                maxHeightClass="max-h-[70vh]"
-                ariaLabel="Trải nghiệm đang mở của xưởng"
-                contentClassName="p-1"
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
                   {providerTours.map((tour) => (
                     <TourCard
                       key={tour.id}
@@ -718,8 +726,7 @@ export function ProviderPublicPage({
                       onNavigate={onNavigate}
                     />
                   ))}
-                </div>
-              </ScrollableArea>
+              </div>
             )}
           </section>
         )}
@@ -1022,12 +1029,7 @@ export function ProviderPublicPage({
                               }
                             />
                           ) : (
-                            <ScrollableArea
-                              maxHeightClass="max-h-[480px]"
-                              tone="canvas"
-                              ariaLabel="Danh sách tiến độ hoàn thiện sản phẩm theo đơn"
-                              contentClassName="space-y-3 p-0.5"
-                            >
+                            <div className="space-y-3">
                               {craftBookings.map((bk) => {
                                 const tourTitle =
                                   allWorkshopTours.find((t) => t.id === bk.tourId)?.title ||
@@ -1103,7 +1105,7 @@ export function ProviderPublicPage({
                                   </Card>
                                 );
                               })}
-                            </ScrollableArea>
+                            </div>
                           )}
                         </div>
                       );
@@ -1275,13 +1277,7 @@ export function ProviderPublicPage({
                 }
               />
             ) : (
-              <ScrollableArea
-                maxHeightClass="max-h-[560px]"
-                tone="canvas"
-                ariaLabel="Danh sách đánh giá xác thực của xưởng"
-                contentClassName="p-0.5"
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {providerReviews.map((rev) => (
                     <article
                       key={rev.id}
@@ -1326,8 +1322,7 @@ export function ProviderPublicPage({
                       )}
                     </article>
                   ))}
-                </div>
-              </ScrollableArea>
+              </div>
             )}
           </section>
         )}

@@ -196,7 +196,8 @@ export function AdminLoginPage() {
       {/* Centered Crisp Ivory Login Card (ref-2.png primary layout) */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 pt-3 pb-16 sm:pb-24">
         <div className="w-full max-w-[408px] tab-enter">
-          <div className="rounded-3xl border border-border-warm bg-surface/98 backdrop-blur-xs px-6 py-6 sm:px-8 sm:py-7 shadow-[var(--shadow-card)]">
+          <div className="rounded-3xl border border-border-warm bg-surface px-6 py-6 sm:px-8 sm:py-7 shadow-[var(--shadow-card)]">
+
             {/* Lotus Logo + Brand Heading */}
             <div className="text-center">
               <div className="mx-auto inline-flex items-center justify-center w-14 h-12 rounded-2xl bg-accent-soft/80 border border-accent-border/70 text-accent shadow-[var(--shadow-soft)]">
@@ -219,7 +220,7 @@ export function AdminLoginPage() {
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
               <div>
                 <label
                   htmlFor="admin-email"
@@ -234,9 +235,15 @@ export function AdminLoginPage() {
                   />
                   <input
                     id="admin-email"
+                    name="email"
                     type="email"
                     required
+                    inputMode="email"
                     autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? 'admin-login-error' : undefined}
                     placeholder="superadmin1@disansong.vn"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -259,9 +266,12 @@ export function AdminLoginPage() {
                   />
                   <input
                     id="admin-password"
+                    name="password"
                     type={showPw ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? 'admin-login-error' : undefined}
                     placeholder="Nhập mật khẩu quản trị"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -270,39 +280,63 @@ export function AdminLoginPage() {
                   <button
                     type="button"
                     aria-label={showPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    aria-pressed={showPw}
                     onClick={() => setShowPw((v) => !v)}
                     className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
                   >
-                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showPw ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                    )}
                   </button>
                 </div>
               </div>
 
               {mfaPrompted && (
-                <div>
-                  <label
-                    htmlFor="admin-mfa-code"
-                    className="block text-xs font-semibold text-ink-body mb-1.5"
-                  >
-                    Mã xác thực 2 bước (TOTP 6 số)
-                  </label>
-                  <div className="relative">
-                    <ShieldCheck
-                      className="w-4 h-4 text-moss absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      ref={mfaInputRef}
-                      id="admin-mfa-code"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      placeholder="Nhập 6 chữ số từ ứng dụng Authenticator"
-                      value={mfaCode}
-                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      className={`${inputCls} font-mono tracking-widest`}
-                    />
+                <div className="rounded-2xl border border-moss-border/80 bg-moss-soft/45 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-moss">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Bước 2/2 · Xác thực 2 lớp
+                    </span>
+                    <span className="font-mono text-[10px] font-semibold text-ink-muted">
+                      TOTP · 6 chữ số
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-ink-body leading-relaxed">
+                    Mở ứng dụng Authenticator và nhập mã xác thực 6 chữ số đang hiển thị để hoàn tất
+                    đăng nhập quản trị.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="admin-mfa-code"
+                      className="block text-xs font-semibold text-ink-body mb-1.5"
+                    >
+                      Mã xác thực 2 bước (TOTP 6 số)
+                    </label>
+                    <div className="relative">
+                      <ShieldCheck
+                        className="w-4 h-4 text-moss absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        ref={mfaInputRef}
+                        id="admin-mfa-code"
+                        name="mfaCode"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]*"
+                        maxLength={6}
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? 'admin-login-error' : undefined}
+                        placeholder="Nhập 6 chữ số từ ứng dụng Authenticator"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        className={`${inputCls} font-mono tracking-widest`}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -328,6 +362,7 @@ export function AdminLoginPage() {
 
               {error && (
                 <div
+                  id="admin-login-error"
                   role="alert"
                   className="flex items-start gap-2 text-xs font-medium text-danger bg-danger-soft border border-danger-border px-3.5 py-3 rounded-xl"
                 >
@@ -344,7 +379,11 @@ export function AdminLoginPage() {
                 leftIcon={!submitting ? <Lock className="w-4 h-4" aria-hidden="true" /> : undefined}
                 className="w-full mt-2"
               >
-                {submitting ? 'Đang thiết lập phiên...' : 'Đăng nhập'}
+                {submitting
+                  ? 'Đang thiết lập phiên...'
+                  : mfaPrompted
+                    ? 'Xác thực & Đăng nhập'
+                    : 'Đăng nhập'}
               </Button>
             </form>
 

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '../../api/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
@@ -27,7 +28,6 @@ import {
   LoadMoreFooter,
   Modal,
   PageHeader,
-  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
@@ -222,7 +222,12 @@ export function UsersManagementTab() {
             size="sm"
             onClick={() => void load()}
             disabled={loading}
-            leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            leftIcon={
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+            }
           >
             Làm mới
           </Button>
@@ -254,8 +259,18 @@ export function UsersManagementTab() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm họ tên, email, SĐT..."
                 aria-label="Tìm kiếm người dùng"
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted"
+                className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted focus:bg-surface"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <button
@@ -400,7 +415,7 @@ export function UsersManagementTab() {
                           title="Quản lý tài khoản (Khóa / Mở khóa / Xóa)"
                           className="w-9 h-9 rounded-xl border border-border bg-surface hover:border-border-strong hover:bg-surface-muted text-ink-body hover:text-ink inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          <MoreHorizontal className="w-4 h-4" />
+                          <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                         </button>
                       )}
                     </td>
@@ -411,14 +426,7 @@ export function UsersManagementTab() {
           </div>
 
           {/* Mobile Responsive Cards (< md) */}
-          <ScrollableArea
-            framed
-            tone="cream"
-            maxHeightClass="max-h-[65vh]"
-            ariaLabel="Danh sách tài khoản người dùng"
-            className="md:hidden"
-            contentClassName="space-y-3 p-0.5"
-          >
+          <div className="md:hidden space-y-3">
             {filtered.map((u) => {
               const roles: string[] = u.roles || [];
               const isSelf = u.id === adminUser?.id;
@@ -466,7 +474,7 @@ export function UsersManagementTab() {
                         aria-label={`Tác vụ cho ${u.full_name || u.email}`}
                         className="w-9 h-9 rounded-xl border border-border bg-canvas text-ink-body inline-flex items-center justify-center shrink-0 cursor-pointer"
                       >
-                        <MoreHorizontal className="w-4 h-4" />
+                        <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -488,7 +496,7 @@ export function UsersManagementTab() {
                 </Card>
               );
             })}
-          </ScrollableArea>
+          </div>
           <LoadMoreFooter
             loaded={users.length}
             total={total}
@@ -545,7 +553,7 @@ export function UsersManagementTab() {
                       : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
                   }`}
                 >
-                  <Lock className="w-4 h-4 mt-0.5 shrink-0" />
+                  <Lock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
                     <p className="font-semibold">Khóa tài khoản</p>
                     <p className="text-[11px] opacity-85 mt-0.5">
@@ -567,7 +575,7 @@ export function UsersManagementTab() {
                       : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
                   }`}
                 >
-                  <Unlock className="w-4 h-4 mt-0.5 shrink-0" />
+                  <Unlock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
                     <p className="font-semibold">Mở khóa tài khoản</p>
                     <p className="text-[11px] opacity-85 mt-0.5">
@@ -586,7 +594,7 @@ export function UsersManagementTab() {
                     : 'border-border-warm bg-canvas text-ink-body hover:border-border-strong'
                 }`}
               >
-                <Trash2 className="w-4 h-4 mt-0.5 shrink-0" />
+                <Trash2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                 <div>
                   <p className="font-semibold">Xóa vĩnh viễn tài khoản</p>
                   <p className="text-[11px] opacity-85 mt-0.5">
@@ -598,7 +606,7 @@ export function UsersManagementTab() {
 
             {selectedAction === 'lock' && (actionTarget.roles || []).includes('provider') && (
               <div className="rounded-xl border border-warning-border bg-warning-soft/75 p-3 flex items-start gap-2 text-warning-strong">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
                   Khóa tài khoản làng nghề sẽ tự động hủy toàn bộ đơn giữ chỗ và đơn đã xác nhận
                   tương lai của xưởng, đồng thời tạo lệnh hoàn tiền 100% chờ Super Admin duyệt.
@@ -608,7 +616,7 @@ export function UsersManagementTab() {
 
             {selectedAction === 'delete' && (
               <div className="rounded-xl border border-danger-border bg-danger-soft/75 p-3 flex items-start gap-2 text-danger">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
                   Hãy cân nhắc khóa tài khoản trước khi xóa vĩnh viễn. Hành động này sẽ ghi vào
                   nhật ký kiểm toán WORM.

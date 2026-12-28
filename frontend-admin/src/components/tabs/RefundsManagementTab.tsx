@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Play,
   RotateCcw,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { adminFetch, formatVND } from '../../api/adminApi';
@@ -19,10 +21,17 @@ import {
   LoadMoreFooter,
   Modal,
   PageHeader,
-  ScrollableArea,
   Skeleton,
   StatusPill,
 } from '../ui';
+
+const QUEUE_UPDATED_EVENT = 'dss-admin-queue-updated';
+
+function notifyQueueUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(QUEUE_UPDATED_EVENT));
+  }
+}
 
 type RefundTabId = '' | 'pending' | 'approved' | 'processed' | 'rejected' | 'failed';
 
@@ -37,6 +46,7 @@ export function RefundsManagementTab() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<RefundTabId>('');
+  const [search, setSearch] = useState('');
   const [dryRuns, setDryRuns] = useState<Record<string, any>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -119,14 +129,24 @@ export function RefundsManagementTab() {
   );
 
   const filteredRefunds = useMemo(() => {
-    if (!tab) return refunds;
-    if (tab === 'processed') {
-      return refunds.filter(
-        (r) => r.status === 'done' || r.status === 'processed' || r.status === 'processing'
+    const q = search.trim().toLowerCase();
+    return refunds.filter((r) => {
+      if (tab === 'processed') {
+        if (!(r.status === 'done' || r.status === 'processed' || r.status === 'processing')) {
+          return false;
+        }
+      } else if (tab && r.status !== tab) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(r.id || '').toLowerCase().includes(q) ||
+        String(r.booking_code || '').toLowerCase().includes(q) ||
+        String(r.booking_id || '').toLowerCase().includes(q) ||
+        String(r.visitor_name || '').toLowerCase().includes(q)
       );
-    }
-    return refunds.filter((r) => r.status === tab);
-  }, [refunds, tab]);
+    });
+  }, [refunds, tab, search]);
 
   const handleDryRun = async (refundId: string) => {
     if (busyKey) return;
@@ -178,6 +198,7 @@ export function RefundsManagementTab() {
         }),
       });
       const updated = res.refund;
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text: `Đã cập nhật yêu cầu hoàn tiền sang trạng thái: ${updated.status}.`,
@@ -199,6 +220,7 @@ export function RefundsManagementTab() {
       const res = await adminFetch('/api/v1/admin/refunds/process-approved', {
         method: 'POST',
       });
+      notifyQueueUpdated();
       setMsg({
         ok: true,
         text: res.skipped
@@ -246,6 +268,7 @@ export function RefundsManagementTab() {
           reason: reconcileReason.trim() || 'Đối soát thủ công với cổng thanh toán',
         }),
       });
+      notifyQueueUpdated();
       setReconcileTarget(null);
       setGatewayRefInput('');
       setMsg({ ok: true, text: `Đã đối soát lệnh hoàn tiền: ${reconcileOutcome}.` });
@@ -275,6 +298,7 @@ export function RefundsManagementTab() {
           reason: retryReason.trim() || 'Thử lại sau lỗi cổng thanh toán',
         }),
       });
+      notifyQueueUpdated();
       setRetryTarget(null);
       setMsg({ ok: true, text: 'Đã đưa yêu cầu hoàn tiền về trạng thái pending.' });
       await load();
@@ -302,7 +326,7 @@ export function RefundsManagementTab() {
             loading={busyKey === 'process-approved'}
             disabled={busyKey === 'process-approved'}
             leftIcon={
-              busyKey !== 'process-approved' ? <Play className="w-3.5 h-3.5" /> : undefined
+              busyKey !== 'process-approved' ? <Play className="w-3.5 h-3.5" aria-hidden="true" /> : undefined
             }
             onClick={handleProcessApproved}
           >
@@ -313,15 +337,43 @@ export function RefundsManagementTab() {
 
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
-      {/* Status Filter Tabs (ref-2.png) */}
-      <div className="rounded-2xl border border-border-warm bg-surface px-4 py-3.5 shadow-[var(--shadow-soft)]">
-        <FilterTabs
-          items={tabs}
-          value={tab}
-          onChange={setTab}
-          variant="crimson"
-          ariaLabel="Lọc yêu cầu hoàn tiền theo trạng thái"
-        />
+      {/* Status Filter Tabs + Search Toolbar */}
+      <div className="rounded-2xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-soft)]">
+        <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <FilterTabs
+              items={tabs}
+              value={tab}
+              onChange={setTab}
+              variant="crimson"
+              ariaLabel="Lọc yêu cầu hoàn tiền theo trạng thái"
+            />
+          </div>
+          <div className="relative w-full xl:w-72 shrink-0">
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã đơn, khách hàng, mã hoàn tiền..."
+              aria-label="Tìm kiếm yêu cầu hoàn tiền theo mã đơn, khách hàng hoặc mã hoàn tiền"
+              className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted focus:bg-surface"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {loading ? (
@@ -341,22 +393,18 @@ export function RefundsManagementTab() {
           title={
             refunds.length === 0
               ? 'Chưa có yêu cầu hoàn tiền nào'
-              : 'Không có yêu cầu hoàn tiền ở trạng thái này'
+              : search.trim()
+                ? 'Không có yêu cầu hoàn tiền phù hợp từ khóa'
+                : 'Không có yêu cầu hoàn tiền ở trạng thái này'
           }
           hint={
             refunds.length === 0
               ? 'Đơn khách hủy dưới 24 giờ (0% hoàn tiền) không tạo yêu cầu hoàn tiền. Các đơn hủy trước ≥24 giờ, hủy do xóa/lưu trữ tour hoặc thanh toán trễ (>15 phút) sẽ xuất hiện tại đây.'
-              : 'Thử chuyển sang tab trạng thái khác để xem các lệnh hoàn tiền còn lại.'
+              : 'Thử chuyển sang tab trạng thái khác hoặc xóa từ khóa tìm kiếm để xem các lệnh hoàn tiền còn lại.'
           }
         />
       ) : (
-        <ScrollableArea
-          framed
-          tone="cream"
-          maxHeightClass="max-h-[62vh]"
-          ariaLabel="Danh sách yêu cầu hoàn tiền"
-          contentClassName="space-y-3.5 p-0.5"
-        >
+        <div className="space-y-3.5">
           {filteredRefunds.map((r) => {
             const dry = dryRuns[r.id];
             const needsDryRun = Boolean(r.requires_dry_run ?? r.requires_dual_approval);
@@ -389,6 +437,12 @@ export function RefundsManagementTab() {
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-bold">
                             <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
                             {needsDryRun ? 'Cần Dry-run HMAC' : 'Hoàn tiền lớn'}
+                          </span>
+                        )}
+                        {dry && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-soft border border-success-border text-success-strong text-[11px] font-bold">
+                            <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            Dry-run đã xác thực
                           </span>
                         )}
                       </div>
@@ -427,7 +481,7 @@ export function RefundsManagementTab() {
                           variant="danger"
                           size="sm"
                           disabled={busyKey === r.id}
-                          leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                          leftIcon={<XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
                           onClick={() => handleDecide(r, 'reject')}
                         >
                           Từ chối
@@ -436,7 +490,7 @@ export function RefundsManagementTab() {
                           variant="moss"
                           size="sm"
                           disabled={busyKey === r.id}
-                          leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                          leftIcon={<CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
                           onClick={() => handleDecide(r, 'approve')}
                         >
                           Duyệt
@@ -470,7 +524,7 @@ export function RefundsManagementTab() {
                         variant="crimson"
                         size="sm"
                         disabled={busyKey === r.id}
-                        leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                        leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
                         onClick={() => openRetryModal(r)}
                       >
                         Đưa lại về Pending
@@ -481,18 +535,41 @@ export function RefundsManagementTab() {
 
                 {/* Dry-run HMAC Verification Banner */}
                 {dry && (
-                  <div className="rounded-xl bg-success-soft/70 border border-success-border px-3.5 py-2.5 text-xs font-mono text-success-strong flex flex-wrap items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      Dry-run HMAC hợp lệ · Đã thu {formatVND(dry.captured_amount)} · Còn khả hoàn{' '}
-                      {formatVND(dry.refundable_remaining)} · Đã cấp Preview Token.
-                    </span>
+                  <div className="rounded-xl bg-success-soft/75 border border-success-border p-3 space-y-2.5 text-xs text-success-strong">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface/85 border border-success-border font-bold">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Dry-run HMAC hợp lệ
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface/85 border border-success-border font-semibold">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        {dry.preview_token ? 'Preview Token đã cấp' : 'Sẵn sàng xem trước'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="rounded-lg bg-surface/85 border border-success-border/70 px-3 py-2">
+                        <span className="block text-[10px] font-sans font-bold uppercase tracking-wider text-success-strong/80">
+                          Đã thu
+                        </span>
+                        <span className="font-mono font-bold tabular-nums">
+                          {formatVND(dry.captured_amount)}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-surface/85 border border-success-border/70 px-3 py-2">
+                        <span className="block text-[10px] font-sans font-bold uppercase tracking-wider text-success-strong/80">
+                          Còn khả hoàn
+                        </span>
+                        <span className="font-mono font-bold tabular-nums">
+                          {formatVND(dry.refundable_remaining)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
             );
           })}
-        </ScrollableArea>
+        </div>
       )}
       {!loading && !loadError && (
         <LoadMoreFooter
@@ -629,7 +706,7 @@ export function RefundsManagementTab() {
               variant="crimson"
               size="sm"
               loading={Boolean(retryTarget && busyKey === retryTarget.id)}
-              leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+              leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
             >
               Đưa lại về Pending
             </Button>

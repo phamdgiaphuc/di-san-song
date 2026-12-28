@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import {
   AdminApiError,
@@ -46,6 +46,9 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPromptState | null>(null);
   const promptResolvedRef = useRef(false);
+  const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
+  const confirmTitleId = useId();
+  const confirmDescId = useId();
 
   const settleConfirm = useCallback((ok: boolean) => {
     if (promptResolvedRef.current) return;
@@ -93,15 +96,20 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   }, [restoreSession]);
 
   useEffect(() => {
-    if (!confirmPrompt) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        settleConfirm(false);
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (confirmPrompt && adminUser) {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          dialog.setAttribute('open', '');
+        }
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmPrompt, settleConfirm]);
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [confirmPrompt, adminUser]);
 
   const login = async (email: string, password: string, mfaCode?: string) => {
     try {
@@ -119,7 +127,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         id: res.user.id,
         email: res.user.email,
         fullName: res.user.full_name,
-        roles: res.user.roles || [],
+        roles: res.roles || res.user.roles || [],
         mfaEnabled: Boolean(res.mfa_enabled),
         mfaSetupRequired: Boolean(res.mfa_setup_required),
       });
@@ -171,17 +179,27 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       {confirmPrompt && adminUser && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Xác nhận thao tác quản trị"
-            className="tab-enter w-full max-w-md rounded-3xl bg-surface border border-border-warm overflow-hidden shadow-[var(--shadow-lift)]"
-          >
+        <dialog
+          ref={confirmDialogRef}
+          {...({ closedby: 'closerequest' } as Record<string, unknown>)}
+          aria-labelledby={confirmTitleId}
+          aria-describedby={confirmDescId}
+          onCancel={(e) => {
+            e.preventDefault();
+            settleConfirm(false);
+          }}
+          onClose={() => {
+            if (!promptResolvedRef.current) {
+              settleConfirm(false);
+            }
+          }}
+          className="dss-dialog max-w-md"
+        >
+          <div className="w-full rounded-3xl bg-surface border border-border-warm overflow-hidden shadow-[var(--shadow-lift)]">
             <div className="bg-night text-white px-5 py-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#F0C66F]" />
-                <h3 className="font-display font-bold text-base text-white">
+                <ShieldCheck className="w-5 h-5 text-[#F0C66F]" aria-hidden="true" />
+                <h3 id={confirmTitleId} className="font-display font-bold text-base text-white">
                   Xác nhận thao tác có ghi Audit Log
                 </h3>
               </div>
@@ -189,41 +207,45 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => settleConfirm(false)}
                 aria-label="Đóng hộp thoại"
-                className="p-1 text-night-text hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-night-text hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             <div className="p-6 space-y-4">
-              <div className="rounded-xl bg-canvas border border-border-warm p-3.5 text-xs text-ink-body space-y-1">
+              <div
+                id={confirmDescId}
+                className="rounded-xl bg-canvas border border-border-warm p-3.5 text-xs text-ink-body space-y-1"
+              >
                 <p className="text-ink-muted">Hành động chuẩn bị thực thi:</p>
                 <p className="font-semibold text-sm text-ink">{confirmPrompt.title}</p>
               </div>
               <p className="text-[11px] text-ink-muted leading-relaxed">
-                Thao tác này sẽ được băm nối chuỗi SHA-256 bất biến vào bảng `audit_logs` dưới định
-                danh <strong className="font-mono text-ink">{adminUser.email}</strong>.
+                Thao tác này sẽ được băm nối chuỗi SHA-256 bất biến vào bảng{' '}
+                <code className="font-mono text-ink">audit_logs</code> dưới định danh{' '}
+                <strong className="font-mono text-ink">{adminUser.email}</strong>.
               </p>
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
+                  autoFocus
                   onClick={() => settleConfirm(false)}
-                  className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas text-xs font-medium text-ink cursor-pointer"
+                  className="px-4 min-h-10 py-2 rounded-xl border border-border bg-canvas hover:bg-surface-muted text-xs font-semibold text-ink transition-colors cursor-pointer"
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="button"
-                  autoFocus
                   onClick={() => settleConfirm(true)}
-                  className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-2xs cursor-pointer"
+                  className="px-4 min-h-10 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-2xs transition-colors active:scale-[0.985] cursor-pointer"
                 >
                   Xác nhận thực thi
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </AdminAuthContext.Provider>
   );
