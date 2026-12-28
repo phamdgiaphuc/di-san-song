@@ -4,7 +4,7 @@ import {
   Award,
   CheckCircle2,
   Compass,
-  MapPin,
+  Info,
   Quote,
   Search,
   Store,
@@ -29,8 +29,8 @@ import {
 } from '../components/ui/DesignSystem';
 import { formatDuration, formatSlotDate, formatVND } from '../utils/business';
 import { isSlotBookableNow } from '../utils/workflow';
-import heroPotteryJpg from '../assets/images/hero_pottery_wheel_1796378784366.jpg';
-import heroPotteryWebp from '../assets/images/hero_pottery_wheel_1796378784366.webp';
+import heroFlowerJpg from '../assets/images/hero_hoa_giay_thanh_tien.jpg';
+import heroFlowerWebp from '../assets/images/hero_hoa_giay_thanh_tien.webp';
 import ceramicJpg from '../assets/images/tour_men_lam_ceramic_1796378783935.jpg';
 import ceramicWebp from '../assets/images/tour_men_lam_ceramic_1796378783935.webp';
 import silkJpg from '../assets/images/tour_van_phuc_silk_1796378785401.jpg';
@@ -79,6 +79,7 @@ const SECTION_WRAP = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8';
 export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, loading, error, refreshAll } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
+  const [showPhotoInfo, setShowPhotoInfo] = useState(false);
 
   const publishedTours = useMemo(
     () => data.tours.filter((t) => t.isActive && t.status === 'published'),
@@ -198,109 +199,142 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     ? '—'
     : approvedProviders.length || data.providers.length;
   const publishedTourCount = isInitialLoading ? '—' : publishedTours.length;
+  const searchPlaceholder =
+    !isInitialLoading && typeof publishedTourCount === 'number' && publishedTourCount > 0
+      ? `Tìm kiếm ${publishedTourCount} trải nghiệm, ${verifiedVillageCount} làng nghề...`
+      : 'Tìm kiếm di sản, làng nghề truyền thống...';
 
   return (
     <div className="pb-10">
-      <div className={SECTION_WRAP}>
-        {/* Editorial Issue Strip */}
-        <div className="border-y border-border py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em]">
-          <span className="text-ink-body">
-            Tạp chí Làng nghề Việt Nam · Số đặc biệt
-          </span>
-          <span className="text-ink-muted tabular-nums normal-case tracking-normal font-medium">
-            {publishedTourCount} trải nghiệm · {verifiedVillageCount} làng nghề xác minh ·{' '}
-            {CRAFT_CATEGORIES.length} nhóm nghề
-          </span>
+      {/* Section 1 — Full-Bleed Atmospheric Heritage Hero (centered editorial search layout) */}
+      <section
+        aria-label="Khám phá Di Sản Sống"
+        className="relative w-full overflow-hidden min-h-[580px] sm:min-h-[650px] lg:min-h-[min(84vh,780px)] flex items-start justify-center bg-[#18120E] border-b border-border"
+      >
+        <picture className="contents">
+          <source srcSet={heroFlowerWebp} type="image/webp" />
+          <img
+            src={heroFlowerJpg}
+            alt="Nghệ nhân làng nghề hoa giấy truyền thống Việt Nam giữa không gian hoa giấy rực rỡ"
+            width={1920}
+            height={1264}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            className="absolute inset-0 w-full h-full object-cover object-[50%_20%] lg:object-[50%_14%] select-none pointer-events-none"
+          />
+        </picture>
+
+        {/* Directional warm editorial scrim: tames top sunlit slats behind copy while letting artisan & flowers glow below */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(15, 11, 8, 0.70) 0%, rgba(15, 11, 8, 0.56) 36%, rgba(15, 11, 8, 0.24) 64%, rgba(15, 11, 8, 0.46) 100%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(ellipse 74% 48% at 50% 26%, rgba(16, 11, 8, 0.42) 0%, rgba(16, 11, 8, 0.14) 60%, rgba(16, 11, 8, 0) 100%)',
+          }}
+        />
+
+        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-40 sm:pt-16 sm:pb-48 lg:pt-[min(11vh,96px)] lg:pb-[min(32vh,270px)] text-center">
+          <h1 className="font-display font-bold text-3xl sm:text-[42px] lg:text-[48px] xl:text-[54px] leading-[1.14] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]">
+            Di sản Việt —{' '}
+            <span className="italic font-semibold text-[#F8C8BC] inline-block">
+              Sống mãi cùng thời gian
+            </span>
+          </h1>
+
+          <p className="mt-4 sm:mt-5 max-w-[680px] mx-auto text-[15px] sm:text-lg leading-relaxed text-white/92 font-normal text-balance drop-shadow-[0_1px_12px_rgba(0,0,0,0.55)]">
+            Kết nối trực tiếp cùng nghệ nhân tại các làng nghề truyền thống. Đặt suất học nghề,
+            check-in bằng vé QR ký số ES256 và sưu tầm ấn triện trong Hộ chiếu Di sản.
+          </p>
+
+          <form
+            onSubmit={handleSearch}
+            role="search"
+            aria-label="Tìm kiếm di sản và làng nghề"
+            className="mt-7 sm:mt-8 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
+          >
+            <label htmlFor="hero-search-input" className="sr-only">
+              Tìm kiếm di sản, làng nghề và trải nghiệm thủ công
+            </label>
+            <div className="relative flex-1 flex items-center min-w-0">
+              <Search
+                className="w-5 h-5 text-[#665F55] ml-3 sm:ml-3.5 shrink-0 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="hero-search-input"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full h-11 sm:h-12 pl-3 pr-2 bg-transparent text-sm sm:text-[15px] text-[#231F1A] placeholder:text-[#6E675C] outline-none border-0 shadow-none focus:shadow-none focus-visible:shadow-none focus:border-0"
+              />
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-12 px-3.5 sm:px-5 rounded-lg sm:rounded-xl bg-[#8F292D] hover:bg-[#742125] active:scale-[0.99] text-white text-sm font-semibold transition-all cursor-pointer shrink-0 shadow-[0_2px_8px_rgba(143,41,45,0.28)]"
+            >
+              <span>Khám phá</span>
+              <ArrowRight className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+            </button>
+          </form>
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs sm:text-[13px] text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]">
+            <button
+              type="button"
+              onClick={() => onNavigate('/leaderboard')}
+              className="inline-flex items-center gap-1.5 font-semibold text-white hover:text-[#F8C8BC] hover:underline underline-offset-4 transition-colors cursor-pointer"
+            >
+              <span>Xem bảng xếp hạng làng nghề</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="hidden sm:inline text-white/45" aria-hidden="true">·</span>
+            <span className="text-white/80">Giữ chỗ 15 phút · Hoàn 100% trước 48h</span>
+          </div>
         </div>
 
-        {/* Section 1 — Asymmetric Magazine Cover Spread */}
-        <section className="py-12 sm:py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-6 xl:col-span-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-moss">
-              Khám phá · Trải nghiệm · Gìn giữ
-            </p>
-            <h1 className="mt-4 font-display font-bold text-4xl sm:text-5xl lg:text-[60px] leading-[1.08] tracking-tight text-ink text-balance">
-              Di sản Việt —{' '}
-              <span className="italic font-semibold text-accent">Sống mãi cùng thời gian</span>
-            </h1>
-            <p className="mt-5 text-base sm:text-lg text-ink-body leading-relaxed max-w-xl">
-              Kết nối trực tiếp cùng nghệ nhân tại các làng nghề truyền thống. Đặt suất học nghề,
-              check-in bằng vé QR ký số ES256 và sưu tầm ấn triện trong Hộ chiếu Di sản.
-            </p>
-
-            <form
-              onSubmit={handleSearch}
-              role="search"
-              className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-2xl bg-surface border border-border max-w-xl"
+        {/* Bottom-left heritage background photo info toggle */}
+        <div className="absolute bottom-4 left-4 sm:bottom-5 sm:left-6 z-20 flex items-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowPhotoInfo((prev) => !prev)}
+            aria-expanded={showPhotoInfo}
+            aria-controls="hero-photo-caption"
+            aria-label="Thông tin ảnh nền di sản"
+            title="Thông tin ảnh nền làng nghề"
+            className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer shadow-[0_4px_14px_rgba(0,0,0,0.35)]"
+          >
+            <Info className="w-4 h-4" aria-hidden="true" />
+          </button>
+          {showPhotoInfo && (
+            <div
+              id="hero-photo-caption"
+              className="max-w-xs sm:max-w-sm rounded-xl bg-[#18130F]/88 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-left text-xs text-white/90 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
             >
-              <div className="relative flex-1 flex items-center min-w-0">
-                <Search
-                  className="w-4 h-4 text-ink-muted ml-3 shrink-0 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Tìm kiếm di sản, làng nghề"
-                  placeholder="Tìm kiếm di sản, làng nghề..."
-                  className="w-full h-11 pl-3 pr-2 bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none border-0 shadow-none focus:shadow-none focus:border-0"
-                />
-              </div>
-              <Button
-                type="submit"
-                variant="primary"
-                size="md"
-                rightIcon={<ArrowRight className="w-4 h-4" aria-hidden="true" />}
-                className="h-11 px-5 shrink-0"
-              >
-                Khám phá trải nghiệm
-              </Button>
-            </form>
-
-            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-              <button
-                type="button"
-                onClick={() => onNavigate('/leaderboard')}
-                className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline cursor-pointer"
-              >
-                <span>Xem bảng xếp hạng làng nghề</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <span className="text-ink-muted">Giữ chỗ 15 phút · Hoàn 100% trước 48h</span>
+              <p className="font-semibold text-white">
+                Nghệ nhân làm hoa giấy thủ công · Làng nghề truyền thống Việt Nam
+              </p>
+              <p className="mt-1 text-[11px] text-white/75 tabular-nums">
+                {publishedTourCount} trải nghiệm · {verifiedVillageCount} làng nghề xác minh ·{' '}
+                {CRAFT_CATEGORIES.length} nhóm nghề
+              </p>
             </div>
-          </div>
-
-          <div className="lg:col-span-6 xl:col-span-6">
-            <div className="relative rounded-[20px] overflow-hidden border border-border bg-parchment aspect-[4/3] lg:aspect-[5/4] shadow-[var(--shadow-soft)]">
-              <CraftImage
-                src={heroPotteryJpg}
-                webpSrc={heroPotteryWebp}
-                alt="Nghệ nhân và du khách cùng trải nghiệm bàn xoay gốm thủ công tại làng nghề Việt Nam"
-                craft="Gốm"
-                priority
-                className="w-full h-full object-cover object-center"
-              />
-              <div className="hidden sm:block absolute top-4 right-4 seal-animate">
-                <HeritageStampSeal
-                  title="Di sản Việt"
-                  location="Việt Nam"
-                  size="sm"
-                  tilted
-                />
-              </div>
-            </div>
-            <div className="mt-3 flex items-center gap-2 text-xs text-ink-muted">
-              <MapPin className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
-              <span>Bàn xoay gốm thủ công · Làng nghề truyền thống Việt Nam</span>
-            </div>
-          </div>
-        </section>
-      </div>
+          )}
+        </div>
+      </section>
 
       {/* Error Banner if bootstrap failed */}
       {error && !loading && (
-        <div className={`${SECTION_WRAP} pb-6`}>
+        <div className={`${SECTION_WRAP} pt-8 pb-2`}>
           <ErrorState
             title="Không thể tải dữ liệu làng nghề"
             message={error}
@@ -312,7 +346,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
       )}
 
       {/* Section 2 — Chuyên đề kỳ này (Asymmetric Featured Spread) */}
-      <section className={`${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
+      <section className={`${SECTION_WRAP} py-12 sm:py-16 lg:py-20`}>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8 sm:mb-10">
           <div>
             <p className="editorial-kicker">Đang mở lịch đón khách</p>

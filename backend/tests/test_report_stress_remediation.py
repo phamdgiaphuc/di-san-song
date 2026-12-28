@@ -931,6 +931,10 @@ def test_login_and_booking_query_counts_and_setup_roles_sql(test_env):
     assert bk_res.status_code == 201, bk_res.text
     bk_q = int(bk_res.headers["x-db-queries"])
     assert bk_q <= 12, f"Expected <=12 SQL queries on POST /bookings, got {bk_q}"
+    if test_env["engine"].dialect.name == "sqlite":
+        assert bk_q <= 11, (
+            f"Expected <=11 SQL queries on SQLite (leaving headroom for Postgres FOR UPDATE), got {bk_q}"
+        )
     bk = bk_res.json()["booking"]
     assert bk["tour_title"]
     assert bk["provider_name"]
@@ -943,3 +947,104 @@ def test_login_and_booking_query_counts_and_setup_roles_sql(test_env):
     sql_text = sql_path.read_text(encoding="utf-8")
     assert "CONNECTION LIMIT 24" in sql_text
     assert "ALTER ROLE admin_readonly CONNECTION LIMIT 24;" in sql_text
+
+
+def test_booking_combined_idempotency_and_active_hold_edge_cases(test_env):
+    from src.booking.service import _fetch_idempotency_and_active_holds
+    from src.common.rate_limit import reset_rate_limiter
+
+    pub = test_env["public"]
+    SessionLocal = test_env["SessionLocal"]
+
+    cust = login_public(pub, "0901234567", "password123")
+    uid = cust["user"]["id"]
+    h_cust = _auth(cust["access_token"])
+
+    now = utc_now()
+    slot_id = "slot-idem-holds-edge"
+    with SessionLocal() as db:
+        for b in db.query(Booking).filter(Booking.user_id == uid, Booking.status == "pending").all():
+            b.status = "cancelled"
+        db.add(
+            TourSession(
+                id=slot_id,
+                tour_id=TOUR_1,
+                date=(now + timedelta(days=3)).strftime("%Y-%m-%d"),
+                start_time="09:00",
+                start_at=now + timedelta(days=3),
+                end_at=now + timedelta(days=3, hours=2),
+                capacity=30,
+                booked_count=0,
+                status="open",
+                is_locked=False,
+            )
+        )
+        db.commit()
+
+    def _payload(guests: int = 1) -> dict:
+        return {
+            "tour_id": TOUR_1,
+            "slot_id": slot_id,
+            "guests": guests,
+            "visitor_name": "Nguyễn Minh Anh",
+            "visitor_cccd": "001201012345",
+            "visitor_phone": "0901234567",
+        }
+
+    reset_rate_limiter()
+    # Create 1 booking then expire its hold: must NOT count toward active holds,
+    # yet its idempotency_key must still be detected as a replay.
+    r_exp = pub.post(
+        "/api/v1/bookings",
+        headers={**h_cust, "Idempotency-Key": "edge-expired-1"},
+        json=_payload(),
+    )
+    assert r_exp.status_code == 201, r_exp.text
+    exp_id = r_exp.json()["booking"]["id"]
+    with SessionLocal() as db:
+        bk_exp = db.get(Booking, exp_id)
+        bk_exp.hold_expires_at = utc_now() - timedelta(minutes=5)
+        db.commit()
+
+        found_id, active_cnt = _fetch_idempotency_and_active_holds(
+            db, user_id=uid, idempotency_key="edge-expired-1", now=utc_now()
+        )
+        assert found_id == exp_id
+        assert active_cnt == 0
+
+    # Create 2 active holds (1 below default max_holds=3).
+    r1 = pub.post("/api/v1/bookings", headers={**h_cust, "Idempotency-Key": "edge-hold-1"}, json=_payload())
+    r2 = pub.post("/api/v1/bookings", headers={**h_cust, "Idempotency-Key": "edge-hold-2"}, json=_payload())
+    assert r1.status_code == 201 and r2.status_code == 201
+
+    # Boundary race: 4 parallel requests sharing the SAME 3rd Idempotency-Key
+    # must yield 1x201 + 3x200 idempotent replays and ZERO 429s.
+    reset_rate_limiter()
+
+    def _race_same_key(_i: int) -> tuple[int, bool]:
+        res = pub.post(
+            "/api/v1/bookings",
+            headers={**h_cust, "Idempotency-Key": "edge-hold-3-race"},
+            json=_payload(),
+        )
+        return res.status_code, bool(res.json().get("idempotent_replay", False))
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        outcomes = list(ex.map(_race_same_key, range(4)))
+    assert sorted(code for code, _ in outcomes) == [200, 200, 200, 201], outcomes
+    assert sum(1 for _, replay in outcomes if replay) == 3, outcomes
+
+    # Now at 3/3 active holds:
+    # - new key -> 429 RATE_LIMITED
+    r_over = pub.post("/api/v1/bookings", headers={**h_cust, "Idempotency-Key": "edge-hold-4"}, json=_payload())
+    assert r_over.status_code == 429, r_over.text
+
+    # - replay of existing key -> 200 idempotent replay (NOT 429)
+    r_replay = pub.post("/api/v1/bookings", headers={**h_cust, "Idempotency-Key": "edge-hold-1"}, json=_payload())
+    assert r_replay.status_code == 200, r_replay.text
+    assert r_replay.json()["idempotent_replay"] is True
+
+    # - reused key with mismatched payload -> 422 IDEMPOTENCY_KEY_REUSED (NOT 429)
+    r_reuse = pub.post("/api/v1/bookings", headers={**h_cust, "Idempotency-Key": "edge-hold-1"}, json=_payload(guests=2))
+    assert r_reuse.status_code == 422, r_reuse.text
+    assert r_reuse.json()["code"] == "IDEMPOTENCY_KEY_REUSED"

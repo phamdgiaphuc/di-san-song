@@ -8,7 +8,7 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import Any, Callable
 
-from sqlalchemy import update
+from sqlalchemy import and_, case, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -66,6 +66,30 @@ def _generate_unique_booking_code(db: Session) -> str:
 def _compute_request_hash(body_dict: dict[str, Any]) -> str:
     encoded = json.dumps(body_dict, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _fetch_idempotency_and_active_holds(
+    db: Session,
+    *,
+    user_id: str,
+    idempotency_key: str,
+    now: Any,
+) -> tuple[str | None, int]:
+    """Fetch matching idempotency booking ID and active pending-hold count in ONE SQL query."""
+    is_same_idem = Booking.idempotency_key == idempotency_key
+    is_active_hold = and_(Booking.status == "pending", Booking.hold_expires_at > now)
+    existing_id, active_holds = (
+        db.query(
+            func.max(case((is_same_idem, Booking.id))),
+            func.count(case((is_active_hold, 1))),
+        )
+        .filter(
+            Booking.user_id == user_id,
+            or_(is_same_idem, is_active_hold),
+        )
+        .one()
+    )
+    return existing_id, int(active_holds or 0)
 
 
 def _booking_session_rescheduled_forward(b: Booking, s: TourSession | None) -> bool:
@@ -517,21 +541,25 @@ def create_booking(
         raise AppError(422, "VALIDATION_ERROR", "Idempotency-Key không được vượt quá 64 ký tự.")
 
     req_hash = _compute_request_hash(body.model_dump())
+    now = utc_now()
 
-    # 1. Idempotency check
-    existing = (
-        db.query(Booking)
-        .filter(Booking.user_id == user_id, Booking.idempotency_key == idempotency_key)
-        .first()
+    # 1. Idempotency pre-check + active pending-hold count in ONE SQL query
+    existing_id, active_holds = _fetch_idempotency_and_active_holds(
+        db,
+        user_id=user_id,
+        idempotency_key=idempotency_key,
+        now=now,
     )
-    if existing:
-        if existing.request_hash != req_hash:
-            raise AppError(
-                422,
-                "IDEMPOTENCY_KEY_REUSED",
-                "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
-            )
-        return serialize_booking(db, existing, include_payment_url=True), True
+    if existing_id:
+        existing = db.get(Booking, existing_id)
+        if existing:
+            if existing.request_hash != req_hash:
+                raise AppError(
+                    422,
+                    "IDEMPOTENCY_KEY_REUSED",
+                    "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
+                )
+            return serialize_booking(db, existing, include_payment_url=True), True
 
     # 2. Validate inputs
     clean_name = body.visitor_name.strip()
@@ -556,18 +584,8 @@ def create_booking(
     if not re.match(r"^0\d{9,10}$", clean_phone):
         raise AppError(422, "VALIDATION_ERROR", "Số điện thoại cần gồm 10–11 chữ số.")
 
-    # 3. Abuse limit D27: count active pending holds
-    now = utc_now()
+    # 3. Abuse limit D27: enforce active pending-hold cap (count fetched in step 1)
     max_holds = int(get_config_value(db, "booking_max_pending_holds_per_user", 3))
-    active_holds = (
-        db.query(Booking)
-        .filter(
-            Booking.user_id == user_id,
-            Booking.status == "pending",
-            Booking.hold_expires_at > now,
-        )
-        .count()
-    )
     if active_holds >= max_holds:
         raise AppError(
             429,
@@ -678,31 +696,25 @@ def create_booking(
         if db.get_bind().dialect.name == "postgresql":
             db.query(User.id).filter(User.id == user_id).with_for_update().first()
 
-        existing_in_txn = (
-            db.query(Booking)
-            .filter(Booking.user_id == user_id, Booking.idempotency_key == idempotency_key)
-            .first()
-        )
-        if existing_in_txn:
-            if existing_in_txn.request_hash != req_hash:
-                db.rollback()
-                raise AppError(
-                    422,
-                    "IDEMPOTENCY_KEY_REUSED",
-                    "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
-                )
-            return serialize_booking(db, existing_in_txn, include_payment_url=True), True
-
         now_commit = utc_now()
-        active_holds_locked = (
-            db.query(Booking)
-            .filter(
-                Booking.user_id == user_id,
-                Booking.status == "pending",
-                Booking.hold_expires_at > now_commit,
-            )
-            .count()
+        existing_in_txn_id, active_holds_locked = _fetch_idempotency_and_active_holds(
+            db,
+            user_id=user_id,
+            idempotency_key=idempotency_key,
+            now=now_commit,
         )
+        if existing_in_txn_id:
+            existing_in_txn = db.get(Booking, existing_in_txn_id)
+            if existing_in_txn:
+                if existing_in_txn.request_hash != req_hash:
+                    db.rollback()
+                    raise AppError(
+                        422,
+                        "IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency-Key đã được dùng cho một yêu cầu đặt chỗ khác.",
+                    )
+                return serialize_booking(db, existing_in_txn, include_payment_url=True), True
+
         if active_holds_locked >= max_holds:
             db.rollback()
             raise AppError(
