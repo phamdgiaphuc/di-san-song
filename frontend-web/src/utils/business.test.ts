@@ -23,6 +23,7 @@ import {
   canUserRescheduleOrCancel,
   computePassportRewards,
   computeProviderCashflow,
+  filterUserVisibleTours,
   formatHoursRemainingVi,
   generateRecurringSlots,
   getBookableTourSlots,
@@ -30,12 +31,14 @@ import {
   getDefaultRescheduleSlotDateTime,
   getSlotRefundTier,
   getVisibleNavTags,
+  hasBookableOpenSlot,
   isSlotBookableNow,
   isSlotCompleted,
   isSlotEnded,
   isSlotExpired,
   parseSlotEndDate,
   resolveBookingSlotSnapshot,
+  selectFeaturedLeaderboardTour,
   validateProviderSlotReschedule,
 } from './workflow';
 import { sanitizeAssistantText } from './chatFormat';
@@ -278,10 +281,10 @@ test('generateRecurringSlots, computeProviderCashflow, computePassportRewards & 
   assert.equal(rewards.badges[1].rewardCode, 'DISAN10');
 
   assert.equal(getBrandIdentityForRole(null).subtitle, 'Làng nghề thủ công Việt Nam');
-  assert.equal(getBrandIdentityForRole('customer').subtitle, 'dành cho User');
-  assert.equal(getBrandIdentityForRole('provider').subtitle, 'dành cho Provider');
+  assert.equal(getBrandIdentityForRole('customer').subtitle, 'dành cho Du khách');
+  assert.equal(getBrandIdentityForRole('provider').subtitle, 'dành cho Làng nghề');
   assert.equal(getVisibleNavTags('customer').includes('Hộ chiếu Di sản'), true);
-  assert.equal(getVisibleNavTags('provider').includes('Provider'), true);
+  assert.equal(getVisibleNavTags('provider').includes('Quản lý xưởng'), true);
 });
 
 test('security audit: CSV export neutralizes spreadsheet formulas and workflow blocks expired holds & >2 reschedules', () => {
@@ -815,4 +818,103 @@ test('workflow intersections: booking snapshot overrides rescheduled live slot &
   const legacy = { ...historicalBooking, slotDate: undefined, slotStartTime: undefined, slotStartAt: undefined, slotEndAt: undefined };
   const resolvedLegacy = resolveBookingSlotSnapshot(legacy, rescheduledLiveSlot);
   assert.equal(resolvedLegacy?.date, '2026-12-28');
+});
+
+test('hasBookableOpenSlot, filterUserVisibleTours, and selectFeaturedLeaderboardTour handle visibility and dynamic ranking', () => {
+  const baseTour = (id: string, providerId: string, overrides: Partial<Tour> = {}): Tour => ({
+    id,
+    providerId,
+    title: `Tour ${id}`,
+    craft: 'Gốm',
+    durationMinutes: 120,
+    pricePerPerson: 250000,
+    maxCapacity: 10,
+    description: 'Test',
+    highlights: [],
+    status: 'published',
+    isActive: true,
+    ...overrides,
+  });
+
+  const tours: Tour[] = [
+    baseTour('t-p1-expired', 'p-1'),
+    baseTour('t-p2-later', 'p-2'),
+    baseTour('t-p2-earlier', 'p-2'),
+    baseTour('t-p3-open', 'p-3'),
+    baseTour('t-p4-draft', 'p-4', { status: 'draft' }),
+    baseTour('t-p4-inactive', 'p-4', { isActive: false }),
+    baseTour('t-p4-noslot', 'p-4'),
+  ];
+
+  const slots: TourSlot[] = [
+    // p-1 only has expired, locked, full, closed slots
+    { id: 's-exp', tourId: 't-p1-expired', date: '2026-12-10', startTime: '08:00', capacity: 10, bookedSeats: 0, status: 'open' },
+    { id: 's-lock', tourId: 't-p1-expired', date: '2026-12-12', startTime: '09:00', capacity: 10, bookedSeats: 0, status: 'open', isLocked: true },
+    { id: 's-full', tourId: 't-p1-expired', date: '2026-12-12', startTime: '10:00', capacity: 5, bookedSeats: 5, status: 'open' },
+    { id: 's-closed', tourId: 't-p1-expired', date: '2026-12-12', startTime: '11:00', capacity: 10, bookedSeats: 0, status: 'closed' },
+    // p-2 has two open tours; t-p2-earlier starts first
+    { id: 's-p2-later', tourId: 't-p2-later', date: '2026-12-15', startTime: '14:00', capacity: 10, bookedSeats: 1, status: 'open' },
+    { id: 's-p2-early', tourId: 't-p2-earlier', date: '2026-12-11', startTime: '10:00', capacity: 10, bookedSeats: 2, status: 'open' },
+    // p-3 open later
+    { id: 's-p3', tourId: 't-p3-open', date: '2026-12-16', startTime: '09:00', capacity: 10, bookedSeats: 0, status: 'open' },
+    // draft/inactive tours have open future slots but must still be hidden
+    { id: 's-draft', tourId: 't-p4-draft', date: '2026-12-12', startTime: '09:00', capacity: 10, bookedSeats: 0, status: 'open' },
+    { id: 's-inactive', tourId: 't-p4-inactive', date: '2026-12-12', startTime: '09:00', capacity: 10, bookedSeats: 0, status: 'open' },
+  ];
+
+  // Now = 2026-12-10 09:00 VN
+  const t0 = new Date('2026-12-10T09:00:00+07:00');
+  assert.equal(hasBookableOpenSlot('t-p1-expired', slots, t0), false);
+  assert.equal(hasBookableOpenSlot('t-p2-earlier', slots, t0), true);
+  assert.equal(hasBookableOpenSlot('t-p4-noslot', slots, t0), false);
+
+  const visibleAtT0 = filterUserVisibleTours(tours, slots, t0);
+  assert.deepEqual(
+    visibleAtT0.map((t) => t.id),
+    ['t-p2-later', 't-p2-earlier', 't-p3-open']
+  );
+
+  // Unsorted leaderboard array: ranks #1 (p-1), #3 (p-3), #2 (p-2)
+  const leaderboard = [
+    { rank: 3, provider: { id: 'p-3' } },
+    { rank: 1, provider: { id: 'p-1' } },
+    { rank: 2, provider: { id: 'p-2' } },
+  ];
+
+  // p-1 (#1) has no bookable slot -> falls through to #2 (p-2), picks earliest open slot tour
+  const pick1 = selectFeaturedLeaderboardTour(tours, slots, leaderboard, t0);
+  assert.equal(pick1?.tour.id, 't-p2-earlier');
+  assert.equal(pick1?.rank, 2);
+
+  // Advance clock past p-2-earlier (2026-12-11 10:00 VN) -> picks t-p2-later (still rank #2)
+  const t1 = new Date('2026-12-12T00:00:00+07:00');
+  const pick2 = selectFeaturedLeaderboardTour(tours, slots, leaderboard, t1);
+  assert.equal(pick2?.tour.id, 't-p2-later');
+  assert.equal(pick2?.rank, 2);
+
+  // Advance clock past p-2-later (2026-12-15 14:00 VN) -> falls through to #3 (p-3)
+  const t2 = new Date('2026-12-15T15:00:00+07:00');
+  const pick3 = selectFeaturedLeaderboardTour(tours, slots, leaderboard, t2);
+  assert.equal(pick3?.tour.id, 't-p3-open');
+  assert.equal(pick3?.rank, 3);
+
+  // Empty leaderboard -> falls back to first visible tour with rank: null
+  const fallback = selectFeaturedLeaderboardTour(tours, slots, [], t0);
+  assert.equal(fallback?.tour.id, 't-p2-later');
+  assert.equal(fallback?.rank, null);
+
+  // No ranked provider has open slots -> falls back to first visible tour with rank: null
+  const unrankedFallback = selectFeaturedLeaderboardTour(
+    tours,
+    slots,
+    [{ rank: 1, provider: { id: 'p-1' } }],
+    t0
+  );
+  assert.equal(unrankedFallback?.tour.id, 't-p2-later');
+  assert.equal(unrankedFallback?.rank, null);
+
+  // Past all slots -> returns null
+  const tEnd = new Date('2026-12-20T00:00:00+07:00');
+  assert.equal(selectFeaturedLeaderboardTour(tours, slots, leaderboard, tEnd), null);
+  assert.deepEqual(filterUserVisibleTours(tours, slots, tEnd), []);
 });

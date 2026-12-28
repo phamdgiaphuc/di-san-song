@@ -273,7 +273,7 @@ export function ProvidersModerationTab() {
       <PageHeader
         eyebrow="Kiểm duyệt đối tác"
         title="Duyệt hồ sơ làng nghề"
-        description="Thẩm định thông tin nghệ nhân, tỷ lệ chiết khấu nền tảng và ghi chú kiểm duyệt. Nhấn “Xem” để đọc hồ sơ chi tiết có ghi nhận nhật ký truy cập PII."
+        description="Thẩm định thông tin nghệ nhân, tỷ lệ chiết khấu nền tảng và ghi chú kiểm duyệt. Nhấn “Xem” để đọc hồ sơ chi tiết có ghi nhận nhật ký truy cập dữ liệu cá nhân."
         actions={
           <Button
             variant="outline"
@@ -520,7 +520,7 @@ export function ProvidersModerationTab() {
         open={detailOpen}
         onClose={closeDetailModal}
         title={detailProvider?.business_name || 'Chi tiết hồ sơ làng nghề'}
-        description="Thông tin nhạy cảm được truy xuất trực tiếp từ máy chủ và ghi nhận vào Nhật ký kiểm toán (READ_PII)."
+        description="Thông tin nhạy cảm được truy xuất trực tiếp từ máy chủ và ghi nhận vào Nhật ký kiểm toán."
         size="lg"
         footer={
           detailProvider && (
@@ -561,7 +561,7 @@ export function ProvidersModerationTab() {
         {detailLoading ? (
           <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-ink-muted">
             <Loader2 className="w-6 h-6 animate-spin text-moss" aria-hidden="true" />
-            <span>Đang tải hồ sơ và ghi nhận Audit READ_PII...</span>
+            <span>Đang tải hồ sơ và ghi nhận nhật ký kiểm toán...</span>
           </div>
         ) : detailError ? (
           <ErrorState
@@ -595,7 +595,7 @@ export function ProvidersModerationTab() {
               </div>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-moss-soft text-moss border border-moss-border/80 text-[10px] font-bold">
                 <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-                Đã ghi nhận READ_PII
+                Đã ghi nhật ký xem
               </span>
             </div>
 
@@ -634,7 +634,7 @@ export function ProvidersModerationTab() {
               <div className="rounded-xl bg-canvas border border-border p-3.5 space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
                   <Landmark className="w-3.5 h-3.5 text-gold" aria-hidden="true" />
-                  Thanh toán & Chiết khấu (PII)
+                  Thông tin thanh toán &amp; Chiết khấu
                 </p>
                 <p className="text-ink-body">
                   <span className="text-ink-muted">Chiết khấu:</span>{' '}

@@ -21,7 +21,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
     {
       icon: Users,
       title: 'Trải nghiệm văn hóa độc đáo',
-      sub: 'Gặp gỡ nghệ nhân, tự tay nhào đất, dệt lụa và nhận vé QR ký số ES256.',
+      sub: 'Gặp gỡ nghệ nhân, tự tay nhào đất, dệt lụa và nhận vé QR xác thực.',
     },
     {
       icon: Heart,
@@ -308,7 +308,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (to: string) => void })
 
           <div className="text-[11px] text-[#EED9C4] space-y-0.5 sm:text-right">
             <p>© {new Date().getFullYear()} Di Sản Sống</p>
-            <p className="font-mono text-[10px] opacity-85">Múi giờ chuẩn: UTC+7</p>
+            <p className="font-mono text-[10px] opacity-85">Giờ Việt Nam</p>
           </div>
         </div>
       </div>

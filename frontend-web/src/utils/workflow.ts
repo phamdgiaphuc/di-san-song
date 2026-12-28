@@ -582,9 +582,14 @@ export const BOOKING_STATUS_META: Record<
   completed: { label: 'Đã hoàn tất · Đã đóng dấu', cls: 'text-success-strong bg-success-soft' },
   cancelled: { label: 'Đã hủy', cls: 'text-ink-muted bg-parchment' },
   expired: { label: 'Hết hạn giữ chỗ', cls: 'text-danger bg-danger-soft' },
-  no_show: { label: 'Vắng mặt (No-show)', cls: 'text-neutral bg-neutral-soft' },
+  no_show: { label: 'Vắng mặt', cls: 'text-neutral bg-neutral-soft' },
   refunded: { label: 'Đã hoàn tiền', cls: 'text-teal bg-teal-soft' },
 };
+
+export interface LeaderboardProviderRef {
+  rank?: number;
+  provider: { id: string };
+}
 
 export function isSlotBookableNow(
   slot: TourSlot,
@@ -594,6 +599,87 @@ export function isSlotBookableNow(
   if (slot.status && slot.status !== 'open') return false;
   if (Math.max(0, slot.capacity - slot.bookedSeats) <= 0) return false;
   return parseSlotStartDate(slot).getTime() > now.getTime();
+}
+
+export function hasBookableOpenSlot(
+  tourId: string,
+  slots: readonly TourSlot[],
+  now: Date = new Date()
+): boolean {
+  return slots.some((s) => s.tourId === tourId && isSlotBookableNow(s, now));
+}
+
+export function filterUserVisibleTours(
+  tours: readonly Tour[],
+  slots: readonly TourSlot[],
+  now: Date = new Date()
+): Tour[] {
+  const bookableTourIds = new Set<string>();
+  for (const s of slots) {
+    if (isSlotBookableNow(s, now)) {
+      bookableTourIds.add(s.tourId);
+    }
+  }
+  return tours.filter(
+    (t) => t.isActive && t.status === 'published' && bookableTourIds.has(t.id)
+  );
+}
+
+export function selectFeaturedLeaderboardTour(
+  tours: readonly Tour[],
+  slots: readonly TourSlot[],
+  leaderboard: readonly LeaderboardProviderRef[],
+  now: Date = new Date()
+): { tour: Tour; rank: number | null } | null {
+  const visibleTours = filterUserVisibleTours(tours, slots, now);
+  if (visibleTours.length === 0) return null;
+
+  const earliestSlotMsByTour = new Map<string, number>();
+  for (const s of slots) {
+    if (!isSlotBookableNow(s, now)) continue;
+    const ms = parseSlotStartDate(s).getTime();
+    const prev = earliestSlotMsByTour.get(s.tourId);
+    if (prev === undefined || ms < prev) {
+      earliestSlotMsByTour.set(s.tourId, ms);
+    }
+  }
+
+  const pickBestProviderTour = (providerId: string): Tour | undefined => {
+    const candidates = visibleTours.filter((t) => t.providerId === providerId);
+    if (candidates.length === 0) return undefined;
+    return [...candidates].sort(
+      (a, b) =>
+        (earliestSlotMsByTour.get(a.id) ?? Number.POSITIVE_INFINITY) -
+        (earliestSlotMsByTour.get(b.id) ?? Number.POSITIVE_INFINITY)
+    )[0];
+  };
+
+  const rankedEntries = leaderboard
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      const ra =
+        typeof a.entry.rank === 'number' && Number.isFinite(a.entry.rank)
+          ? a.entry.rank
+          : a.index + 1;
+      const rb =
+        typeof b.entry.rank === 'number' && Number.isFinite(b.entry.rank)
+          ? b.entry.rank
+          : b.index + 1;
+      return ra !== rb ? ra - rb : a.index - b.index;
+    });
+
+  for (const { entry, index } of rankedEntries) {
+    const best = pickBestProviderTour(entry.provider.id);
+    if (best) {
+      const rank =
+        typeof entry.rank === 'number' && entry.rank > 0
+          ? entry.rank
+          : index + 1;
+      return { tour: best, rank };
+    }
+  }
+
+  return { tour: visibleTours[0], rank: null };
 }
 
 export function getBookableTourSlots(
@@ -627,7 +713,7 @@ export function getTourSlotSummary(tour: Tour): string {
 
 export interface BrandIdentity {
   title: 'Di Sản Sống';
-  subtitle: 'Làng nghề thủ công Việt Nam' | 'dành cho User' | 'dành cho Provider';
+  subtitle: 'Làng nghề thủ công Việt Nam' | 'dành cho Du khách' | 'dành cho Làng nghề';
   homePath: '/' | '/provider';
   isProviderMode: boolean;
 }
@@ -636,7 +722,7 @@ export function getBrandIdentityForRole(role?: UserRole | null): BrandIdentity {
   if (role === 'provider') {
     return {
       title: 'Di Sản Sống',
-      subtitle: 'dành cho Provider',
+      subtitle: 'dành cho Làng nghề',
       homePath: '/provider',
       isProviderMode: true,
     };
@@ -644,7 +730,7 @@ export function getBrandIdentityForRole(role?: UserRole | null): BrandIdentity {
   if (role === 'customer') {
     return {
       title: 'Di Sản Sống',
-      subtitle: 'dành cho User',
+      subtitle: 'dành cho Du khách',
       homePath: '/',
       isProviderMode: false,
     };
@@ -659,7 +745,7 @@ export function getBrandIdentityForRole(role?: UserRole | null): BrandIdentity {
 
 export function getVisibleNavTags(role?: UserRole | null): string[] {
   if (role === 'provider') {
-    return ['Provider', 'Trang làng nghề', 'Bảng xếp hạng'];
+    return ['Quản lý xưởng', 'Trang làng nghề', 'Bảng xếp hạng'];
   }
   if (role === 'customer') {
     return ['Trải nghiệm', 'Bảng xếp hạng', 'Hành trình', 'Hộ chiếu Di sản'];

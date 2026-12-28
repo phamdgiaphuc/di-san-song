@@ -414,7 +414,7 @@ function DailyRevenueStockChart({
           fill="var(--color-ink-muted)"
           className="font-mono text-[9px]"
         >
-          Ngày / Tháng (UTC+7)
+          Ngày / Tháng (Giờ VN)
         </text>
       </svg>
 
@@ -603,7 +603,7 @@ export function AnalyticsOverviewTab({
 
   const handleRecalcRankings = async () => {
     if (busyAction) return;
-    if (!(await confirmAction('Tính lại Bảng xếp hạng tuần (PRD FR-010)'))) return;
+    if (!(await confirmAction('Tính lại Bảng xếp hạng tuần'))) return;
     setBusyAction('recalc');
     setMsg(null);
     try {
@@ -870,7 +870,7 @@ export function AnalyticsOverviewTab({
                 Biểu đồ doanh thu theo ngày trong tháng
               </h3>
               <p className="text-xs text-ink-muted">
-                Trục Oy: Doanh thu thực tế (VND) · Trục Ox: Ngày trong tháng (giờ VN UTC+7)
+                Trục Oy: Doanh thu thực tế (VND) · Trục Ox: Ngày trong tháng (Giờ VN)
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1180,7 +1180,7 @@ export function AnalyticsOverviewTab({
             Bảng xếp hạng tuần &amp; Giám sát chống gian lận
           </h3>
           <span className="font-mono text-[11px] text-ink-muted">
-            0,4 × Social + 0,6 × Experience
+            40% Tương tác + 60% Trải nghiệm
           </span>
         </div>
         <DataTable
@@ -1190,8 +1190,8 @@ export function AnalyticsOverviewTab({
           headers={[
             { key: 'rank', label: 'Hạng' },
             { key: 'name', label: 'Làng nghề' },
-            { key: 'social', label: 'Social (40%)', align: 'right' },
-            { key: 'exp', label: 'Experience (60%)', align: 'right' },
+            { key: 'social', label: 'Tương tác (40%)', align: 'right' },
+            { key: 'exp', label: 'Trải nghiệm (60%)', align: 'right' },
             { key: 'total', label: 'Tổng điểm', align: 'right' },
             { key: 'flag', label: 'Trạng thái tương tác' },
           ]}
@@ -1240,7 +1240,7 @@ export function AnalyticsOverviewTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-sans font-bold text-lg text-ink flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-accent" aria-hidden="true" />
-              <span>AI Assistant · Thống kê token ({aiUsage.days} ngày)</span>
+              <span>Trợ lý AI · Thống kê mức sử dụng ({aiUsage.days} ngày)</span>
             </h3>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
@@ -1283,7 +1283,7 @@ export function AnalyticsOverviewTab({
                 {Number(aiUsage.total_requests || 0).toLocaleString('vi-VN')} lượt
               </p>
               <p className="text-ink-muted">
-                Tổng token: {Number(aiUsage.total_tokens || 0).toLocaleString('vi-VN')}
+                Tổng đơn vị xử lý: {Number(aiUsage.total_tokens || 0).toLocaleString('vi-VN')}
               </p>
             </div>
 
@@ -1311,13 +1311,13 @@ export function AnalyticsOverviewTab({
           {(aiUsage.by_day || []).length > 0 && (
             <DataTable
               maxHeightClass="max-h-[300px]"
-              ariaLabel="Thống kê token AI theo ngày"
+              ariaLabel="Thống kê mức sử dụng trợ lý AI theo ngày"
               headers={[
                 { key: 'date', label: 'Ngày' },
                 { key: 'req', label: 'Lượt gọi', align: 'right' },
-                { key: 'in', label: 'Token vào', align: 'right' },
-                { key: 'out', label: 'Token ra', align: 'right' },
-                { key: 'total', label: 'Tổng token', align: 'right' },
+                { key: 'in', label: 'Đầu vào', align: 'right' },
+                { key: 'out', label: 'Đầu ra', align: 'right' },
+                { key: 'total', label: 'Tổng cộng', align: 'right' },
               ]}
             >
               {(aiUsage.by_day || []).map((d: any) => (

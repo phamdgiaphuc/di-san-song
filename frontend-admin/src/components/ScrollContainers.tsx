@@ -246,13 +246,13 @@ export function HorizontalScrollArea({
 
   const arrowBtnClass =
     variant === 'carousel'
-      ? 'w-9 h-9 rounded-full bg-surface-elevated/95 hover:bg-moss text-ink hover:text-white border border-border shadow-[var(--shadow-card)]'
-      : 'w-7 h-7 rounded-full bg-surface-elevated/95 hover:bg-moss text-ink hover:text-white border border-border shadow-sm';
+      ? 'w-9 h-9 rounded-full bg-surface-elevated/95 hover:bg-moss-solid text-ink hover:text-white border border-border shadow-[var(--shadow-card)]'
+      : 'w-7 h-7 rounded-full bg-surface-elevated/95 hover:bg-moss-solid text-ink hover:text-white border border-border shadow-sm';
 
   const hasOverflow = canLeft || canRight;
 
-  return (
-    <div className={`relative group/hscroll min-w-0 ${className}`}>
+  const content = (
+    <>
       <div
         ref={scrollRef}
         role={role}
@@ -281,7 +281,7 @@ export function HorizontalScrollArea({
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute inset-y-0 left-0 ${
-            variant === 'carousel' ? 'w-10' : 'w-8'
+            variant === 'carousel' ? 'w-10' : 'w-5'
           } bg-gradient-to-r ${FADE_LEFT[tone]} z-10`}
         />
       )}
@@ -290,33 +290,63 @@ export function HorizontalScrollArea({
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute inset-y-0 right-0 ${
-            variant === 'carousel' ? 'w-10' : 'w-8'
+            variant === 'carousel' ? 'w-10' : 'w-5'
           } bg-gradient-to-l ${FADE_RIGHT[tone]} z-10`}
         />
       )}
 
-      {showArrows && canLeft && (
+      {variant === 'carousel' && showArrows && canLeft && (
         <button
           type="button"
           onClick={() => scrollByStep(-1)}
           aria-label="Cuộn sang trái"
           className={`hidden sm:inline-flex items-center justify-center absolute left-1 top-1/2 -translate-y-1/2 z-20 transition-colors duration-150 cursor-pointer  ${arrowBtnClass}`}
         >
-          <ChevronLeft className={variant === 'carousel' ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
+          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
 
-      {showArrows && canRight && (
+      {variant === 'carousel' && showArrows && canRight && (
         <button
           type="button"
           onClick={() => scrollByStep(1)}
           aria-label="Cuộn sang phải"
           className={`hidden sm:inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 z-20 transition-colors duration-150 cursor-pointer  ${arrowBtnClass}`}
         >
-          <ChevronRight className={variant === 'carousel' ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
+          <ChevronRight className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
-    </div>
+    </>
+  );
+
+  if (variant === 'strip' && showArrows && hasOverflow) {
+    return (
+      <div className={`min-w-0 sm:flex sm:items-center sm:gap-1.5 ${className}`}>
+        <button
+          type="button"
+          onClick={() => scrollByStep(-1)}
+          disabled={!canLeft}
+          aria-label="Cuộn sang trái"
+          className={`shrink-0 hidden sm:inline-flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${arrowBtnClass}`}
+        >
+          <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <div className="relative flex-1 min-w-0 group/hscroll">{content}</div>
+        <button
+          type="button"
+          onClick={() => scrollByStep(1)}
+          disabled={!canRight}
+          aria-label="Cuộn sang phải"
+          className={`shrink-0 hidden sm:inline-flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${arrowBtnClass}`}
+        >
+          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`relative group/hscroll min-w-0 ${className}`}>{content}</div>
   );
 }
 
@@ -455,7 +485,7 @@ export function ScrollableArea({
           onClick={scrollToTop}
           aria-label="Cuộn về đầu danh sách"
           title="Lên đầu danh sách"
-          className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-elevated/95 hover:bg-moss text-ink hover:text-white border border-border shadow-[var(--shadow-card)] text-[11px] font-semibold transition-colors duration-150 cursor-pointer "
+          className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-elevated/95 hover:bg-moss-solid text-ink hover:text-white border border-border shadow-[var(--shadow-card)] text-[11px] font-semibold transition-colors duration-150 cursor-pointer "
         >
           <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">Đầu danh sách</span>

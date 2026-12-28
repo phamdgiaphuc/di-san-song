@@ -159,10 +159,10 @@ export function RefundsManagementTab() {
       setDryRuns((prev) => ({ ...prev, [refundId]: res }));
       setMsg({
         ok: true,
-        text: `Dry-run HMAC thành công: số tiền hoàn ${formatVND(res.amount)}, đã cấp Preview Token để phê duyệt.`,
+        text: `Kiểm tra hoàn tiền hợp lệ: số tiền hoàn ${formatVND(res.amount)}, đã cấp mã xác thực duyệt.`,
       });
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Dry-run thất bại.' });
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Kiểm tra trước thất bại.' });
     } finally {
       setBusyKey(null);
     }
@@ -175,7 +175,7 @@ export function RefundsManagementTab() {
     if (action === 'approve' && needsDryRun && !dry?.preview_token) {
       setMsg({
         ok: false,
-        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "Dry-run HMAC" để sinh token trước khi phê duyệt.',
+        text: 'Hoàn tiền vượt ngưỡng bắt buộc bấm "Kiểm tra trước" để cấp mã xác thực trước khi phê duyệt.',
       });
       return;
     }
@@ -312,12 +312,12 @@ export function RefundsManagementTab() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Kiểm soát ngân quỹ · Dry-run HMAC"
+        eyebrow="Kiểm soát ngân quỹ · Phê duyệt hoàn tiền"
         title="Hoàn tiền"
         description={
           threshold !== null
-            ? `Ngưỡng hoàn tiền lớn hiện tại: ${formatVND(threshold)} — vượt ngưỡng bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.`
-            : 'Chế độ Fail-Closed: Mọi khoản hoàn tiền đều bắt buộc chạy Dry-run HMAC trước khi Super Admin phê duyệt.'
+            ? `Ngưỡng hoàn tiền lớn hiện tại: ${formatVND(threshold)} — vượt ngưỡng bắt buộc kiểm tra đối soát trước khi quản trị viên phê duyệt.`
+            : 'Chế độ an toàn nghiêm ngặt: Mọi khoản hoàn tiền đều bắt buộc kiểm tra đối soát trước khi quản trị viên phê duyệt.'
         }
         actions={
           <Button
@@ -436,13 +436,13 @@ export function RefundsManagementTab() {
                         {(needsDryRun || isLargeByThreshold) && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[11px] font-bold">
                             <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            {needsDryRun ? 'Cần Dry-run HMAC' : 'Hoàn tiền lớn'}
+                            {needsDryRun ? 'Cần kiểm tra trước' : 'Hoàn tiền lớn'}
                           </span>
                         )}
                         {dry && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-soft border border-success-border text-success-strong text-[11px] font-bold">
                             <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            Dry-run đã xác thực
+                            Đã kiểm tra hợp lệ
                           </span>
                         )}
                       </div>
@@ -475,7 +475,7 @@ export function RefundsManagementTab() {
                             ) : undefined
                           }
                         >
-                          {dry ? 'Đã Dry-run' : 'Dry-run HMAC'}
+                          {dry ? 'Đã kiểm tra' : 'Kiểm tra trước'}
                         </Button>
                         <Button
                           variant="danger"
@@ -527,23 +527,23 @@ export function RefundsManagementTab() {
                         leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
                         onClick={() => openRetryModal(r)}
                       >
-                        Đưa lại về Pending
+                        Đưa lại về Chờ duyệt
                       </Button>
                     )}
                   </div>
                 </div>
 
-                {/* Dry-run HMAC Verification Banner */}
+                {/* Pre-verification Banner */}
                 {dry && (
                   <div className="rounded-xl bg-success-soft/75 border border-success-border p-3 space-y-2.5 text-xs text-success-strong">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface/85 border border-success-border font-bold">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        Dry-run HMAC hợp lệ
+                        Kiểm tra hoàn tiền hợp lệ
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface/85 border border-success-border font-semibold">
                         <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        {dry.preview_token ? 'Preview Token đã cấp' : 'Sẵn sàng xem trước'}
+                        {dry.preview_token ? 'Đã cấp mã xác thực duyệt' : 'Sẵn sàng xem trước'}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -687,7 +687,7 @@ export function RefundsManagementTab() {
           retryTarget
             ? `Đưa yêu cầu hoàn tiền ${formatVND(retryTarget.amount)} (${
                 retryTarget.booking_code || retryTarget.booking_id
-              }) về trạng thái pending để duyệt lại.`
+              }) về trạng thái chờ duyệt để kiểm tra lại.`
             : undefined
         }
         footer={

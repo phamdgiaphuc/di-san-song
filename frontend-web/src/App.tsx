@@ -59,7 +59,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith('/providers/')) return 'Hồ sơ làng nghề | Di Sản Sống';
   if (pathname === '/journey') return 'Hành trình & Vé QR | Di Sản Sống';
   if (pathname === '/passport') return 'Hộ chiếu Di sản | Di Sản Sống';
-  if (pathname === '/provider') return 'Kênh Làng nghề (Provider) | Di Sản Sống';
+  if (pathname === '/provider') return 'Kênh Làng nghề | Di Sản Sống';
   if (pathname === '/auth') return 'Đăng nhập & Đăng ký | Di Sản Sống';
   if (pathname === '/dev/mock-pay') return 'Thanh toán xác thực | Di Sản Sống';
   return 'Không tìm thấy trang | Di Sản Sống';
@@ -103,7 +103,7 @@ function RoleGuard({
           <p className="mt-2 text-sm text-ink-muted leading-relaxed">
             Trang này yêu cầu tài khoản{' '}
             <strong className="text-ink">
-              {allowedRoles.includes('provider') ? 'Nghệ nhân / Làng nghề (Provider)' : 'Du khách (User)'}
+              {allowedRoles.includes('provider') ? 'Nghệ nhân / Làng nghề' : 'Du khách'}
             </strong>
             .
           </p>

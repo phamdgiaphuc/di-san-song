@@ -986,7 +986,7 @@ export function ProviderToursTab({
               <span>Quản lý lịch mở xưởng ({slots.length} suất)</span>
             </h3>
             <p className="text-xs text-ink-muted mt-0.5">
-              Mở từng suất lẻ hoặc sinh tự động lịch lặp hàng tuần theo múi giờ Việt Nam (UTC+7).
+              Mở từng suất lẻ hoặc sinh tự động lịch lặp hàng tuần theo giờ Việt Nam.
             </p>
           </div>
           <button

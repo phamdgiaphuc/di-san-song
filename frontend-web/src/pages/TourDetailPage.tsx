@@ -24,6 +24,7 @@ import { validateCccd, validatePhoneInput } from '../utils/auth';
 import {
   calculateBookingTotal,
   getSlotRefundTier,
+  hasBookableOpenSlot,
   isSlotBookableNow,
   resolveBookingSlotSnapshot,
 } from '../utils/workflow';
@@ -50,7 +51,7 @@ function SlotPreview({ slots, now }: { slots: TourSlot[]; now: Date }) {
     <div className="text-left space-y-2">
       <p className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
         <Calendar className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-        <span>Lịch suất sắp tới (Giờ Việt Nam UTC+7)</span>
+        <span>Lịch suất sắp tới (Giờ Việt Nam)</span>
       </p>
       <ul className="max-h-44 overflow-y-auto heritage-scroll space-y-1.5 pr-1">
         {slots.map((s) => {
@@ -96,7 +97,7 @@ export function TourDetailPage({
   initialSlotId?: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, createBooking, loading, error, refreshAll } = useApp();
+  const { data, currentUser, currentProvider, createBooking, loading, error, refreshAll } = useApp();
 
   const tour = data.tours.find((t) => t.id === tourId);
   const provider = tour ? data.providers.find((p) => p.id === tour.providerId) : undefined;
@@ -217,12 +218,25 @@ export function TourDetailPage({
     );
   }
 
-  if (!tour || !provider) {
+  const isOwnWorkshopTour =
+    currentUser?.role === 'provider' &&
+    Boolean(tour) &&
+    (currentProvider?.id === tour.providerId || currentUser.providerId === tour.providerId);
+  const isTourBookableForUser = Boolean(
+    tour && tour.isActive && tour.status === 'published' && hasBookableOpenSlot(tour.id, data.slots, now)
+  );
+
+  if (!tour || !provider || (!isOwnWorkshopTour && !activeBookingId && !isTourBookableForUser)) {
+    const unavailable = Boolean(tour && provider);
     return (
       <div className="max-w-xl mx-auto px-4 py-16">
         <EmptyState
-          title="Không tìm thấy trải nghiệm"
-          description="Trải nghiệm này có thể đã kết thúc đợt mở lịch hoặc đang được cập nhật nội dung."
+          title={unavailable ? 'Trải nghiệm hiện không có suất mở' : 'Không tìm thấy trải nghiệm'}
+          description={
+            unavailable
+              ? 'Trải nghiệm này đã hết hạn toàn bộ suất hoặc chưa có suất mở hợp lệ.'
+              : 'Trải nghiệm này có thể đã kết thúc đợt mở lịch hoặc đang được cập nhật nội dung.'
+          }
           action={
             <Button variant="primary" size="md" onClick={() => onNavigate('/tours')}>
               Quay lại danh sách trải nghiệm
@@ -495,7 +509,7 @@ export function TourDetailPage({
                   </p>
                   <p className="text-ink-muted leading-relaxed">
                     Hãy đăng nhập bằng tài khoản Du khách để chọn suất, giữ chỗ miễn phí 15 phút,
-                    nhận vé QR ký số ES256 và sưu tầm ấn triện Hộ chiếu Di sản.
+                    nhận vé QR điện tử và sưu tầm ấn triện Hộ chiếu Di sản.
                   </p>
                 </div>
                 <div className="flex flex-col gap-2.5">
@@ -526,8 +540,8 @@ export function TourDetailPage({
               </div>
             ) : currentUser.role !== 'customer' ? (
               <div className="mt-5 rounded-2xl border border-warning-border bg-warning-soft p-4 text-xs text-warning-strong leading-relaxed">
-                Bạn đang ở chế độ <strong>Nghệ nhân / Làng nghề (Provider)</strong>. Vui lòng đăng
-                nhập bằng tài khoản <strong>Du khách (User)</strong> để đặt suất trải nghiệm và
+                Bạn đang ở chế độ <strong>Nghệ nhân / Làng nghề</strong>. Vui lòng đăng
+                nhập bằng tài khoản <strong>Du khách</strong> để đặt suất trải nghiệm và
                 nhận ấn triện Hộ chiếu Di sản.
               </div>
             ) : (
@@ -597,7 +611,7 @@ export function TourDetailPage({
               </div>
               <div className="flex flex-col items-center gap-1">
                 <QrCode className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
-                <span>Vé QR ES256</span>
+                <span>Vé QR bảo mật</span>
               </div>
             </div>
           </div>

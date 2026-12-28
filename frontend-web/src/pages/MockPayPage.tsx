@@ -118,7 +118,7 @@ export function MockPayPage({
             (err as { status: number }).status === 404;
           setError(
             isNotFound
-              ? 'Cổng thanh toán giả lập chỉ bật ở môi trường phát triển (APP_ENV=dev). Trên Staging/Production, vui lòng chuyển khoản và chờ hệ thống hoặc Super Admin đối soát.'
+              ? 'Cổng thanh toán thử nghiệm hiện không khả dụng trên môi trường này. Vui lòng chuyển khoản theo hướng dẫn và chờ hệ thống xác nhận.'
               : err instanceof Error
                 ? err.message
                 : 'Không tải được thông tin giao dịch.'
@@ -183,18 +183,18 @@ export function MockPayPage({
       setResultOutcome(res.outcome || 'failed');
       if (res.outcome === 'confirmed') {
         setResultMsg(
-          'Webhook HMAC-SHA256 hợp lệ đã xác nhận thanh toán và phát hành vé QR Check-in ES256.'
+          'Thanh toán đã được xác nhận thành công và vé QR check-in đã sẵn sàng.'
         );
       } else if (res.outcome === 'late_payment') {
         setHoldExpired(true);
         setResultMsg(
-          'Thanh toán đến sau khi hết hạn giữ chỗ 15 phút: đơn giữ trạng thái expired và hệ thống tự động tạo lệnh hoàn tiền (late_payment) chờ Super Admin phê duyệt.'
+          'Thanh toán đến sau khi hết hạn giữ chỗ 15 phút: đơn đã hết hạn và hệ thống tự động tạo yêu cầu hoàn tiền chờ quản trị viên phê duyệt.'
         );
       } else {
         setResultMsg(`Cổng thanh toán đã ghi nhận trạng thái: ${res.outcome}.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể xử lý callback webhook.');
+      setError(err instanceof Error ? err.message : 'Không thể xử lý xác nhận giao dịch.');
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -251,18 +251,18 @@ export function MockPayPage({
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.12em] uppercase text-moss">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Sandbox · Dev Only</span>
+              <span>Cổng thanh toán thử nghiệm</span>
             </span>
             <span className="px-2.5 py-0.5 rounded-lg bg-sidebar text-gold-bright font-mono text-[10px] font-semibold inline-flex items-center gap-1">
               <Lock className="w-3 h-3" />
-              HMAC-SHA256
+              Xác thực bảo mật
             </span>
           </div>
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-ink text-center">
             Thanh toán
           </h1>
           <p className="mt-1 text-xs text-ink-muted text-center">
-            Xác thực giao dịch mô phỏng ký số từ server (MOCK_GATEWAY_SECRET)
+            Mô phỏng xác nhận giao dịch an toàn cho đơn đặt trải nghiệm
           </p>
         </div>
 
@@ -409,7 +409,7 @@ export function MockPayPage({
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
                     <p className="font-medium leading-relaxed text-ink">
-                      Đơn đặt chỗ này đã được thanh toán thành công và phát hành vé QR Check-in ES256.
+                      Đơn đặt chỗ này đã được thanh toán thành công và phát hành vé QR check-in.
                     </p>
                   </div>
                   <button
@@ -543,8 +543,8 @@ export function MockPayPage({
                       })}
                     </div>
                     <p className="text-[11px] text-ink-muted italic leading-snug pt-0.5">
-                      Lưu ý: Lựa chọn phương thức chỉ là mô phỏng giao diện (UI) — thanh toán được
-                      xác nhận qua webhook HMAC của cổng thử nghiệm.
+                      Lưu ý: Lựa chọn phương thức chỉ là mô phỏng giao diện — giao dịch được
+                      xác nhận trực tiếp qua cổng thanh toán thử nghiệm.
                     </p>
                   </fieldset>
 

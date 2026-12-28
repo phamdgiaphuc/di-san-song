@@ -34,7 +34,7 @@ const PROVIDER_TABS: ProviderTab[] = [
 
 const TAB_DESCRIPTIONS: Record<ProviderTab, string> = {
   overview: 'Theo dõi đơn đặt, doanh thu, dòng tiền ký quỹ và nhịp vận hành xưởng.',
-  bookings: 'Quét vé QR ES256, xác nhận check-in và đóng dấu hoàn tất trải nghiệm.',
+  bookings: 'Quét vé QR điện tử, xác nhận check-in và đóng dấu hoàn tất trải nghiệm.',
   tours: 'Thiết kế trải nghiệm, quản lý lịch mở xưởng và trạng thái kiểm duyệt.',
   statement: 'Đối soát doanh thu, phí nền tảng và xuất bảng kê CSV.',
   reviews: 'Phản hồi đánh giá từ khách đã tham gia trải nghiệm.',
@@ -223,14 +223,14 @@ export function ProviderDashboardPage({
                   <p className="font-display font-bold text-base text-white leading-tight truncate">
                     Kênh Làng nghề
                   </p>
-                  <p className="text-[11px] text-white/60 truncate">Nghề {currentProvider.craft}</p>
+                  <p className="text-xs text-white/80 truncate">Nghề {currentProvider.craft}</p>
                 </div>
               </div>
               <div>
                 <h2 className="font-display font-bold text-lg text-white leading-snug line-clamp-2">
                   {currentProvider.name}
                 </h2>
-                <p className="mt-1 text-[11px] text-white/65 truncate">
+                <p className="mt-1 text-xs text-white/80 truncate">
                   {currentProvider.artisanName} · Phí{' '}
                   <span className="font-mono text-gold-bright">{currentProvider.commissionRate}%</span>
                 </p>
@@ -256,15 +256,15 @@ export function ProviderDashboardPage({
                     tabIndex={active ? 0 : -1}
                     onKeyDown={(e) => handleTabKeyDown(e, idx, 'desktop')}
                     onClick={() => selectTab(t.id)}
-                    className={`relative w-full flex items-center justify-between gap-2 pl-4 pr-3.5 min-h-11 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r-full ${
+                    className={`relative w-full flex items-center justify-between gap-2 pl-4 pr-3.5 min-h-11 py-2.5 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r-full ${
                       active
                         ? 'bg-white/10 text-white before:bg-gold-bright'
-                        : 'text-white/70 hover:text-white hover:bg-sidebar-hover before:bg-transparent'
+                        : 'text-white/85 hover:text-white hover:bg-sidebar-hover before:bg-transparent'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5 min-w-0">
                       <Icon
-                        className={`w-4 h-4 shrink-0 ${active ? 'text-gold-bright' : 'text-white/55'}`}
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-gold-bright' : 'text-white/75'}`}
                         aria-hidden="true"
                       />
                       <span className="truncate">{t.label}</span>
@@ -297,14 +297,14 @@ export function ProviderDashboardPage({
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] text-white/70">Đánh giá TB</span>
+                <span className="text-xs text-white/85">Đánh giá TB</span>
                 <span className="font-mono text-sm font-bold text-white tabular-nums">
                   {metrics.avgRating > 0 ? `${metrics.avgRating.toFixed(1)} / 5` : '—'}
                 </span>
               </div>
               <div className="space-y-1.5 pt-0.5 border-t border-white/10">
-                <div className="flex items-center justify-between text-[11px] pt-2">
-                  <span className="text-white/70">Lấp đầy suất</span>
+                <div className="flex items-center justify-between text-xs pt-2">
+                  <span className="text-white/85">Lấp đầy suất</span>
                   <span className="font-mono font-bold text-gold-bright tabular-nums">
                     {metrics.occupancyRate}%
                   </span>
@@ -324,7 +324,7 @@ export function ProviderDashboardPage({
                     }}
                   />
                 </div>
-                <p className="text-[10px] text-white/55 tabular-nums">
+                <p className="text-[11px] text-white/80 tabular-nums">
                   {metrics.totalSeatsBooked}/{metrics.totalSeatsCapacity} chỗ đã đặt ·{' '}
                   {metrics.reviewCount} đánh giá
                 </p>
@@ -404,11 +404,11 @@ export function ProviderDashboardPage({
                     className={`inline-flex items-center gap-1.5 px-3.5 min-h-10 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
                         ? 'bg-white/10 text-white border border-white/10'
-                        : 'bg-white/5 text-white/70 hover:text-white hover:bg-sidebar-hover border border-transparent'
+                        : 'bg-white/5 text-white/85 hover:text-white hover:bg-sidebar-hover border border-transparent'
                     }`}
                   >
                     <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-gold-bright' : 'text-white/55'}`}
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-gold-bright' : 'text-white/75'}`}
                       aria-hidden="true"
                     />
                     <span>{t.shortLabel}</span>

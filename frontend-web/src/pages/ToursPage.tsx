@@ -14,7 +14,7 @@ import { aiSearch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES, type CraftCategory } from '../types/domain';
 import { getSlotRemaining } from '../utils/business';
-import { isSlotBookableNow } from '../utils/workflow';
+import { filterUserVisibleTours, isSlotBookableNow } from '../utils/workflow';
 import { CraftGlyph } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
 import {
@@ -111,9 +111,18 @@ export function ToursPage({
     setQuery(initialQuery);
   }, [initialQuery]);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
+
   const activeTours = useMemo(
-    () => data.tours.filter((t) => t.isActive && t.status === 'published'),
-    [data.tours]
+    () => filterUserVisibleTours(data.tours, data.slots, now),
+    [data.tours, data.slots, now]
   );
 
   const providerById = useMemo(
@@ -122,14 +131,13 @@ export function ToursPage({
   );
 
   const openSeatsByTour = useMemo(() => {
-    const now = new Date();
     const map = new Map<string, number>();
     for (const s of data.slots) {
       if (!isSlotBookableNow(s, now)) continue;
       map.set(s.tourId, (map.get(s.tourId) || 0) + getSlotRemaining(s));
     }
     return map;
-  }, [data.slots]);
+  }, [data.slots, now]);
 
   const avgRatingByTour = useMemo(() => {
     const sums = new Map<string, { total: number; count: number }>();

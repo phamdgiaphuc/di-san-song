@@ -283,7 +283,7 @@ export function AuthPage({
           },
           {
             icon: QrCode,
-            text: 'Quét mã QR ES256 điểm danh khách 1 chạm tại xưởng',
+            text: 'Quét mã QR điểm danh khách 1 chạm tại xưởng',
           },
           {
             icon: CheckCircle2,
@@ -293,7 +293,7 @@ export function AuthPage({
       : [
           {
             icon: QrCode,
-            text: 'Giữ chỗ nguyên tử 15 phút & vé điện tử ký số ES256',
+            text: 'Giữ chỗ trong 15 phút & vé QR điện tử bảo mật',
           },
           {
             icon: Stamp,
@@ -342,7 +342,7 @@ export function AuthPage({
                 <LotusLogoIcon className="w-4 h-3.5 text-night-accent" />
                 <span>
                   {activeFocusRole === 'provider'
-                    ? 'Cổng Nghệ nhân · Provider'
+                    ? 'Cổng Nghệ nhân · Làng nghề'
                     : 'Thành viên · Du khách'}
                 </span>
               </div>
@@ -355,7 +355,7 @@ export function AuthPage({
 
               <p className="text-xs sm:text-sm text-night-text leading-relaxed">
                 {activeFocusRole === 'provider'
-                  ? 'Vận hành lịch trải nghiệm, đón khách bằng QR ký số và đối soát doanh thu trên một nền tảng duy nhất.'
+                  ? 'Vận hành lịch trải nghiệm, đón khách bằng vé QR điện tử và đối soát doanh thu trên một nền tảng duy nhất.'
                   : 'Đặt suất trải nghiệm trực tiếp cùng nghệ nhân, nhận vé QR bảo mật và tích lũy ấn triện độc bản.'}
               </p>
             </div>

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", Georgia, Cambria, serif;
+  --font-display: "Lora", Georgia, Cambria, serif;
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -14,8 +14,8 @@
   --color-surface-muted: #EFE9DE;
 
   --color-ink: #292720;
-  --color-ink-body: #48443B;
-  --color-ink-muted: #777166;
+  --color-ink-body: #3A362F;
+  --color-ink-muted: #5A544A;
   --color-border-warm: #EAE3D7;
   --color-border: #E5DED2;
   --color-border-strong: #CEC5B6;
@@ -26,15 +26,19 @@
   --color-burgundy: #6D1D21;
   --color-accent-soft: #F8EAEB;
   --color-accent-border: #E2C1C3;
+  --color-accent-solid: #8F292D;
+  --color-accent-solid-hover: #742125;
 
   /* Secondary Botanical Moss */
   --color-moss: #52664B;
   --color-moss-hover: #40513B;
   --color-moss-soft: #ECF1EA;
   --color-moss-border: #C4D2BF;
+  --color-moss-solid: #52664B;
+  --color-moss-solid-hover: #40513B;
 
   /* Antique Gold Highlight */
-  --color-gold: #9A7230;
+  --color-gold: #7E591E;
   --color-gold-bright: #B58A45;
   --color-gold-soft: #F9F2E2;
   --color-gold-border: #E4D0A3;
@@ -96,7 +100,7 @@
 
   --color-ink: #F4EEE4;
   --color-ink-body: #DED5C8;
-  --color-ink-muted: #AAA092;
+  --color-ink-muted: #C4BAAC;
   --color-border-warm: #362F26;
   --color-border: #443B30;
   --color-border-strong: #5E5243;
@@ -106,11 +110,15 @@
   --color-burgundy: #8F292D;
   --color-accent-soft: #362220;
   --color-accent-border: #6D403C;
+  --color-accent-solid: #A83539;
+  --color-accent-solid-hover: #BF4246;
 
   --color-moss: #91AB85;
   --color-moss-hover: #A6BE9B;
   --color-moss-soft: #232F21;
   --color-moss-border: #475E43;
+  --color-moss-solid: #476040;
+  --color-moss-solid-hover: #56734E;
 
   --color-gold: #E0B96F;
   --color-gold-bright: #ECC983;
@@ -156,6 +164,24 @@
   --shadow-lift: inset 0 1px 0 rgb(244 238 228 / 0.09), 0 16px 36px -12px rgb(0 0 0 / 0.42);
 }
 
+/* Dark-mode safety: solid fills keep white text legible on light semantic tokens */
+:root[data-theme="dark"] .bg-accent.text-white {
+  background-color: var(--color-accent-solid);
+}
+:root[data-theme="dark"] .bg-accent.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-accent-hover.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-accent.hover\:text-white:hover {
+  background-color: var(--color-accent-solid-hover);
+}
+:root[data-theme="dark"] .bg-moss.text-white {
+  background-color: var(--color-moss-solid);
+}
+:root[data-theme="dark"] .bg-moss.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-moss-hover.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-moss.hover\:text-white:hover {
+  background-color: var(--color-moss-solid-hover);
+}
+
 /* Instant Zero-Lag Theme Switch */
 html.theme-switching,
 html.theme-switching *,
@@ -175,7 +201,7 @@ html.theme-switching *::after {
     -moz-osx-font-smoothing: grayscale;
   }
 
-  h1, h2, h3, .font-display {
+  h1, .font-display {
     font-family: var(--font-display);
   }
 
@@ -192,7 +218,7 @@ html.theme-switching *::after {
   z-index: 100;
   padding: 0.65rem 1rem;
   border-radius: 0.75rem;
-  background-color: var(--color-moss);
+  background-color: var(--color-moss-solid);
   color: #FFFFFF;
   font-size: 0.8125rem;
   font-weight: 700;

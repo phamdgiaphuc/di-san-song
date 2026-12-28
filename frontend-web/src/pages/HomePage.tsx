@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -28,7 +28,11 @@ import {
   StatusBadge,
 } from '../components/ui/DesignSystem';
 import { formatDuration, formatSlotDate, formatVND } from '../utils/business';
-import { isSlotBookableNow } from '../utils/workflow';
+import {
+  filterUserVisibleTours,
+  isSlotBookableNow,
+  selectFeaturedLeaderboardTour,
+} from '../utils/workflow';
 import heroFlowerJpg from '../assets/images/hero_hoa_giay_thanh_tien.jpg';
 import heroFlowerWebp from '../assets/images/hero_hoa_giay_thanh_tien.webp';
 import ceramicJpg from '../assets/images/tour_men_lam_ceramic_1796378783935.jpg';
@@ -62,9 +66,9 @@ const HERITAGE_STEPS = [
   },
   {
     step: '02',
-    title: 'Check-in vé QR mật mã ES256',
+    title: 'Check-in nhanh bằng vé QR điện tử',
     description:
-      'Vé điện tử ký số ES256 dùng một lần được phát hành ngay sau thanh toán; nghệ nhân quét mã tại xưởng để xác thực điểm danh.',
+      'Vé điện tử dùng một lần được phát hành ngay sau thanh toán; nghệ nhân quét mã tại xưởng để xác thực điểm danh.',
   },
   {
     step: '03',
@@ -80,13 +84,30 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, loading, error, refreshAll } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [showPhotoInfo, setShowPhotoInfo] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
 
   const publishedTours = useMemo(
-    () => data.tours.filter((t) => t.isActive && t.status === 'published'),
-    [data.tours]
+    () => filterUserVisibleTours(data.tours, data.slots, now),
+    [data.tours, data.slots, now]
   );
 
-  const featuredTours = useMemo(() => publishedTours.slice(0, 12), [publishedTours]);
+  const featuredSelection = useMemo(
+    () => selectFeaturedLeaderboardTour(data.tours, data.slots, data.leaderboard, now),
+    [data.tours, data.slots, data.leaderboard, now]
+  );
+  const leadTour = featuredSelection?.tour;
+  const leadTourRank = featuredSelection?.rank ?? null;
+  const secondaryTours = useMemo(
+    () => publishedTours.filter((t) => t.id !== leadTour?.id).slice(0, 3),
+    [publishedTours, leadTour?.id]
+  );
 
   const approvedProviders = useMemo(
     () => data.providers.filter((p) => p.verificationStatus === 'approved'),
@@ -179,15 +200,13 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const leadReviewTour = leadReview ? tourById.get(leadReview.tourId) : undefined;
   const secondaryReviews = featuredReviews.slice(1, 3);
 
-  const leadTour = featuredTours[0];
   const leadTourProvider = leadTour ? providerById.get(leadTour.providerId) : undefined;
   const leadTourNextSlot = useMemo(() => {
     if (!leadTour) return undefined;
-    const now = new Date();
     return data.slots
       .filter((s) => s.tourId === leadTour.id && isSlotBookableNow(s, now))
       .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))[0];
-  }, [leadTour, data.slots]);
+  }, [leadTour, data.slots, now]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,24 +262,19 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           }}
         />
 
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-40 sm:pt-16 sm:pb-48 lg:pt-[min(11vh,96px)] lg:pb-[min(32vh,270px)] text-center">
-          <h1 className="font-display font-bold text-3xl sm:text-[42px] lg:text-[48px] xl:text-[54px] leading-[1.14] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]">
+        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-36 sm:pt-24 sm:pb-44 lg:pt-[min(14vh,124px)] lg:pb-[min(28vh,240px)] text-center">
+          <h1 className="font-display font-bold text-4xl sm:text-[48px] lg:text-[56px] xl:text-[64px] leading-[1.12] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]">
             Di sản Việt —{' '}
             <span className="italic font-semibold text-[#F8C8BC] inline-block">
               Sống mãi cùng thời gian
             </span>
           </h1>
 
-          <p className="mt-4 sm:mt-5 max-w-[680px] mx-auto text-[15px] sm:text-lg leading-relaxed text-white/92 font-normal text-balance drop-shadow-[0_1px_12px_rgba(0,0,0,0.55)]">
-            Kết nối trực tiếp cùng nghệ nhân tại các làng nghề truyền thống. Đặt suất học nghề,
-            check-in bằng vé QR ký số ES256 và sưu tầm ấn triện trong Hộ chiếu Di sản.
-          </p>
-
           <form
             onSubmit={handleSearch}
             role="search"
             aria-label="Tìm kiếm di sản và làng nghề"
-            className="mt-7 sm:mt-8 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
+            className="mt-8 sm:mt-10 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
           >
             <label htmlFor="hero-search-input" className="sr-only">
               Tìm kiếm di sản, làng nghề và trải nghiệm thủ công
@@ -370,7 +384,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
 
         {isInitialLoading ? (
           <SkeletonState variant="cards" count={3} />
-        ) : featuredTours.length === 0 ? (
+        ) : !leadTour ? (
           <EmptyState
             icon={<Compass className="w-6 h-6" aria-hidden="true" />}
             title="Chưa có trải nghiệm nào đang mở lịch"
@@ -401,9 +415,15 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
               </button>
 
               <div className="lg:col-span-5 flex flex-col justify-center p-6 sm:p-8 lg:p-10">
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-moss">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-moss">
                   <CraftGlyph craft={leadTour.craft} className="w-4 h-4" />
                   <span>Chuyên đề · {leadTour.craft}</span>
+                  {leadTourRank !== null && (
+                    <StatusBadge tone="gold" className="normal-case tracking-normal">
+                      <Award className="w-3 h-3 mr-0.5 inline" aria-hidden="true" />
+                      Hạng #{leadTourRank} tuần này
+                    </StatusBadge>
+                  )}
                 </div>
                 <h3 className="mt-3 font-display font-bold text-2xl sm:text-3xl lg:text-[34px] leading-[1.15] text-ink text-balance">
                   {leadTour.title}
@@ -468,9 +488,9 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             </article>
 
             {/* Editorial gallery of next 3 features */}
-            {featuredTours.length > 1 && (
+            {secondaryTours.length > 0 && (
               <div className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-3 gap-7">
-                {featuredTours.slice(1, 4).map((tour) => (
+                {secondaryTours.map((tour) => (
                   <TourCard
                     key={tour.id}
                     tour={tour}
@@ -772,7 +792,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   Đặt suất học nghề &amp; mở Hộ chiếu Di sản
                 </h2>
                 <p className="mt-2.5 text-sm text-ink-body leading-relaxed">
-                  Giữ chỗ nguyên tử 15 phút tại các xưởng thủ công đã xác minh, nhận vé QR ES256
+                  Giữ chỗ trong 15 phút tại các xưởng thủ công đã xác minh, nhận vé QR điện tử
                   và sưu tầm ấn triện mở khóa ưu đãi.
                 </p>
                 <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-body">
@@ -782,7 +802,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   </li>
                   <li className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-moss" aria-hidden="true" />
-                    Vé QR ký số ES256
+                    Vé QR điện tử bảo mật
                   </li>
                   <li className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-moss" aria-hidden="true" />
@@ -819,7 +839,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   Đưa xưởng nghề truyền thống đón khách bốn phương
                 </h2>
                 <p className="mt-2.5 text-sm text-ink-body leading-relaxed">
-                  Mở lịch học linh hoạt, điểm danh khách bằng camera quét QR ES256, theo dõi hàng
+                  Mở lịch học linh hoạt, điểm danh khách bằng camera quét mã QR, theo dõi hàng
                   đợi nung/giao sản phẩm và xuất sao kê minh bạch.
                 </p>
                 <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-body">
@@ -851,7 +871,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   size="md"
                   onClick={() => onNavigate('/auth?role=provider')}
                 >
-                  Đăng nhập Provider
+                  Đăng nhập Làng nghề
                 </Button>
               </div>
             </div>

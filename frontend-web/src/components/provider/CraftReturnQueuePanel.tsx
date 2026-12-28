@@ -27,7 +27,14 @@ export function CraftReturnQueuePanel({
 }) {
   const tourMap = new Map(tours.map((t) => [t.id, t]));
   const eligible = bookings.filter(
-    (b) => b.status === 'checked_in' || b.status === 'completed'
+    (b) =>
+      (b.status === 'checked_in' || b.status === 'completed') &&
+      b.craftStatus !== 'delivered'
+  );
+  const hasDeliveredCraft = bookings.some(
+    (b) =>
+      (b.status === 'checked_in' || b.status === 'completed') &&
+      b.craftStatus === 'delivered'
   );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, CraftDeliveryStatus>>({});
@@ -65,7 +72,9 @@ export function CraftReturnQueuePanel({
 
       {eligible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-canvas py-8 text-center text-xs text-ink-muted">
-          Chưa có đơn nào đã check-in tại xưởng để cập nhật tiến độ thành phẩm.
+          {hasDeliveredCraft
+            ? 'Tất cả thành phẩm của các đơn đã check-in đều đã bàn giao cho khách.'
+            : 'Chưa có đơn nào đang chờ hoàn thiện hoặc bàn giao thành phẩm.'}
         </div>
       ) : (
         <ScrollableArea

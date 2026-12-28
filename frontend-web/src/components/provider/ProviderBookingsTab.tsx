@@ -115,7 +115,7 @@ export function ProviderBookingsTab({
         ok: false,
         text:
           mode === 'checkin'
-            ? 'Vui lòng quét mã QR trên vé của khách hoặc dán token vé ES256 từ khách hàng.'
+            ? 'Vui lòng quét mã QR trên vé hoặc dán mã vé QR từ khách hàng.'
             : 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc quét vé QR để đóng dấu hoàn tất.',
       });
       return;
@@ -123,7 +123,7 @@ export function ProviderBookingsTab({
     if (mode === 'checkin' && val.split('.').length !== 3) {
       setFeedback({
         ok: false,
-        text: 'Check-in bắt buộc dùng mã QR ký số ES256 do khách xuất trình tại xưởng (không nhận tự nhập mã đơn DSS-XXXXXX).',
+        text: 'Check-in bắt buộc dùng vé QR điện tử do khách xuất trình tại xưởng (không nhận tự nhập mã đơn DSS-XXXXXX).',
       });
       return;
     }
@@ -207,16 +207,16 @@ export function ProviderBookingsTab({
             </span>
             <div>
               <h2 className="font-display font-bold text-lg text-ink">
-                Bàn đón khách &amp; Quét vé QR ES256
+                Bàn đón khách &amp; Quét vé QR
               </h2>
               <p className="text-xs text-ink-muted">
-                Quét camera trực tiếp hoặc dán token vé QR ES256 từ khách hàng để xác thực có mặt 1 lần.
+                Quét camera trực tiếp hoặc dán mã vé QR từ khách hàng để xác thực có mặt 1 lần.
               </p>
             </div>
           </div>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-border font-mono text-[11px] font-semibold text-moss">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            ECDSA P-256
+            Vé QR bảo mật
           </span>
         </div>
 
@@ -235,10 +235,10 @@ export function ProviderBookingsTab({
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-ink">
-                  Bước 1: Quét hoặc dán mã vé QR ES256
+                  Bước 1: Quét hoặc dán mã vé QR
                 </p>
                 <p className="text-[11px] text-ink-muted mt-0.5">
-                  Mở camera hoặc dán token vé do khách xuất trình tại xưởng.
+                  Mở camera hoặc dán mã vé QR do khách xuất trình tại xưởng.
                 </p>
               </div>
             </li>
@@ -273,8 +273,8 @@ export function ProviderBookingsTab({
               type="text"
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
-              placeholder="Dán token vé QR ES256 của khách (hoặc mã DSS-XXXXXX khi đóng dấu hoàn tất)..."
-              aria-label="Token vé QR ES256 hoặc mã đơn để check-in"
+              placeholder="Dán mã vé QR của khách (hoặc mã DSS-XXXXXX khi đóng dấu hoàn tất)..."
+              aria-label="Mã vé QR hoặc mã đơn để check-in"
               className="flex-1 h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-xs text-ink focus:border-accent"
             />
             <button
@@ -322,7 +322,7 @@ export function ProviderBookingsTab({
           const b = bookings.find((x) => x.id === id);
           setFeedback({
             ok: false,
-            text: `Vui lòng quét mã QR hoặc dán mã vé ES256 trên điện thoại của khách ${b ? `${b.visitorName} (${b.code})` : ''} tại bàn đón khách phía trên.`,
+            text: `Vui lòng quét mã QR hoặc dán mã vé QR trên điện thoại của khách ${b ? `${b.visitorName} (${b.code})` : ''} tại bàn đón khách phía trên.`,
           });
           qrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           qrInputRef.current?.focus();

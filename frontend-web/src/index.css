@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", Georgia, Cambria, serif;
+  --font-display: "Lora", Georgia, Cambria, serif;
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -14,8 +14,8 @@
   --color-surface-muted: #EFE9DE;
 
   --color-ink: #292720;
-  --color-ink-body: #48443B;
-  --color-ink-muted: #777166;
+  --color-ink-body: #3A362F;
+  --color-ink-muted: #5A544A;
   --color-border-warm: #EAE3D7;
   --color-border: #E5DED2;
   --color-border-strong: #CEC5B6;
@@ -23,6 +23,8 @@
   /* Primary Heritage Lacquer Red */
   --color-accent: #8F292D;
   --color-accent-hover: #742125;
+  --color-accent-solid: #8F292D;
+  --color-accent-solid-hover: #742125;
   --color-burgundy: #6D1D21;
   --color-accent-soft: #F8EAEB;
   --color-accent-border: #E2C1C3;
@@ -30,11 +32,13 @@
   /* Secondary Botanical Moss */
   --color-moss: #52664B;
   --color-moss-hover: #40513B;
+  --color-moss-solid: #52664B;
+  --color-moss-solid-hover: #40513B;
   --color-moss-soft: #ECF1EA;
   --color-moss-border: #C4D2BF;
 
   /* Antique Gold Highlight (Small details & achievements only) */
-  --color-gold: #9A7230;
+  --color-gold: #7E591E;
   --color-gold-bright: #B58A45;
   --color-gold-soft: #F9F2E2;
   --color-gold-border: #E4D0A3;
@@ -97,19 +101,23 @@
 
   --color-ink: #F4EEE4;
   --color-ink-body: #DED5C8;
-  --color-ink-muted: #AAA092;
+  --color-ink-muted: #C4BAAC;
   --color-border-warm: #362F26;
   --color-border: #443B30;
   --color-border-strong: #5E5243;
 
   --color-accent: #D97870;
   --color-accent-hover: #E48C85;
+  --color-accent-solid: #A83539;
+  --color-accent-solid-hover: #BF4246;
   --color-burgundy: #8F292D;
   --color-accent-soft: #362220;
   --color-accent-border: #6D403C;
 
   --color-moss: #91AB85;
   --color-moss-hover: #A6BE9B;
+  --color-moss-solid: #476040;
+  --color-moss-solid-hover: #56734E;
   --color-moss-soft: #232F21;
   --color-moss-border: #475E43;
 
@@ -158,6 +166,24 @@
   --shadow-float: inset 0 1px 0 rgb(244 238 228 / 0.08), 0 20px 44px -14px rgb(0 0 0 / 0.48);
 }
 
+/* Dark-mode solid button/badge safety overrides for WCAG AA white text contrast */
+:root[data-theme="dark"] .bg-accent.text-white {
+  background-color: var(--color-accent-solid);
+}
+:root[data-theme="dark"] .bg-accent.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-accent-hover.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-accent.hover\:text-white:hover {
+  background-color: var(--color-accent-solid-hover);
+}
+:root[data-theme="dark"] .bg-moss.text-white {
+  background-color: var(--color-moss-solid);
+}
+:root[data-theme="dark"] .bg-moss.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-moss-hover.text-white:hover,
+:root[data-theme="dark"] .hover\:bg-moss.hover\:text-white:hover {
+  background-color: var(--color-moss-solid-hover);
+}
+
 /* Instant Zero-Lag Theme Switch (prevents 140+ simultaneous shadow/color repaints) */
 html.theme-switching,
 html.theme-switching *,
@@ -178,7 +204,7 @@ html.theme-switching *::after {
     scroll-behavior: smooth;
   }
 
-  h1, h2, h3, .font-display {
+  h1, .font-display {
     font-family: var(--font-display);
   }
 
@@ -195,7 +221,7 @@ html.theme-switching *::after {
   z-index: 100;
   padding: 0.65rem 1rem;
   border-radius: 0.75rem;
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-solid);
   color: #FFFFFF;
   font-size: 0.8125rem;
   font-weight: 700;

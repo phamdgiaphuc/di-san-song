@@ -251,7 +251,7 @@ export function BookingsManagementTab() {
       notifyQueueUpdated();
       setMsg({
         ok: true,
-        text: `Đã xác nhận thanh toán đơn ${confirmTarget.code} và phát hành mã QR check-in ES256.`,
+        text: `Đã xác nhận thanh toán đơn ${confirmTarget.code} và phát hành vé QR check-in.`,
       });
       setConfirmTarget(null);
       await load();
@@ -708,8 +708,8 @@ export function BookingsManagementTab() {
               <ShieldCheck className="w-4 h-4 text-moss shrink-0 mt-0.5" aria-hidden="true" />
               <span>
                 Chỉ xác nhận được khi đơn còn trong thời hạn giữ chỗ (tuyệt đối không có ngoại lệ
-                cho đơn đã hết hạn). Thao tác sẽ phát hành mã QR check-in ES256 và ghi chuỗi băm
-                bất biến <span className="font-mono text-ink">SHA-256</span> vào nhật ký hệ thống.
+                cho đơn đã hết hạn). Thao tác sẽ phát hành vé QR check-in và lưu vĩnh viễn vào
+                nhật ký kiểm toán hệ thống.
               </span>
             </p>
           </form>
@@ -756,7 +756,7 @@ export function BookingsManagementTab() {
           </p>
           <div className="rounded-xl border border-moss-border/80 bg-moss-soft/50 p-3 text-moss font-medium">
             Mọi đơn đã thanh toán, hoàn tiền hoặc giữ lại doanh thu đều được bảo toàn tuyệt đối và
-            danh sách mã đơn đã dọn sẽ được ghi vào Nhật ký kiểm toán WORM Audit Log.
+            danh sách mã đơn đã dọn sẽ được ghi vào Nhật ký kiểm toán hệ thống.
           </div>
           <p className="text-[11px] text-ink-muted">
             Chính sách tự động hiện tại: hệ thống tự dọn các đơn hết hạn/hủy chưa thanh toán sau{' '}

@@ -179,10 +179,10 @@ export function LeaderboardPage({
         <div className="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-2 rounded-2xl bg-surface border border-border-warm text-xs shadow-[var(--shadow-soft)]">
           <span className="inline-flex items-center gap-1.5 font-semibold text-moss">
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Chống gian lận PRD FR-010:</span>
+            <span>Tiêu chí xếp hạng minh bạch:</span>
           </span>
           <span className="font-mono font-semibold text-accent">
-            0,4 × Social + 0,6 × Experience
+            40% Tương tác + 60% Trải nghiệm
           </span>
         </div>
 
@@ -206,8 +206,8 @@ export function LeaderboardPage({
           <Info className="w-3.5 h-3.5 text-moss shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
           <span>
             {period === 'weekly'
-              ? 'Dữ liệu live theo tuần từ API xếp hạng làng nghề (không công khai BXH người dùng cuối vì bảo mật PII).'
-              : 'Tổng hợp tạm tính từ dữ liệu hiện có (providers, reviews & rankings tuần) — backend hiện hỗ trợ BXH theo tuần.'}
+              ? 'Dữ liệu xếp hạng theo tuần được cập nhật trực tiếp từ hệ thống (thông tin cá nhân du khách luôn được bảo mật).'
+              : 'Tổng hợp từ dữ liệu hoạt động, đánh giá thực tế và bảng xếp hạng tuần của các làng nghề.'}
           </span>
         </p>
       </header>
@@ -321,10 +321,10 @@ export function LeaderboardPage({
                       </div>
                       <div className="flex items-center justify-center gap-2 flex-wrap text-[11px] font-mono text-ink-muted tabular-nums">
                         <span className="px-2 py-0.5 rounded-full bg-cream border border-border-warm">
-                          Social {entry.socialScore.toFixed(1)}
+                          Tương tác {entry.socialScore.toFixed(1)}
                         </span>
                         <span className="px-2 py-0.5 rounded-full bg-cream border border-border-warm">
-                          Exp {entry.experienceScore.toFixed(1)}
+                          Trải nghiệm {entry.experienceScore.toFixed(1)}
                         </span>
                       </div>
                       <p className="text-[11px] text-ink-muted inline-flex items-center justify-center gap-1 tabular-nums">
@@ -470,8 +470,8 @@ export function LeaderboardPage({
                         {/* Metrics & Score Bar */}
                         <div className="flex items-center justify-between sm:justify-end gap-4 pl-11 sm:pl-0 shrink-0">
                           <div className="hidden lg:flex items-center gap-4 text-xs text-ink-muted font-mono tabular-nums">
-                            <span>Social {entry.socialScore.toFixed(1)}</span>
-                            <span>Exp {entry.experienceScore.toFixed(1)}</span>
+                            <span>Tương tác {entry.socialScore.toFixed(1)}</span>
+                            <span>Trải nghiệm {entry.experienceScore.toFixed(1)}</span>
                           </div>
 
                           <div className="inline-flex items-center gap-1 text-xs font-semibold text-ink tabular-nums">

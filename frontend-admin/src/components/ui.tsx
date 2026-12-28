@@ -297,9 +297,9 @@ export type ButtonVariant = 'moss' | 'crimson' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const ADMIN_BTN_VARIANTS: Record<ButtonVariant, string> = {
-  moss: 'bg-moss hover:bg-moss-hover text-white border border-transparent shadow-[var(--shadow-soft)]',
+  moss: 'bg-moss-solid hover:bg-moss-solid-hover text-white border border-transparent shadow-[var(--shadow-soft)]',
   crimson:
-    'bg-accent hover:bg-accent-hover text-white border border-transparent shadow-[var(--shadow-soft)]',
+    'bg-accent-solid hover:bg-accent-solid-hover text-white border border-transparent shadow-[var(--shadow-soft)]',
   outline:
     'bg-surface hover:bg-surface-muted hover:border-border-strong text-ink border border-border',
   ghost:
@@ -551,8 +551,8 @@ export function FilterTabs<T extends string>({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeCls =
     variant === 'crimson'
-      ? 'bg-accent text-white border-accent shadow-xs ring-2 ring-accent/20'
-      : 'bg-moss text-white border-moss shadow-xs ring-2 ring-moss/20';
+      ? 'bg-accent-solid text-white border-accent-solid shadow-xs ring-2 ring-accent/20'
+      : 'bg-moss-solid text-white border-moss-solid shadow-xs ring-2 ring-moss/20';
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
@@ -577,7 +577,7 @@ export function FilterTabs<T extends string>({
       variant="strip"
       wheelToHorizontal
       className={className}
-      contentClassName="flex items-center gap-2 pb-1 px-0.5"
+      contentClassName="flex items-center gap-2 py-1 px-1"
     >
       {items.map((item, idx) => {
         const active = item.id === value;
@@ -596,7 +596,7 @@ export function FilterTabs<T extends string>({
               onChange(item.id);
               e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 scroll-mx-3 px-3.5 py-2 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               active
                 ? activeCls
                 : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'

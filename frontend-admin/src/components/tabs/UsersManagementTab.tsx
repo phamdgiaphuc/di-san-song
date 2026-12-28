@@ -301,7 +301,7 @@ export function UsersManagementTab() {
           </span>
           <span className="inline-flex items-center gap-1 text-moss font-medium">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            Truy vấn danh sách tự động ghi Audit READ_PII
+            Mọi lần xem danh sách đều được ghi nhận vào nhật ký kiểm toán
           </span>
         </div>
       </Card>
@@ -619,7 +619,7 @@ export function UsersManagementTab() {
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
                   Hãy cân nhắc khóa tài khoản trước khi xóa vĩnh viễn. Hành động này sẽ ghi vào
-                  nhật ký kiểm toán WORM.
+                  nhật ký kiểm toán hệ thống.
                 </p>
               </div>
             )}

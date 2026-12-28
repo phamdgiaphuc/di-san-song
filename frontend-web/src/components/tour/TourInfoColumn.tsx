@@ -88,7 +88,7 @@ export function TourInfoColumn({
   const scheduleSteps = [
     {
       step: '01',
-      title: 'Đón tiếp & Check-in bằng vé QR ES256',
+      title: 'Đón tiếp & Check-in bằng vé QR điện tử',
       detail: `Có mặt tại ${provider.address} trước giờ bắt đầu khoảng 10 phút. Nghệ nhân quét mã QR dùng 1 lần trên mục Hành trình để đón khách.`,
     },
     {
@@ -123,7 +123,7 @@ export function TourInfoColumn({
     },
     {
       q: 'Cần mang theo gì khi đến xưởng thực hành?',
-      a: 'Nguyên liệu và dụng cụ cơ bản đã được xưởng chuẩn bị sẵn. Bạn chỉ cần mang điện thoại có mã QR check-in ES256 và trang phục thoải mái dễ vận động.',
+      a: 'Nguyên liệu và dụng cụ cơ bản đã được xưởng chuẩn bị sẵn. Bạn chỉ cần mang điện thoại có mã QR check-in điện tử và trang phục thoải mái dễ vận động.',
     },
     {
       q: 'Tôi có nhận được dấu Hộ chiếu Di sản không?',
@@ -448,12 +448,12 @@ export function TourInfoColumn({
               </div>
             </Card>
 
-            {/* ES256 Verification Notice */}
+            {/* QR Verification Notice */}
             <div className="rounded-[20px] border border-moss-border/70 bg-moss-soft/50 p-4 flex items-start gap-3 text-xs sm:text-sm text-ink-body">
               <QrCode className="w-5 h-5 text-moss shrink-0 mt-0.5" aria-hidden="true" />
               <p className="leading-relaxed">
-                Vé điện tử sử dụng chữ ký số <strong className="font-mono text-ink">ES256</strong>{' '}
-                và chỉ quét hợp lệ 1 lần duy nhất tại xưởng nhằm bảo vệ quyền lợi du khách.
+                Vé điện tử được mã hóa bảo mật và chỉ quét hợp lệ 1 lần duy nhất tại xưởng nhằm
+                bảo vệ quyền lợi du khách.
               </p>
             </div>
 

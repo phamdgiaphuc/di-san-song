@@ -50,8 +50,8 @@ const ACTION_LABELS: Record<string, string> = {
   ADMIN_CONFIRM_PAYMENT: 'Admin xác nhận thanh toán thủ công',
   AUTO_CLEANUP_UNPAID_BOOKINGS: 'Tự động dọn đơn hết hạn / chưa thanh toán',
   ADMIN_CLEANUP_UNPAID_BOOKINGS: 'Admin dọn đơn hết hạn / chưa thanh toán',
-  REFUND_DRY_RUN: 'Chạy thử hoàn tiền (Dry-run)',
-  REFUND_PREVIEW: 'Chạy thử hoàn tiền (Dry-run)',
+  REFUND_DRY_RUN: 'Kiểm tra trước hoàn tiền',
+  REFUND_PREVIEW: 'Kiểm tra trước hoàn tiền',
   REFUND_APPROVE: 'Phê duyệt hoàn tiền',
   REFUND_REJECT: 'Từ chối hoàn tiền',
   REFUND_DECIDE: 'Phê duyệt / từ chối hoàn tiền',
@@ -242,11 +242,11 @@ export function AuditLogsTab() {
       <div className="rounded-xl bg-surface border border-border p-3 space-y-2">
         <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted inline-flex items-center gap-1.5">
           <Link2 className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
-          Liên kết chuỗi băm SHA-256 (WORM)
+          Mã liên kết toàn vẹn nhật ký
         </p>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
           <div className="space-y-1 min-w-0">
-            <span className="text-[10px] font-semibold text-ink-muted">prev_hash</span>
+            <span className="text-[10px] font-semibold text-ink-muted">Mã trước đó</span>
             <div className="flex items-center gap-2 rounded-lg bg-canvas border border-border px-2.5 py-1.5">
               <code className="font-mono text-[11px] text-ink-body break-all flex-1">
                 {row.prev_hash || 'GENESIS'}
@@ -255,7 +255,7 @@ export function AuditLogsTab() {
                 <button
                   type="button"
                   onClick={() => void handleCopy(row.prev_hash)}
-                  aria-label="Sao chép prev_hash"
+                  aria-label="Sao chép mã trước đó"
                   className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
                     copiedHash === row.prev_hash
                       ? 'text-success-strong bg-success-soft'
@@ -384,9 +384,9 @@ export function AuditLogsTab() {
   return (
     <div className="space-y-5 tab-enter">
       <PageHeader
-        eyebrow="An toàn thông tin · WORM Ledger"
+        eyebrow="An toàn thông tin · Nhật ký bất biến"
         title="Nhật ký kiểm toán"
-        description="Mọi hành động quản trị và truy xuất PII đều nối băm SHA-256 bất biến (prev_hash → hash) để ngăn chặn chỉnh sửa hoặc xóa lịch sử."
+        description="Mọi hành động quản trị và truy xuất dữ liệu cá nhân đều được ghi nhận vĩnh viễn để ngăn chặn chỉnh sửa hoặc xóa lịch sử."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -411,7 +411,7 @@ export function AuditLogsTab() {
               onClick={() => void handleVerifyChain()}
               leftIcon={<ShieldCheck className="w-4 h-4" aria-hidden="true" />}
             >
-              {verifying ? 'Đang xác thực...' : 'Xác thực chuỗi băm WORM'}
+              {verifying ? 'Đang xác thực...' : 'Kiểm tra tính toàn vẹn nhật ký'}
             </Button>
           </div>
         }
@@ -432,9 +432,9 @@ export function AuditLogsTab() {
             <>
               <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
-                <p>Chuỗi băm WORM SHA-256 toàn vẹn 100%!</p>
+                <p>Nhật ký kiểm toán toàn vẹn 100%!</p>
                 <p className="text-xs font-normal opacity-90 mt-0.5 tabular-nums">
-                  Đã kiểm định mật mã liên tiếp trên {chainResult.total_checked} bản ghi audit.
+                  Đã kiểm định liên tiếp trên {chainResult.total_checked} bản ghi lịch sử.
                 </p>
               </div>
             </>
@@ -443,7 +443,7 @@ export function AuditLogsTab() {
               <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
                 <p>
-                  CẢNH BÁO: Phát hiện đứt gãy chuỗi băm tại bản ghi ID{' '}
+                  CẢNH BÁO: Phát hiện sai lệch tính toàn vẹn tại bản ghi{' '}
                   <span className="font-mono tabular-nums">#{chainResult.broken_id}</span>!
                 </p>
                 <p className="text-xs font-normal opacity-90 mt-0.5 tabular-nums">
@@ -466,7 +466,7 @@ export function AuditLogsTab() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm hành động, đối tượng, actor, mã hash..."
+            placeholder="Tìm hành động, đối tượng, người thực hiện..."
             aria-label="Tìm kiếm nhật ký kiểm toán"
             className="w-full h-10 pl-9 pr-9 rounded-xl bg-canvas border border-border text-xs text-ink placeholder:text-ink-muted focus:bg-surface"
           />
@@ -514,7 +514,7 @@ export function AuditLogsTab() {
             }`}
           >
             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Chỉ đọc PII</span>
+            <span>Chỉ xem dữ liệu cá nhân</span>
           </button>
         </div>
       </Card>
@@ -534,7 +534,7 @@ export function AuditLogsTab() {
       ) : filtered.length === 0 ? (
         <EmptyState
           title="Không có bản ghi kiểm toán nào khớp bộ lọc"
-          hint="Thử chọn loại hành động khác, tắt bộ lọc PII hoặc xóa từ khóa tìm kiếm."
+          hint="Thử chọn loại hành động khác, tắt bộ lọc dữ liệu cá nhân hoặc xóa từ khóa tìm kiếm."
         />
       ) : (
         <>
@@ -542,9 +542,9 @@ export function AuditLogsTab() {
           <div className="hidden lg:block">
             <DataTable
               maxHeightClass="max-h-[560px]"
-              ariaLabel="Bảng nhật ký kiểm toán WORM"
+              ariaLabel="Bảng nhật ký kiểm toán"
               headers={[
-                { key: 'seq', label: 'Seq' },
+                { key: 'seq', label: 'STT' },
                 { key: 'action', label: 'Hành động' },
                 { key: 'entity', label: 'Đối tượng' },
                 { key: 'actor', label: 'Tác nhân' },
@@ -573,7 +573,7 @@ export function AuditLogsTab() {
                           </span>
                           {row.is_pii_read && (
                             <span className="px-1.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[10px] font-bold">
-                              PII
+                              Dữ liệu cá nhân
                             </span>
                           )}
                         </div>
@@ -666,7 +666,7 @@ export function AuditLogsTab() {
                           </span>
                           {row.is_pii_read && (
                             <span className="px-1.5 py-0.5 rounded-full bg-warning-soft border border-warning-border text-warning-strong text-[10px] font-bold">
-                              PII
+                              Dữ liệu cá nhân
                             </span>
                           )}
                         </div>

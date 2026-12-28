@@ -117,7 +117,7 @@ const NAV_ITEMS: Array<{
     label: 'Phê duyệt Hoàn tiền',
     title: 'Quản lý Hoàn tiền',
     icon: RotateCcw,
-    keywords: 'hoan tien refund phe duyet dry-run hmac',
+    keywords: 'hoan tien refund phe duyet',
   },
   {
     id: 'providers',
@@ -149,10 +149,10 @@ const NAV_ITEMS: Array<{
   },
   {
     id: 'audit',
-    label: 'Nhật ký WORM Audit',
-    title: 'Nhật ký WORM Audit',
+    label: 'Nhật ký kiểm toán',
+    title: 'Nhật ký kiểm toán',
     icon: FileCheck2,
-    keywords: 'nhat ky worm audit log chuoi bam sha-256 bao mat',
+    keywords: 'nhat ky kiem toan bao mat lich su',
   },
 ];
 
@@ -219,7 +219,7 @@ function MandatoryMfaSetupGate({
       setSecret(res.secret);
       setOtpauthUri(res.otpauth_uri);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể khởi tạo khóa TOTP MFA.');
+      setError(err instanceof Error ? err.message : 'Không thể khởi tạo khóa xác thực 2 bước.');
     } finally {
       setLoadingSetup(false);
     }
@@ -256,14 +256,14 @@ function MandatoryMfaSetupGate({
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-xs font-semibold text-accent">
             <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Bắt buộc kích hoạt MFA</span>
+            <span>Bắt buộc bật xác thực 2 bước</span>
           </div>
           <AdminThemeToggle />
         </div>
 
         <div className="space-y-1.5">
           <h1 className="font-sans font-bold text-xl text-ink">
-            Thiết lập xác thực 2 bước (TOTP)
+            Thiết lập xác thực 2 bước
           </h1>
           <p className="text-xs text-ink-muted leading-relaxed">
             Để bảo vệ quyền quản trị tối cao (<strong className="font-mono text-ink">{email}</strong>),
@@ -277,7 +277,7 @@ function MandatoryMfaSetupGate({
           secret && (
             <div className="rounded-2xl border border-border bg-canvas p-4 space-y-2.5">
               <p className="text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
-                Khóa bí mật Base32 (Google Authenticator / Authy / 1Password)
+                Mã khóa bí mật (dùng với Google Authenticator / Authy / 1Password)
               </p>
               <div className="flex items-center justify-between gap-2">
                 <code className="font-mono text-xs font-bold text-ink break-all">{secret}</code>
@@ -337,7 +337,7 @@ function MandatoryMfaSetupGate({
 
           <div className="flex items-center gap-2.5 pt-1">
             <Button type="submit" variant="moss" size="md" loading={verifying} className="flex-1">
-              {verifying ? 'Đang kích hoạt...' : 'Xác nhận & Kích hoạt MFA'}
+              {verifying ? 'Đang kích hoạt...' : 'Xác nhận & Kích hoạt bảo mật'}
             </Button>
             <button
               type="button"
@@ -612,8 +612,8 @@ export function AdminLayout() {
               <p className="font-sans font-bold text-base text-white truncate">
                 Di Sản Sống
               </p>
-              <p className="text-[10px] font-semibold tracking-[0.12em] uppercase text-[#9FB899] mt-1 truncate">
-                Admin Console
+              <p className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[#B5CFAF] mt-1 truncate">
+                Cổng Quản Trị
               </p>
             </div>
           )}
@@ -646,7 +646,7 @@ export function AdminLayout() {
               className={collapsed && groupIdx > 0 ? 'pt-4 border-t border-white/10' : ''}
             >
               {!collapsed && (
-                <p className="px-3 pb-2 text-[10px] font-bold tracking-[0.14em] uppercase text-[#9E9485]">
+                <p className="px-3 pb-2 text-[11px] font-bold tracking-[0.12em] uppercase text-[#C8BFB0]">
                   {g.title}
                 </p>
               )}
@@ -670,12 +670,12 @@ export function AdminLayout() {
                           ? `${item.label}${badgeCount > 0 ? ` (${badgeCount} chờ duyệt)` : ''}`
                           : undefined
                       }
-                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-xs text-left transition-colors cursor-pointer relative ${
+                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-[13px] text-left transition-colors cursor-pointer relative ${
                         collapsed ? 'justify-center px-0' : 'gap-3 px-3.5'
                       } ${
                         active
                           ? 'bg-white/[0.11] text-white font-semibold'
-                          : 'text-[#CFC6B9] font-medium hover:bg-sidebar-hover hover:text-white'
+                          : 'text-[#E5DDD0] font-medium hover:bg-sidebar-hover hover:text-white'
                       }`}
                     >
                       {active && (
@@ -686,7 +686,7 @@ export function AdminLayout() {
                       )}
                       <Icon
                         className={`w-4 h-4 shrink-0 ${
-                          active ? 'text-white' : 'text-[#A19787]'
+                          active ? 'text-white' : 'text-[#C8BFB0]'
                         }`}
                         aria-hidden="true"
                       />
@@ -710,18 +710,18 @@ export function AdminLayout() {
         {collapsed ? (
           <div
             className="flex items-center justify-center py-1 text-[#D8E2D5]"
-            title="Isolated Admin Control Plane · Phiên đơn bảo mật · Chuỗi băm Audit SHA-256"
+            title="Cổng quản trị bảo mật · Phiên đăng nhập đơn · Nhật ký chống chỉnh sửa"
           >
             <ShieldCheck className="w-4 h-4 text-[#9FB899]" aria-hidden="true" />
           </div>
         ) : (
-          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 text-[11px] text-[#B8AEA0] space-y-1">
+          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 text-xs text-[#D5CCC0] space-y-1">
             <div className="flex items-center gap-1.5 text-[#E5DDD0] font-semibold">
               <ShieldCheck className="w-3.5 h-3.5 text-[#9FB899] shrink-0" aria-hidden="true" />
-              <span>Isolated Admin Control Plane</span>
+              <span>Cổng quản trị bảo mật</span>
             </div>
-            <p className="leading-snug text-[10px]">
-              Phiên đơn bảo mật · Chuỗi băm Audit SHA-256.
+            <p className="leading-snug text-[11px] text-[#C8BFB0]">
+              Phiên đăng nhập đơn · Nhật ký chống chỉnh sửa.
             </p>
           </div>
         )}
@@ -813,7 +813,7 @@ export function AdminLayout() {
 
               <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
                 <span className="text-ink-muted font-medium hidden sm:inline">
-                  Control Plane
+                  Quản trị
                 </span>
                 <ChevronRight
                   className="w-3.5 h-3.5 text-ink-muted/70 hidden sm:inline shrink-0"

@@ -222,8 +222,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
                 <p className="font-semibold text-sm text-ink">{confirmPrompt.title}</p>
               </div>
               <p className="text-[11px] text-ink-muted leading-relaxed">
-                Thao tác này sẽ được băm nối chuỗi SHA-256 bất biến vào bảng{' '}
-                <code className="font-mono text-ink">audit_logs</code> dưới định danh{' '}
+                Thao tác này sẽ được lưu vĩnh viễn vào nhật ký kiểm toán dưới tài khoản{' '}
                 <strong className="font-mono text-ink">{adminUser.email}</strong>.
               </p>
               <div className="flex justify-end gap-2 pt-1">

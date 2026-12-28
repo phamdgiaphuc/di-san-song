@@ -4,6 +4,7 @@ import { aiChatStream, type AiChatCard, type AiChatMessage } from '../../api/cli
 import { useApp } from '../../context/AppContext';
 import { formatSlotDate, formatVND } from '../../utils/business';
 import { sanitizeAssistantText } from '../../utils/chatFormat';
+import { hasBookableOpenSlot, isSlotBookableNow } from '../../utils/workflow';
 
 const STORAGE_KEY = 'disansong_ai_chat_v1';
 
@@ -69,9 +70,17 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
   const [messages, setMessages] = useState<UiMessage[]>(() => loadSavedMessages());
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const endRef = useRef<HTMLDivElement | null>(null);
   const prevUserIdRef = useRef<string | null>(currentUser?.id || null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const now = new Date(nowMs);
 
   useEffect(() => {
     return () => {
@@ -329,48 +338,62 @@ export function ChatWidget({ onNavigate }: { onNavigate: (to: string) => void })
                       return m.content;
                     })()}
                   </div>
-                  {m.cards && m.cards.length > 0 && (
-                    <div className="mt-2 w-[88%] space-y-1.5">
-                      {m.cards.map((card) => {
-                        const tour = data.tours.find((t) => t.id === card.tour_id);
-                        if (!tour) return null;
-                        const slot = card.slot_id
-                          ? data.slots.find((s) => s.id === card.slot_id)
-                          : undefined;
-                        return (
-                          <button
-                            key={`${card.tour_id}-${card.slot_id || 'any'}`}
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              onNavigate(
-                                card.slot_id
-                                  ? `/tours/${card.tour_id}?slot=${encodeURIComponent(card.slot_id)}`
-                                  : `/tours/${card.tour_id}`
-                              );
-                            }}
-                            className="w-full text-left rounded-xl border border-border-warm bg-surface hover:border-accent p-2.5 transition-colors cursor-pointer shadow-2xs"
-                          >
-                            <p className="font-semibold text-xs text-ink line-clamp-1">{tour.title}</p>
-                            <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-ink-muted">{tour.craft}</span>
-                              <span className="font-mono font-bold text-accent">
-                                {formatVND(tour.pricePerPerson)}
-                              </span>
-                            </div>
-                            {slot && (
-                              <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-success-strong">
-                                <Calendar className="w-3 h-3" />
-                                <span>
-                                  {formatSlotDate(slot.date)} · {slot.startTime}
+                  {m.cards && m.cards.length > 0 && (() => {
+                    const visibleCards = m.cards.filter((card) => {
+                      const tour = data.tours.find((t) => t.id === card.tour_id);
+                      return Boolean(
+                        tour &&
+                          tour.isActive &&
+                          tour.status === 'published' &&
+                          hasBookableOpenSlot(tour.id, data.slots, now)
+                      );
+                    });
+                    if (visibleCards.length === 0) return null;
+                    return (
+                      <div className="mt-2 w-[88%] space-y-1.5">
+                        {visibleCards.map((card) => {
+                          const tour = data.tours.find((t) => t.id === card.tour_id);
+                          if (!tour) return null;
+                          const rawSlot = card.slot_id
+                            ? data.slots.find((s) => s.id === card.slot_id)
+                            : undefined;
+                          const slot =
+                            rawSlot && isSlotBookableNow(rawSlot, now) ? rawSlot : undefined;
+                          return (
+                            <button
+                              key={`${card.tour_id}-${slot?.id || 'any'}`}
+                              type="button"
+                              onClick={() => {
+                                setOpen(false);
+                                onNavigate(
+                                  slot
+                                    ? `/tours/${card.tour_id}?slot=${encodeURIComponent(slot.id)}`
+                                    : `/tours/${card.tour_id}`
+                                );
+                              }}
+                              className="w-full text-left rounded-xl border border-border-warm bg-surface hover:border-accent p-2.5 transition-colors cursor-pointer shadow-2xs"
+                            >
+                              <p className="font-semibold text-xs text-ink line-clamp-1">{tour.title}</p>
+                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-ink-muted">{tour.craft}</span>
+                                <span className="font-mono font-bold text-accent">
+                                  {formatVND(tour.pricePerPerson)}
                                 </span>
-                              </p>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                              </div>
+                              {slot && (
+                                <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-success-strong">
+                                  <Calendar className="w-3 h-3" />
+                                  <span>
+                                    {formatSlotDate(slot.date)} · {slot.startTime}
+                                  </span>
+                                </p>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               ))
             )}

@@ -139,7 +139,7 @@ export function AdminLoginPage() {
       return;
     }
     if (mfaPrompted && !/^\d{6}$/.test(mfaCode.trim())) {
-      setError('Vui lòng nhập mã xác thực 2 bước (MFA) gồm 6 chữ số.');
+      setError('Vui lòng nhập mã xác thực 2 bước gồm 6 chữ số.');
       return;
     }
     submittingRef.current = true;
@@ -190,7 +190,7 @@ export function AdminLoginPage() {
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-border text-[11px] font-medium text-ink-muted shadow-[var(--shadow-soft)]">
           <ShieldCheck className="w-3.5 h-3.5 text-moss shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Cổng quản trị tách biệt</span>
-          <span className="font-mono text-[10px] font-semibold text-ink">Zero-Trust</span>
+          <span className="font-mono text-[10px] font-semibold text-ink">Bảo mật</span>
         </div>
         <AdminThemeToggle />
       </header>
@@ -223,7 +223,7 @@ export function AdminLoginPage() {
                       Di Sản Sống
                     </p>
                     <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9FB899] truncate">
-                      Admin Console
+                      Cổng Quản Trị
                     </p>
                   </div>
                 </div>
@@ -231,7 +231,7 @@ export function AdminLoginPage() {
                 <h2 className="mt-8 font-sans font-semibold text-lg text-white leading-snug">
                   Kiểm soát vận hành, tài chính và an toàn dữ liệu.
                 </h2>
-                <p className="mt-2 text-xs text-[#B8AEA0] leading-relaxed">
+                <p className="mt-2 text-xs text-[#D5CCC0] leading-relaxed">
                   Mặt phẳng điều hành tách biệt dành cho Super Admin với xác thực nhiều lớp và nhật ký
                   bất biến.
                 </p>
@@ -239,22 +239,21 @@ export function AdminLoginPage() {
                 <ul className="mt-6 space-y-3 text-xs text-[#E5DDD0]">
                   <li className="flex items-start gap-2.5">
                     <ShieldCheck className="w-4 h-4 text-[#9FB899] shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Cổng quản trị tách biệt · Zero-Trust</span>
+                    <span>Cổng quản trị bảo mật tách biệt</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <KeyRound className="w-4 h-4 text-[#E0B96F] shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Bắt buộc MFA TOTP trước khi truy cập dữ liệu</span>
+                    <span>Bắt buộc xác thực 2 bước trước khi truy cập dữ liệu</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Link2 className="w-4 h-4 text-[#9FB899] shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Ghi nhật ký WORM SHA-256 nối chuỗi bất biến</span>
+                    <span>Ghi nhật ký hoạt động bảo mật, chống chỉnh sửa</span>
                   </li>
                 </ul>
               </div>
 
-              <div className="relative z-10 mt-8 pt-5 border-t border-white/10 text-[11px] text-[#A79D8F] leading-relaxed">
-                Mọi phiên truy cập đều được kiểm soát IP Allowlist, lưu phiên ngắn hạn và ghi nhật ký
-                băm nối chuỗi <span className="font-mono text-[#E5DDD0]">SHA-256</span>.
+              <div className="relative z-10 mt-8 pt-5 border-t border-white/10 text-[11px] text-[#CFC6B9] leading-relaxed">
+                Mọi phiên truy cập đều được kiểm soát chặt chẽ, tự động hết hạn và ghi nhật ký bảo mật chống chỉnh sửa.
               </div>
             </aside>
 
@@ -354,7 +353,7 @@ export function AdminLoginPage() {
                         Bước 2/2 · Xác thực 2 lớp
                       </span>
                       <span className="font-mono text-[10px] font-semibold text-ink-muted">
-                        TOTP · 6 chữ số
+                        Mã ứng dụng · 6 chữ số
                       </span>
                     </div>
                     <p className="text-[11px] text-ink-body leading-relaxed">
@@ -366,7 +365,7 @@ export function AdminLoginPage() {
                         htmlFor="admin-mfa-code"
                         className="block text-xs font-semibold text-ink-body mb-1.5"
                       >
-                        Mã xác thực 2 bước (TOTP 6 số)
+                        Mã xác thực 2 bước (6 chữ số)
                       </label>
                       <div className="relative">
                         <ShieldCheck
@@ -399,7 +398,7 @@ export function AdminLoginPage() {
                   <label
                     htmlFor="admin-remember-email"
                     className="inline-flex items-center gap-2 text-xs text-ink-body cursor-pointer select-none"
-                    title="Chỉ ghi nhớ email đăng nhập trên máy cục bộ. Token phiên không bao giờ lưu vào localStorage."
+                    title="Chỉ ghi nhớ email đăng nhập trên trình duyệt này."
                   >
                     <input
                       id="admin-remember-email"
@@ -410,7 +409,7 @@ export function AdminLoginPage() {
                     />
                     <span>Ghi nhớ đăng nhập</span>
                   </label>
-                  <span className="text-[11px] font-mono text-ink-muted">Single Session</span>
+                  <span className="text-[11px] font-mono text-ink-muted">Phiên đơn</span>
                 </div>
 
                 {error && (
@@ -443,9 +442,9 @@ export function AdminLoginPage() {
               <div className="mt-5 pt-4 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-moss shrink-0" aria-hidden="true" />
-                  IP Allowlist · Phiên ngắn hạn
+                  Kiểm soát truy cập · Phiên ngắn hạn
                 </span>
-                <span className="font-mono text-ink-body">SHA-256 WORM</span>
+                <span className="font-mono text-ink-body">Nhật ký bảo mật</span>
               </div>
             </section>
           </div>

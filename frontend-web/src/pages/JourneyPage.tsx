@@ -255,7 +255,7 @@ function downloadTicketFromQr(
 
       ctx.fillStyle = '#4A5D46';
       ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('Xuất trình mã QR ký số ES256 tại xưởng để check-in', width / 2, 724);
+      ctx.fillText('Xuất trình mã QR điện tử tại xưởng để check-in', width / 2, 724);
 
       const pngUrl = canvas.toDataURL('image/png');
       URL.revokeObjectURL(svgUrl);
@@ -354,7 +354,7 @@ export function JourneyPage({
       } else if (res.outcome === 'confirmed') {
         setFeedback({
           ok: true,
-          text: 'Thanh toán thành công! Vé QR Check-in ES256 đã được phát hành.',
+          text: 'Thanh toán thành công! Vé QR check-in đã được phát hành.',
         });
       } else if (res.outcome === 'late_payment') {
         setFeedback({
@@ -577,7 +577,7 @@ export function JourneyPage({
             Hành trình và vé QR
           </h1>
           <p className="mt-2 text-sm text-ink-muted max-w-2xl leading-relaxed">
-            Xuất trình mã QR ký số ES256 tại xưởng để check-in, theo dõi tiến độ nung/sơn thành
+            Xuất trình mã QR điện tử tại xưởng để check-in, theo dõi tiến độ nung/sơn thành
             phẩm và quản lý đổi lịch hoặc hủy đơn minh bạch (hủy trước giờ học ≥48h: hoàn 100%,
             24–48h: hoàn 50%, &lt;24h: hoàn 0%).
           </p>
@@ -842,7 +842,7 @@ export function JourneyPage({
                       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-border border-l-2 border-l-moss text-xs font-medium text-ink tabular-nums">
                         <Calendar className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span>
-                          {formatSlotDate(slot.date)} · <strong>{slot.startTime}</strong> (UTC+7)
+                          {formatSlotDate(slot.date)} · <strong>{slot.startTime}</strong> (Giờ VN)
                         </span>
                       </div>
                     )}
@@ -927,7 +927,7 @@ export function JourneyPage({
                       </div>
                       <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-moss">
                         <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                        QR ES256 · 1 LẦN
+                        VÉ QR · DÙNG 1 LẦN
                       </span>
                       <div className="mt-2.5 flex flex-col gap-1.5 w-full">
                         <button
@@ -964,7 +964,7 @@ export function JourneyPage({
                             <Copy className="w-3 h-3 text-ink-muted" />
                           )}
                           <span>
-                            {copiedCode === bk.checkinToken ? 'Đã chép token QR' : 'Chép mã vé QR'}
+                            {copiedCode === bk.checkinToken ? 'Đã chép mã vé QR' : 'Chép mã vé QR'}
                           </span>
                         </button>
                       </div>
@@ -1329,7 +1329,7 @@ export function JourneyPage({
               <div>
                 <dt className="text-ink-muted">Khung giờ</dt>
                 <dd className="mt-0.5 font-semibold text-ink tabular-nums">
-                  {detailMeta.slotLabel ? `${detailMeta.slotLabel} (UTC+7)` : '—'}
+                  {detailMeta.slotLabel ? `${detailMeta.slotLabel} (Giờ VN)` : '—'}
                 </dd>
               </div>
               <div>
@@ -1390,7 +1390,7 @@ export function JourneyPage({
             ? `Vé QR Check-in · ${zoomQrBooking.code}`
             : 'Vé QR Check-in tại xưởng'
         }
-        description="Xuất trình mã QR ký số ES256 tại xưởng để nghệ nhân điểm danh"
+        description="Xuất trình mã QR điện tử tại xưởng để nghệ nhân điểm danh"
         size="sm"
         footer={
           zoomQrBooking &&

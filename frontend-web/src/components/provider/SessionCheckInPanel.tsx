@@ -43,7 +43,7 @@ export function SessionCheckInPanel({
           Đoàn khách theo ca học (Quét vé QR &amp; Cấp ấn triện tại xưởng)
         </h2>
         <p className="text-xs text-ink-muted mt-0.5">
-          Gom danh sách khách theo từng khung giờ: quét vé QR ES256 khi khách đến và đóng dấu hoàn tất sau buổi học.
+          Gom danh sách khách theo từng khung giờ: quét vé QR khi khách đến và đóng dấu hoàn tất sau buổi học.
         </p>
       </div>
 

@@ -26,9 +26,9 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent hover:bg-accent-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
+    'bg-accent-solid hover:bg-accent-solid-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
   moss:
-    'bg-moss hover:bg-moss-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
+    'bg-moss-solid hover:bg-moss-solid-hover text-white shadow-[var(--shadow-soft)] border border-transparent',
   secondary:
     'bg-accent-soft hover:bg-accent-border/50 text-accent border border-accent-border/80',
   outline:
@@ -287,8 +287,8 @@ export function FilterTabs<T extends string>({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeClass =
     variant === 'moss'
-      ? 'bg-moss text-white border-moss shadow-xs ring-2 ring-moss/20'
-      : 'bg-accent text-white border-accent shadow-xs ring-2 ring-accent/20';
+      ? 'bg-moss-solid text-white border-moss-solid shadow-xs ring-2 ring-moss/20'
+      : 'bg-accent-solid text-white border-accent-solid shadow-xs ring-2 ring-accent/20';
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
@@ -313,7 +313,7 @@ export function FilterTabs<T extends string>({
       variant="strip"
       wheelToHorizontal
       className={className}
-      contentClassName="flex items-center gap-2 pb-1 px-0.5"
+      contentClassName="flex items-center gap-2 py-1 px-1"
     >
       {items.map((item, idx) => {
         const active = item.id === value;
@@ -332,7 +332,7 @@ export function FilterTabs<T extends string>({
               onChange(item.id);
               e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`scroll-mx-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? activeClass
                 : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'

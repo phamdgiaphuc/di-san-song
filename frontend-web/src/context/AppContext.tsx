@@ -412,7 +412,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!user || user.role !== 'customer') {
         return {
           ok: false as const,
-          error: 'Vui lòng đăng nhập tài khoản Khách (User) để đặt trải nghiệm.',
+          error: 'Vui lòng đăng nhập tài khoản Du khách để đặt trải nghiệm.',
         };
       }
       try {
@@ -561,7 +561,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!user || user.role !== 'provider' || !currentProviderRef.current) {
         return {
           ok: false,
-          message: 'Chỉ tài khoản Làng nghề (Provider) đã đăng nhập mới được check-in.',
+          message: 'Chỉ tài khoản Làng nghề đã đăng nhập mới được check-in.',
         };
       }
       try {
@@ -587,7 +587,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!user || user.role !== 'provider' || !currentProviderRef.current) {
         return {
           ok: false,
-          message: 'Chỉ tài khoản Làng nghề (Provider) mới có quyền hoàn tất & đóng dấu.',
+          message: 'Chỉ tài khoản Làng nghề mới có quyền hoàn tất & đóng dấu.',
         };
       }
       try {

@@ -46,8 +46,8 @@ const CONFIG_META: Record<string, ConfigMeta> = {
     max: 50,
   },
   hold_minutes: {
-    label: 'Thời gian giữ chỗ nguyên tử',
-    hint: 'Số phút khóa chỗ cho đơn pending trước khi tự động nhả suất.',
+    label: 'Thời gian giữ chỗ tự động',
+    hint: 'Số phút khóa chỗ cho đơn chờ thanh toán trước khi tự động nhả suất.',
     unit: 'phút',
     group: 'general',
     min: 1,
@@ -86,15 +86,15 @@ const CONFIG_META: Record<string, ConfigMeta> = {
     max: 720,
   },
   refund_large_threshold_vnd: {
-    label: 'Ngưỡng hoàn tiền lớn cần Dry-run HMAC',
-    hint: 'Khoản hoàn từ mức này trở lên bắt buộc chạy thử trước khi duyệt.',
+    label: 'Ngưỡng hoàn tiền lớn cần kiểm tra trước',
+    hint: 'Khoản hoàn từ mức này trở lên bắt buộc kiểm tra đối soát trước khi duyệt.',
     unit: 'VND',
     group: 'payment',
     min: 0,
     max: 10_000_000_000,
   },
   refund_preview_ttl_minutes: {
-    label: 'Hiệu lực token Dry-run hoàn tiền',
+    label: 'Thời hạn xác thực kiểm tra hoàn tiền',
     hint: 'Thời gian sống (phút) của mã xác thực xem trước trước khi hết hạn.',
     unit: 'phút',
     group: 'payment',
@@ -517,7 +517,7 @@ export function SystemConfigTab() {
                       Email thông báo &amp; Tích điểm
                     </h3>
                     <p className="text-[11px] text-ink-muted">
-                      Chỉ đọc — tuân thủ giới hạn Backend (G-10)
+                      Chỉ đọc — cấu hình cố định trên hệ thống
                     </p>
                   </div>
                 </div>
@@ -529,20 +529,19 @@ export function SystemConfigTab() {
               <div className="rounded-xl bg-cream/65 border border-border p-3.5 flex items-start gap-2.5 text-xs text-ink-body">
                 <Info className="w-4 h-4 text-gold shrink-0 mt-0.5" aria-hidden="true" />
                 <p className="leading-relaxed">
-                  Cấu hình SMTP email, mẫu thông báo và công thức điểm/huy hiệu Hộ chiếu di sản
-                  hiện được <strong>quản lý qua biến môi trường &amp; mã nguồn Backend</strong>.
-                  Không có API ghi trực tiếp từ trang Admin.
+                  Cấu hình máy chủ gửi email, mẫu thông báo và công thức điểm/huy hiệu Hộ chiếu di
+                  sản hiện được quản lý trực tiếp trên hệ thống và không chỉnh sửa tại trang này.
                 </p>
               </div>
 
               <div className="divide-y divide-border/70 text-xs">
                 <div className="py-2.5 flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-ink">Máy chủ gửi Email (SMTP / Outbox)</p>
-                    <p className="text-[11px] text-ink-muted">Kích hoạt qua biến môi trường server</p>
+                    <p className="font-semibold text-ink">Máy chủ gửi Email (tự động)</p>
+                    <p className="text-[11px] text-ink-muted">Kích hoạt qua biến môi trường máy chủ</p>
                   </div>
                   <span className="px-2 py-0.5 rounded-md bg-surface-muted font-mono text-[10px] text-ink-muted shrink-0">
-                    Backend env
+                    Cấu hình máy chủ
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between gap-3">
@@ -551,16 +550,16 @@ export function SystemConfigTab() {
                     <p className="text-[11px] text-ink-muted">1 ấn triện · 3 làng nghề · 5 ấn triện</p>
                   </div>
                   <span className="px-2 py-0.5 rounded-md bg-surface-muted font-mono text-[10px] text-ink-muted shrink-0">
-                    Backend code
+                    Cấu hình hệ thống
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between gap-3">
                   <div>
                     <p className="font-semibold text-ink">Trọng số xếp hạng hàng tuần</p>
-                    <p className="text-[11px] text-ink-muted">Tính toán qua tác vụ scheduler định kỳ</p>
+                    <p className="text-[11px] text-ink-muted">Tính toán tự động định kỳ hằng tuần</p>
                   </div>
                   <span className="px-2 py-0.5 rounded-md bg-surface-muted font-mono text-[10px] text-ink-muted shrink-0">
-                    Backend code
+                    Cấu hình hệ thống
                   </span>
                 </div>
               </div>
@@ -579,8 +578,7 @@ export function SystemConfigTab() {
                     Tích hợp thanh toán &amp; Chính sách hoàn tiền
                   </h3>
                   <p className="text-[11px] text-ink-muted">
-                    Ngưỡng Dry-run HMAC và bảng bậc hoàn tiền theo giờ hủy (
-                    <code className="font-mono">refund_policies</code>)
+                    Ngưỡng kiểm tra trước và bảng bậc hoàn tiền theo thời điểm hủy
                   </p>
                 </div>
               </div>

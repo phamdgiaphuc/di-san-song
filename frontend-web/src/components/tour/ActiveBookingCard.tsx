@@ -194,8 +194,8 @@ export function ActiveBookingCard({
           )}
 
           <p className="text-[11px] text-ink-body leading-relaxed">
-            Để đảm bảo an toàn, vé QR check-in chỉ được phát hành tự động sau khi cổng thanh
-            toán xác thực webhook chữ ký số (hoặc Super Admin đối soát).
+            Để đảm bảo an toàn, vé QR check-in chỉ được phát hành tự động sau khi giao dịch thanh
+            toán được xác nhận thành công.
           </p>
 
           {bookingSlotTier?.tier === 'non_refundable' && (
@@ -284,7 +284,7 @@ export function ActiveBookingCard({
           </div>
           <p className="font-mono text-xs text-ink-body inline-flex items-center justify-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-            <span>{activeBooking.code} · Ký số ES256 dùng 1 lần</span>
+            <span>{activeBooking.code} · Mã QR xác thực dùng 1 lần</span>
           </p>
           <div>
             <button

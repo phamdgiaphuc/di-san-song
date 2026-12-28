@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,7 +20,7 @@ import { apiFetch } from '../api/client';
 import { useApp } from '../context/AppContext';
 import type { CraftDeliveryStatus } from '../types/domain';
 import { formatVND } from '../utils/business';
-import { CRAFT_DELIVERY_LABELS } from '../utils/workflow';
+import { CRAFT_DELIVERY_LABELS, filterUserVisibleTours } from '../utils/workflow';
 import {
   CraftGlyph,
   CraftImage,
@@ -58,6 +58,13 @@ export function ProviderPublicPage({
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
+
   const isProviderRole = currentUser?.role === 'provider';
   const isOwnProvider = isProviderRole && currentProvider?.id === providerId;
 
@@ -71,10 +78,16 @@ export function ProviderPublicPage({
       ),
     [data.tours, providerId]
   );
+  const publishedWorkshopTours = useMemo(
+    () => allWorkshopTours.filter((t) => t.isActive && t.status === 'published'),
+    [allWorkshopTours]
+  );
   const providerTours = useMemo(
     () =>
-      allWorkshopTours.filter((t) => t.isActive && t.status === 'published'),
-    [allWorkshopTours]
+      isOwnProvider
+        ? publishedWorkshopTours
+        : filterUserVisibleTours(publishedWorkshopTours, data.slots, now),
+    [isOwnProvider, publishedWorkshopTours, data.slots, now]
   );
   const providerReviews = useMemo(
     () => data.reviews.filter((r) => r.providerId === providerId),
@@ -243,7 +256,9 @@ export function ProviderPublicPage({
     );
   }
 
-  const heroImageUrl = providerTours.find((t) => Boolean(t.imageUrl))?.imageUrl;
+  const heroImageUrl =
+    providerTours.find((t) => Boolean(t.imageUrl))?.imageUrl ||
+    publishedWorkshopTours.find((t) => Boolean(t.imageUrl))?.imageUrl;
   const craftSubtitle =
     SUBTITLE_BY_CRAFT[provider.craft] || 'Làng nghề thủ công Việt Nam';
 
@@ -615,8 +630,8 @@ export function ProviderPublicPage({
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-ink-muted tabular-nums">
-                        <span>Social {entry.socialScore.toFixed(1)}</span>
-                        <span>Exp {entry.experienceScore.toFixed(1)}</span>
+                        <span>Tương tác {entry.socialScore.toFixed(1)}</span>
+                        <span>Trải nghiệm {entry.experienceScore.toFixed(1)}</span>
                       </div>
                     </>
                   )}

@@ -171,7 +171,7 @@ export function SiteHeader({
                         : 'bg-accent-soft text-accent border-accent-border'
                     }`}
                   >
-                    {isProvider ? 'Provider' : 'Du khách'}
+                    {isProvider ? 'Làng nghề' : 'Du khách'}
                   </span>
                 )}
               </span>
@@ -207,7 +207,7 @@ export function SiteHeader({
                   }`}
                 >
                   <Store className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Provider</span>
+                  <span>Quản lý xưởng</span>
                 </a>
                 {currentProvider && (
                   <a
@@ -333,7 +333,7 @@ export function SiteHeader({
                       {currentUser.name}
                     </p>
                     <p className="text-[10px] text-ink-muted max-w-[96px] xl:max-w-[120px] truncate">
-                      {isProvider ? 'Nghệ nhân · Provider' : 'Du khách · User'}
+                      {isProvider ? 'Nghệ nhân · Làng nghề' : 'Du khách'}
                     </p>
                   </div>
                 </div>

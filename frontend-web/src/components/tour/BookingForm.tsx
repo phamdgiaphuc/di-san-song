@@ -127,7 +127,7 @@ export function BookingForm({
         <StepBadge
           step="01"
           title="Chọn suất"
-          subtitle="Chọn lịch suất phù hợp (Giờ Việt Nam UTC+7)"
+          subtitle="Chọn lịch suất phù hợp (Giờ Việt Nam)"
         />
         <div className="space-y-2 max-h-52 overflow-y-auto heritage-scroll pr-1">
           {slots.length === 0 ? (
