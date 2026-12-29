@@ -5,7 +5,7 @@ class TourAddonIn(BaseModel):
     id: str | None = None
     name: str = Field(max_length=120)
     price: int
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
 
 
 class CreateTourRequest(BaseModel):
@@ -15,11 +15,11 @@ class CreateTourRequest(BaseModel):
     price_per_person: int  # Strict > 0 VND; validated with Vietnamese AppError in service
     max_capacity: int
     description: str = Field(max_length=4000)
-    highlights: list[str] = Field(default_factory=list)
+    highlights: list[str] = Field(default_factory=list, max_length=20)
     image_url: str | None = None
     group_discount_min_guests: int | None = None
     group_discount_percent: int | None = None
-    addons: list[TourAddonIn] = Field(default_factory=list)
+    addons: list[TourAddonIn] = Field(default_factory=list, max_length=20)
     submit_for_review: bool = True
 
 
@@ -30,11 +30,11 @@ class UpdateTourRequest(BaseModel):
     price_per_person: int | None = None
     max_capacity: int | None = None
     description: str | None = Field(default=None, max_length=4000)
-    highlights: list[str] | None = None
+    highlights: list[str] | None = Field(default=None, max_length=20)
     image_url: str | None = None
     group_discount_min_guests: int | None = None
     group_discount_percent: int | None = None
-    addons: list[TourAddonIn] | None = None
+    addons: list[TourAddonIn] | None = Field(default=None, max_length=20)
     submit_for_review: bool = False
 
 

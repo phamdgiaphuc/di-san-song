@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { computeProviderDashboardMetrics } from '../utils/business';
+import { isBookingActionableNow } from '../utils/workflow';
 import { LotusLogoIcon } from '../components/HeritageVisuals';
 import { ProviderOverviewTab } from '../components/provider/ProviderOverviewTab';
 import { ProviderBookingsTab } from '../components/provider/ProviderBookingsTab';
@@ -65,6 +66,12 @@ export function ProviderDashboardPage({
   });
   const desktopTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const mobileTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -97,8 +104,16 @@ export function ProviderDashboardPage({
     currentProvider.commissionRate
   );
 
-  const actionableBookingsCount = providerBookings.filter(
-    (b) => b.status === 'confirmed' || b.status === 'checked_in'
+  const nowDate = new Date(nowMs);
+  const providerTourMap = new Map(providerTours.map((t) => [t.id, t]));
+  const providerSlotMap = new Map(providerSlots.map((s) => [s.id, s]));
+  const actionableBookingsCount = providerBookings.filter((b) =>
+    isBookingActionableNow(
+      b,
+      providerSlotMap.get(b.slotId),
+      providerTourMap.get(b.tourId),
+      nowDate
+    )
   ).length;
   const unrepliedReviewsCount = providerReviews.filter((r) => !r.providerReply).length;
 
@@ -512,7 +527,7 @@ export function ProviderDashboardPage({
                         className="inline-flex items-center gap-1.5 px-3 min-h-9 py-1 rounded-full bg-surface border border-border hover:border-accent text-[11px] font-semibold text-ink transition-colors cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                        <span>{actionableBookingsCount} đơn chờ check-in / xác nhận</span>
+                        <span>{actionableBookingsCount} đơn cần check-in / đóng dấu</span>
                       </button>
                     )}
                     {unrepliedReviewsCount > 0 && (
@@ -553,6 +568,7 @@ export function ProviderDashboardPage({
                 bookings={providerBookings}
                 tours={providerTours}
                 slots={providerSlots}
+                nowDate={nowDate}
               />
             )}
             {activeTab === 'tours' && (

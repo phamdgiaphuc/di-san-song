@@ -55,8 +55,11 @@ export function LeaderboardPage({
     const nowMs = Date.now();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
-    // Combine real providers + reviews + leaderboard metrics deterministically
-    const computed: LeaderboardEntry[] = data.providers.map((provider) => {
+    // Combine real approved providers + reviews + leaderboard metrics deterministically (no double-counting)
+    const approvedProviders = data.providers.filter(
+      (provider) => provider.verificationStatus === 'approved'
+    );
+    const computed: LeaderboardEntry[] = approvedProviders.map((provider) => {
       const base = weeklyByProvider.get(provider.id);
       const allRevs = data.reviews.filter((r) => r.providerId === provider.id);
       const recentRevs = allRevs.filter((r) => {
@@ -79,16 +82,16 @@ export function LeaderboardPage({
       const expBase = base?.experienceScore ?? provider.experienceScore ?? 0;
       const completed = base?.completedBookings ?? 0;
 
-      // Deterministic projection from real available fields (no fake randomness)
+      // Deterministic score derived once from real available fields (no double-counting)
       const socialScore =
         period === 'monthly'
-          ? Number((socialBase * 1.0 + reviewCount * 2.5).toFixed(1))
-          : Number((provider.communityScore * 1.15 + socialBase * 0.85 + allRevs.length * 3).toFixed(1));
+          ? Number((socialBase + recentRevs.length * 1.5).toFixed(1))
+          : Number((socialBase + allRevs.length * 1.5).toFixed(1));
 
       const experienceScore =
         period === 'monthly'
-          ? Number((expBase + avgRating * 4 + completed * 1.2).toFixed(1))
-          : Number((provider.experienceScore + expBase * 0.6 + avgRating * 5 + completed * 2).toFixed(1));
+          ? Number(expBase.toFixed(1))
+          : Number((expBase + avgRating * 2 + completed).toFixed(1));
 
       const weeklyScore = Number((0.4 * socialScore + 0.6 * experienceScore).toFixed(1));
 
@@ -99,7 +102,7 @@ export function LeaderboardPage({
         experienceScore,
         weeklyScore,
         avgRating,
-        reviewCount: period === 'monthly' ? recentRevs.length || base?.reviewCount || 0 : allRevs.length,
+        reviewCount: period === 'monthly' ? recentRevs.length || base?.reviewCount || 0 : allRevs.length || base?.reviewCount || 0,
         completedBookings: completed,
         antiCheatFlags: base?.antiCheatFlags ?? [],
       };

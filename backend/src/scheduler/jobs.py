@@ -1,10 +1,13 @@
 import logging
+import threading
 import uuid
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import case, delete, exists, insert, select, update
+from sqlalchemy import case, delete, exists, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from src.ai.search import refresh_tour_embeddings
@@ -26,6 +29,46 @@ from src.tour.models import TourSession
 from src.tour.service import _expire_cached_session, release_seats
 
 logger = logging.getLogger(__name__)
+MIN_UNPAID_BOOKING_CLEANUP_HOURS = 24
+JOBS_ADVISORY_LOCK_KEY = 918273645
+_JOBS_THREAD_LOCK = threading.Lock()
+
+
+@contextmanager
+def try_advisory_job_lock(
+    eng: Any, *, lock_key: int = JOBS_ADVISORY_LOCK_KEY
+) -> Iterator[bool]:
+    """Acquire an in-process lock plus a dedicated Postgres advisory lock connection.
+
+    Holding pg_try_advisory_xact_lock on a dedicated connection's transaction keeps the lock alive
+    across intermediate db.commit() calls on the caller's work session, while auto-releasing safely
+    on PgBouncer transaction pooling when the context exits.
+    """
+    if not _JOBS_THREAD_LOCK.acquire(blocking=False):
+        yield False
+        return
+    try:
+        if eng is not None and eng.dialect.name == "postgresql":
+            with eng.connect() as lock_conn:
+                with lock_conn.begin():
+                    try:
+                        lock_conn.exec_driver_sql(
+                            "SET LOCAL idle_in_transaction_session_timeout = '300s'"
+                        )
+                    except Exception:
+                        pass
+                    acquired = lock_conn.execute(
+                        text("SELECT pg_try_advisory_xact_lock(:k)"),
+                        {"k": lock_key},
+                    ).scalar()
+                    if not acquired:
+                        yield False
+                        return
+                    yield True
+                    return
+        yield True
+    finally:
+        _JOBS_THREAD_LOCK.release()
 
 
 def expire_booking_if_past_hold(db: Session, booking: Booking) -> bool:
@@ -196,9 +239,12 @@ def cleanup_stale_unpaid_bookings(
     has a review, or has a passport stamp. Uses set-based SQL to avoid N+1 & CCCD decryption.
     """
     retention_hours = (
-        int(get_config_value(db, "unpaid_booking_cleanup_hours", 24))
+        max(
+            MIN_UNPAID_BOOKING_CLEANUP_HOURS,
+            int(get_config_value(db, "unpaid_booking_cleanup_hours", MIN_UNPAID_BOOKING_CLEANUP_HOURS)),
+        )
         if older_than_hours is None
-        else max(0, int(older_than_hours))
+        else max(MIN_UNPAID_BOOKING_CLEANUP_HOURS, int(older_than_hours))
     )
     cutoff = utc_now() - timedelta(hours=retention_hours)
     rows = db.execute(
@@ -208,6 +254,7 @@ def cleanup_stale_unpaid_bookings(
             Booking.paid_at.is_(None),
             Booking.refund_amount == 0,
             Booking.updated_at <= cutoff,
+            Booking.hold_expires_at <= cutoff,
             ~exists(
                 select(1).where(
                     Payment.booking_id == Booking.id,

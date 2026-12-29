@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.auth.models import User
 from src.common.errors import AppError
-from src.common.time_utils import to_utc_iso, utc_now
+from src.common.time_utils import ensure_utc, to_utc_iso, utc_now
 
 from .models import Category, Provider, Tour, TourRevision, TourSession, ensure_tour_schema
 
@@ -251,6 +251,7 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> None:
     if guests <= 0:
         raise AppError(422, "VALIDATION_ERROR", "Số khách phải lớn hơn 0.")
 
+    now_ts = utc_now()
     new_booked = TourSession.booked_count + guests
     stmt = (
         update(TourSession)
@@ -258,6 +259,7 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> None:
             TourSession.id == session_id,
             TourSession.status == "open",
             TourSession.is_locked.is_(False),
+            TourSession.start_at > now_ts,
             (TourSession.capacity - TourSession.booked_count) >= guests,
         )
         .values(
@@ -266,7 +268,7 @@ def reserve_seats(db: Session, session_id: str, guests: int) -> None:
                 (new_booked >= TourSession.capacity, "full"),
                 else_=TourSession.status,
             ),
-            updated_at=utc_now(),
+            updated_at=now_ts,
         )
         .execution_options(synchronize_session=False, skip_catalog_invalidation=True)
     )
@@ -523,8 +525,9 @@ def _collect_tour_changes(body: Any) -> dict[str, Any]:
         changes["highlights"] = [h.strip() for h in body.highlights if h.strip()]
     if body.image_url is not None:
         changes["image_url"] = _validate_image_url(body.image_url)
-    if body.group_discount_min_guests is not None or body.group_discount_percent is not None:
+    if body.group_discount_min_guests is not None:
         changes["group_discount_min_guests"] = body.group_discount_min_guests
+    if body.group_discount_percent is not None:
         changes["group_discount_percent"] = body.group_discount_percent
     if body.addons is not None:
         changes["addons"] = [
@@ -544,6 +547,34 @@ def apply_tour_changes(db: Session, tour: Tour, changes: dict[str, Any]) -> None
         setattr(tour, field, value)
     if "craft" in changes:
         tour.category_id = _ensure_category(db, changes["craft"])
+    if "duration_minutes" in changes and changes["duration_minutes"] is not None:
+        from src.booking.models import Booking
+
+        now = utc_now()
+        new_dur = timedelta(minutes=max(1, int(changes["duration_minutes"])))
+        future_sessions = (
+            db.query(TourSession)
+            .filter(
+                TourSession.tour_id == tour.id,
+                TourSession.status.in_(["open", "full"]),
+                TourSession.start_at > now,
+            )
+            .all()
+        )
+        for sess in future_sessions:
+            sess_start = ensure_utc(sess.start_at)
+            new_end = sess_start + new_dur
+            sess.end_at = new_end
+            for bk in (
+                db.query(Booking)
+                .filter(
+                    Booking.session_id == sess.id,
+                    Booking.status.in_(["pending", "confirmed"]),
+                )
+                .all()
+            ):
+                if bk.slot_start_at is None or ensure_utc(bk.slot_start_at) == sess_start:
+                    bk.slot_end_at = new_end
 
 
 def assert_tour_max_capacity_allows_open_slots(

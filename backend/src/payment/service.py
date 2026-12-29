@@ -78,7 +78,7 @@ def _is_large_refund(db: Session, amount: int) -> bool:
     # Architecture / State-machines §5 (D22): fail closed if threshold unset
     if threshold is None:
         return True
-    return amount > threshold
+    return amount >= threshold
 
 
 def create_cancellation_refunds_for_booking(

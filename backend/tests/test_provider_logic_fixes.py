@@ -149,7 +149,7 @@ def test_completed_booked_slot_allows_capacity_edit_clamped_and_reschedule_reset
     assert updated["is_locked"] is False
 
 
-def test_rescheduled_completed_slot_preserves_booking_snapshot_and_allows_stamping_only(test_env):
+def test_rescheduled_completed_slot_preserves_booking_snapshot_and_blocks_post_end_complete(test_env):
     pub = test_env["public"]
     prov = _provider(test_env, pub)
     cust1 = _customer(pub, "0901234567")
@@ -207,9 +207,10 @@ def test_rescheduled_completed_slot_preserves_booking_snapshot_and_allows_stampi
     assert by_id[bk2["id"]]["slot_date"] == orig_date
     assert by_id[bk2["id"]]["slot_start_time"] == orig_time
 
-    # Provider can still complete & stamp the checked_in guest from the completed cycle
+    # Post-end booking from the completed cycle cannot be stamped manually outside its operating window
     comp = pub.post(f"/api/v1/provider/bookings/{bk1['id']}/complete", headers=prov, json={})
-    assert comp.status_code == 200, comp.text
+    assert comp.status_code == 409, comp.text
+    assert comp.json()["code"] == "COMPLETE_WINDOW"
 
     # Historical confirmed guest from the ended cycle cannot cancel or reschedule against the new slot
     assert pub.post(f"/api/v1/bookings/{bk2['id']}/cancel", headers=cust2).status_code == 409

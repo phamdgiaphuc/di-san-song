@@ -4,6 +4,7 @@ import {
   type AiStatus,
   aiStatus as fetchAiStatus,
   apiFetch,
+  broadcastSessionInvalidated,
   clearStoredTokens,
   getStoredTokens,
   setOnAuthInvalidated,
@@ -39,6 +40,42 @@ import type {
 const AppContext = createContext<AppContextValue | null>(null);
 const FOCUS_STALE_MS = 60_000;
 const AUTH_FOCUS_CHECK_MS = 5_000;
+const BOOKINGS_PAGE_SIZE = 200;
+const BOOKINGS_MAX_PAGES = 10;
+
+function clearAiChatHistory() {
+  try {
+    sessionStorage.removeItem('disansong_ai_chat_v1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function fetchAllBookings(
+  endpoint: string,
+  ignore403 = false
+): Promise<any[]> {
+  const all: any[] = [];
+  for (let page = 0; page < BOOKINGS_MAX_PAGES; page += 1) {
+    const offset = page * BOOKINGS_PAGE_SIZE;
+    let res: any;
+    try {
+      res = await apiFetch(`${endpoint}?limit=${BOOKINGS_PAGE_SIZE}&offset=${offset}`);
+    } catch (err) {
+      if (ignore403 && err instanceof ApiError && err.status === 403) {
+        return all;
+      }
+      throw err;
+    }
+    const batch = Array.isArray(res?.bookings) ? res.bookings : [];
+    all.push(...batch);
+    const total = typeof res?.total === 'number' ? res.total : null;
+    if (batch.length === 0 || (total !== null ? all.length >= total : batch.length < BOOKINGS_PAGE_SIZE)) {
+      break;
+    }
+  }
+  return all;
+}
 
 async function fetchPublicBootstrap(fresh: boolean) {
   const suffix = fresh ? '?fresh=1' : '';
@@ -113,27 +150,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let overlay: ProviderOverlay | null = null;
 
       if (user?.role === 'customer') {
-        const [bkRes, ppRes] = await Promise.all([
-          apiFetch('/api/v1/bookings/me'),
+        const [bkRows, ppRes] = await Promise.all([
+          fetchAllBookings('/api/v1/bookings/me'),
           apiFetch('/api/v1/passport/me'),
         ]);
-        bookings = (bkRes.bookings || []).map(mapBooking);
+        bookings = bkRows.map(mapBooking);
         passport = mapPassportSummary(ppRes);
       } else if (user?.role === 'provider') {
         // /provider/bookings returns 403 until approved; fetch in parallel and ignore 403.
-        const [provMeRes, provBkRes] = await Promise.all([
+        const [provMeRes, provBkRows] = await Promise.all([
           apiFetch('/api/v1/provider/me'),
-          apiFetch('/api/v1/provider/bookings').catch((err) => {
-            if (err instanceof ApiError && err.status === 403) {
-              return { bookings: [] };
-            }
-            throw err;
-          }),
+          fetchAllBookings('/api/v1/provider/bookings', true),
         ]);
         const verifiedBookings =
-          provMeRes.provider.verification_status === 'approved'
-            ? provBkRes.bookings || []
-            : [];
+          provMeRes.provider.verification_status === 'approved' ? provBkRows : [];
         myProvider = mapProvider(provMeRes.provider);
         overlay = {
           provider: myProvider,
@@ -231,8 +261,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
               setCurrentUser(user);
               if (user.role === 'customer') {
-                const [bkRes, ppRes] = await Promise.all([
-                  apiFetch('/api/v1/bookings/me'),
+                const [bkRows, ppRes] = await Promise.all([
+                  fetchAllBookings('/api/v1/bookings/me'),
                   apiFetch('/api/v1/passport/me'),
                 ]);
                 if (!isCurrent()) return;
@@ -240,24 +270,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 setCurrentProvider(null);
                 setData((prev) => ({
                   ...prev,
-                  bookings: (bkRes.bookings || []).map(mapBooking),
+                  bookings: bkRows.map(mapBooking),
                   passport: mapPassportSummary(ppRes),
                 }));
               } else if (user.role === 'provider') {
-                const [provMeRes, provBkRes] = await Promise.all([
+                const [provMeRes, provBkRows] = await Promise.all([
                   apiFetch('/api/v1/provider/me'),
-                  apiFetch('/api/v1/provider/bookings').catch((err) => {
-                    if (err instanceof ApiError && err.status === 403) {
-                      return { bookings: [] };
-                    }
-                    throw err;
-                  }),
+                  fetchAllBookings('/api/v1/provider/bookings', true),
                 ]);
                 if (!isCurrent()) return;
                 const verifiedBookings =
-                  provMeRes.provider.verification_status === 'approved'
-                    ? provBkRes.bookings || []
-                    : [];
+                  provMeRes.provider.verification_status === 'approved' ? provBkRows : [];
                 const overlay: ProviderOverlay = {
                   provider: mapProvider(provMeRes.provider),
                   tours: (provMeRes.tours || []).map(mapTour),
@@ -296,19 +319,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadProviderOverlay = useCallback(async () => {
-    const [provMeRes, provBkRes] = await Promise.all([
+    const [provMeRes, provBkRows] = await Promise.all([
       apiFetch('/api/v1/provider/me'),
-      apiFetch('/api/v1/provider/bookings').catch((err) => {
-        if (err instanceof ApiError && err.status === 403) {
-          return { bookings: [] };
-        }
-        throw err;
-      }),
+      fetchAllBookings('/api/v1/provider/bookings', true),
     ]);
     const verifiedBookings =
-      provMeRes.provider.verification_status === 'approved'
-        ? provBkRes.bookings || []
-        : [];
+      provMeRes.provider.verification_status === 'approved' ? provBkRows : [];
     const overlay: ProviderOverlay = {
       provider: mapProvider(provMeRes.provider),
       tours: (provMeRes.tours || []).map(mapTour),
@@ -323,11 +339,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshUserDataOnly = useCallback(async (user: User | null) => {
     if (!user) return;
     if (user.role === 'customer') {
-      const [bkRes, ppRes] = await Promise.all([
-        apiFetch('/api/v1/bookings/me'),
+      const [bkRows, ppRes] = await Promise.all([
+        fetchAllBookings('/api/v1/bookings/me'),
         apiFetch('/api/v1/passport/me'),
       ]);
-      const bookings = (bkRes.bookings || []).map(mapBooking);
+      const bookings = bkRows.map(mapBooking);
       const passport = mapPassportSummary(ppRes);
       setData((prev) => ({ ...prev, bookings, passport }));
     } else if (user.role === 'provider') {
@@ -356,6 +372,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setOnAuthInvalidated(() => {
       const wasProvider = currentUserRef.current?.role === 'provider';
+      clearAiChatHistory();
       providerOverlayRef.current = null;
       setCurrentUser(null);
       setCurrentProvider(null);
@@ -398,15 +415,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (phoneOrEmail: string, password: string) => {
       try {
+        const prevTokens = getStoredTokens();
+        const prevWasProvider = currentUserRef.current?.role === 'provider';
         const res = await apiFetch('/api/v1/auth/login', {
           method: 'POST',
           skipAuth: true,
           body: JSON.stringify({ identifier: phoneOrEmail, password }),
         });
+        if (prevTokens.accessToken) {
+          void fetch('/api/v1/auth/logout', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${prevTokens.accessToken}` },
+          }).catch(() => undefined);
+        }
+        clearAiChatHistory();
+        providerOverlayRef.current = null;
+        setCurrentProvider(null);
         storeTokens(res.access_token, res.refresh_token);
         const user = mapUser(res.user);
         setCurrentUser(user);
-        if (lastFetchedAtRef.current === 0) {
+        if (lastFetchedAtRef.current === 0 || prevWasProvider) {
           await loadForUser(user, { fresh: false });
         } else if (user.role === 'provider') {
           await loadProviderOverlay();
@@ -425,6 +453,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload) => {
       try {
+        const prevTokens = getStoredTokens();
+        const prevWasProvider = currentUserRef.current?.role === 'provider';
         const res = await apiFetch('/api/v1/auth/register', {
           method: 'POST',
           skipAuth: true,
@@ -440,10 +470,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             artisan_name: payload.artisanName?.trim() || undefined,
           }),
         });
+        if (prevTokens.accessToken) {
+          void fetch('/api/v1/auth/logout', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${prevTokens.accessToken}` },
+          }).catch(() => undefined);
+        }
+        clearAiChatHistory();
+        providerOverlayRef.current = null;
+        setCurrentProvider(null);
         storeTokens(res.access_token, res.refresh_token);
         const user = mapUser(res.user);
         setCurrentUser(user);
-        if (lastFetchedAtRef.current === 0) {
+        if (lastFetchedAtRef.current === 0 || prevWasProvider) {
           await loadForUser(user, { fresh: false });
         } else if (user.role === 'provider') {
           await loadProviderOverlay();
@@ -461,17 +500,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     const wasProvider = currentUserRef.current?.role === 'provider';
+    const prevRefresh = getStoredTokens().refreshToken;
     try {
       await apiFetch('/api/v1/auth/logout', { method: 'POST' });
     } catch {
       // ignore network error on logout
     }
     clearStoredTokens();
-    try {
-      sessionStorage.removeItem('disansong_ai_chat_v1');
-    } catch {
-      // ignore
-    }
+    broadcastSessionInvalidated(prevRefresh);
+    clearAiChatHistory();
     providerOverlayRef.current = null;
     setCurrentUser(null);
     setCurrentProvider(null);

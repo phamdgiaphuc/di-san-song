@@ -183,11 +183,11 @@ export function canUserRescheduleOrCancel(
     if (holdExpired) {
       return {
         canReschedule: false,
-        canCancel: true,
-        isFreeWindow: true,
+        canCancel: false,
+        isFreeWindow: false,
         refundPercent: 0,
         hoursUntilSlot: 0,
-        policyNote: 'Đơn đã hết hạn giữ chỗ 15 phút: không thể đổi suất, bạn có thể hủy để đặt lại.',
+        policyNote: 'Đơn đã hết hạn giữ chỗ 15 phút và tự động khóa thao tác. Vui lòng chọn lại suất để đặt mới.',
       };
     }
     const canReschedule = rescheduleCount < maxReschedules;
@@ -424,6 +424,7 @@ export function computeProviderCashflow(
       b.status === 'completed' ||
       b.status === 'no_show' ||
       b.status === 'cancelled' ||
+      b.status === 'expired' ||
       b.status === 'refunded'
     ) {
       releasableGross += retained;
@@ -556,6 +557,10 @@ export function resolveBookingSlotSnapshot(
   liveSlot?: TourSlot
 ): TourSlot | undefined {
   if (booking.slotDate && booking.slotStartTime) {
+    const liveMatchesSnapshot =
+      Boolean(liveSlot) &&
+      liveSlot!.date === booking.slotDate &&
+      liveSlot!.startTime === booking.slotStartTime;
     return {
       ...(liveSlot || {
         id: booking.slotId,
@@ -565,8 +570,8 @@ export function resolveBookingSlotSnapshot(
       }),
       date: booking.slotDate,
       startTime: booking.slotStartTime,
-      startAt: booking.slotStartAt || liveSlot?.startAt,
-      endAt: booking.slotEndAt || liveSlot?.endAt,
+      startAt: booking.slotStartAt || (liveMatchesSnapshot ? liveSlot?.startAt : undefined),
+      endAt: booking.slotEndAt || (liveMatchesSnapshot ? liveSlot?.endAt : undefined),
     };
   }
   return liveSlot;
@@ -797,6 +802,84 @@ export function isSlotCompleted(
 ): boolean {
   if (slot.status === 'cancelled') return false;
   return slot.bookedSeats > 0 && isSlotEnded(slot, now, durationMinutes);
+}
+
+export type SlotOperatingPhase = 'upcoming' | 'active' | 'ended' | 'unknown';
+
+export function getSlotOperatingPhase(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime'> | undefined,
+  now: Date = new Date(),
+  durationMinutes = 120
+): SlotOperatingPhase {
+  if (!slot) return 'unknown';
+  const startMs = parseSlotStartDate(slot).getTime();
+  const endMs = parseSlotEndDate(slot, durationMinutes).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return 'unknown';
+  const nowMs = now.getTime();
+  if (nowMs < startMs) return 'upcoming';
+  if (nowMs > endMs) return 'ended';
+  return 'active';
+}
+
+export function isSlotInOperatingWindow(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime'> | undefined,
+  now: Date = new Date(),
+  durationMinutes = 120
+): boolean {
+  return getSlotOperatingPhase(slot, now, durationMinutes) === 'active';
+}
+
+export function getBookingOperatingPhase(
+  booking: Pick<
+    Booking,
+    'slotId' | 'tourId' | 'guests' | 'slotDate' | 'slotStartTime' | 'slotStartAt' | 'slotEndAt'
+  >,
+  liveSlot?: TourSlot,
+  tour?: Pick<Tour, 'durationMinutes'>,
+  now: Date = new Date()
+): SlotOperatingPhase {
+  const resolved = resolveBookingSlotSnapshot(booking, liveSlot);
+  const durationMinutes = tour?.durationMinutes ?? 120;
+  return getSlotOperatingPhase(resolved, now, durationMinutes);
+}
+
+export function isBookingActionableNow(
+  booking: Booking,
+  liveSlot?: TourSlot,
+  tour?: Pick<Tour, 'durationMinutes'>,
+  now: Date = new Date()
+): boolean {
+  if (booking.status !== 'confirmed' && booking.status !== 'checked_in') {
+    return false;
+  }
+  return getBookingOperatingPhase(booking, liveSlot, tour, now) === 'active';
+}
+
+export function formatSlotOperatingTimeRange(
+  slot: Pick<TourSlot, 'startAt' | 'endAt' | 'date' | 'startTime'>,
+  durationMinutes = 120
+): string {
+  const endDate = parseSlotEndDate(slot, durationMinutes);
+  if (Number.isNaN(endDate.getTime())) return slot.startTime;
+  return `${slot.startTime}–${formatVnDateTimeParts(endDate).startTime}`;
+}
+
+export type ParsedCheckInInput =
+  | { kind: 'token'; token: string }
+  | { kind: 'code'; code: string }
+  | { kind: 'invalid' };
+
+export function parseCheckInInput(raw: string): ParsedCheckInInput {
+  const trimmed = raw.trim();
+  if (!trimmed) return { kind: 'invalid' };
+  const parts = trimmed.split('.');
+  if (parts.length === 3 && parts.every((part) => part.length > 0)) {
+    return { kind: 'token', token: trimmed };
+  }
+  if (/^DSS-[A-Z0-9]{4,16}$/i.test(trimmed)) {
+    return { kind: 'code', code: trimmed.toUpperCase() };
+  }
+  return { kind: 'invalid' };
 }
 
 export function canProviderEditExpiredSlot(

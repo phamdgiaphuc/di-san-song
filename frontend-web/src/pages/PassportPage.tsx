@@ -78,8 +78,9 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
   const collectedCraftSet = new Set(stamps.map((s) => s.craft));
   const uncollectedCrafts = CRAFT_CATEGORIES.filter((c) => !collectedCraftSet.has(c));
 
-  const nextTarget = totalStamps < 1 ? 1 : totalStamps < 5 ? 5 : 12;
+  const nextTarget = totalStamps < 1 ? 1 : totalStamps < 5 ? 5 : 20;
   const progressPct = Math.min(100, Math.round((totalStamps / nextTarget) * 100));
+  const usedVoucherSet = new Set(passport?.usedVouchers || []);
 
   // Client-mapped tier badge & illustrative points per docs/UI_GAPS.md (G-05)
   const subTier = getClientSubTier(passport?.level, totalStamps);
@@ -273,9 +274,11 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                 />
               </div>
               <p className="text-[11px] text-ink-muted">
-                {totalStamps >= 5
-                  ? 'Đã đạt cấp Đại sứ Di sản'
-                  : `Còn ${Math.max(0, nextTarget - totalStamps)} ấn để lên mốc`}
+                {totalStamps >= 20
+                  ? 'Đã đạt cấp Huyền thoại Di sản'
+                  : totalStamps >= 5
+                    ? `Đã đạt cấp Đại sứ Di sản · Còn ${20 - totalStamps} ấn lên Huyền thoại`
+                    : `Còn ${Math.max(0, nextTarget - totalStamps)} ấn để lên mốc`}
               </p>
             </div>
           </dl>
@@ -489,35 +492,44 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                     />
                   </div>
 
-                  {b.rewardCode ? (
+                  {b.rewardCode ? (() => {
+                    const isUsed = Boolean(b.rewardUsed || usedVoucherSet.has(b.rewardCode!));
+                    return (
                     <div
                       className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${
-                        b.unlocked
-                          ? 'bg-gold-soft border-gold-border'
-                          : 'bg-surface border-border'
+                        isUsed
+                          ? 'bg-surface border-border opacity-75'
+                          : b.unlocked
+                            ? 'bg-gold-soft border-gold-border'
+                            : 'bg-surface border-border'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-gold">
                         <Tag className="w-3.5 h-3.5" />
                         {b.rewardCode}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => copyVoucher(b.rewardCode!)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface text-ink text-[11px] font-semibold hover:text-accent cursor-pointer border border-border transition-colors"
-                      >
-                        {copiedCode === b.rewardCode ? (
-                          <>
-                            <Check className="w-3 h-3 text-success" /> Đã chép
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" /> Sao chép
-                          </>
-                        )}
-                      </button>
+                      {isUsed ? (
+                        <StatusBadge tone="neutral">Đã sử dụng</StatusBadge>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => copyVoucher(b.rewardCode!)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface text-ink text-[11px] font-semibold hover:text-accent cursor-pointer border border-border transition-colors"
+                        >
+                          {copiedCode === b.rewardCode ? (
+                            <>
+                              <Check className="w-3 h-3 text-success" /> Đã chép
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> Sao chép
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
-                  ) : (
+                    );
+                  })() : (
                     <p className="text-[11px] text-ink-muted italic">
                       {b.unlocked
                         ? 'Huy hiệu danh dự đầu đời trong sổ hộ chiếu'

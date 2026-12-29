@@ -85,23 +85,32 @@ def test_checkin_only_inside_window(test_env):
     qr_tok = _checkin_token(pub, "bk-101")
     far = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
     assert far.status_code == 409 and far.json()["code"] == "CHECKIN_WINDOW"
-    _set_slot_times(test_env, "slot-1", start_delta_min=30)  # starts in 30 min: inside the 60-min early window
+    _set_slot_times(test_env, "slot-1", start_delta_min=30)  # 30 min early: outside operating window
+    early = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
+    assert early.status_code == 409 and early.json()["code"] == "CHECKIN_WINDOW"
+    _set_slot_times(test_env, "slot-1", start_delta_min=-30, duration_min=120)  # inside [start_at, end_at]
     assert pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok}).status_code == 200
 
 
-def test_checkin_rejected_long_after_session_end(test_env):
+def test_checkin_rejected_after_session_end(test_env):
     pub, prov = test_env["public"], _provider(test_env, test_env["public"])
-    _set_slot_times(test_env, "slot-1", start_delta_min=-600, duration_min=120)  # ended 8h ago
     qr_tok = _checkin_token(pub, "bk-101")
+    _set_slot_times(test_env, "slot-1", start_delta_min=-125, duration_min=120)  # ended 5m ago
+    just_ended = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
+    assert just_ended.status_code == 409 and just_ended.json()["code"] == "CHECKIN_WINDOW"
+    _set_slot_times(test_env, "slot-1", start_delta_min=-600, duration_min=120)  # ended 8h ago
     res = pub.post("/api/v1/provider/checkin", headers=prov, json={"token": qr_tok})
     assert res.status_code == 409 and res.json()["code"] == "CHECKIN_WINDOW"
 
 
-def test_complete_not_allowed_before_session_start(test_env):
+def test_complete_only_inside_operating_window(test_env):
     pub, prov = test_env["public"], _provider(test_env, test_env["public"])
     res = pub.post("/api/v1/provider/bookings/bk-103/complete", headers=prov, json={})  # slot-2 is days ahead
     assert res.status_code == 409 and res.json()["code"] == "COMPLETE_WINDOW"
-    _set_slot_times(test_env, "slot-2", start_delta_min=-30)
+    _set_slot_times(test_env, "slot-2", start_delta_min=-130, duration_min=120)  # ended 10m ago
+    after_end = pub.post("/api/v1/provider/bookings/bk-103/complete", headers=prov, json={})
+    assert after_end.status_code == 409 and after_end.json()["code"] == "COMPLETE_WINDOW"
+    _set_slot_times(test_env, "slot-2", start_delta_min=-30, duration_min=120)  # inside [start_at, end_at]
     assert pub.post("/api/v1/provider/bookings/bk-103/complete", headers=prov, json={}).status_code == 200
 
 

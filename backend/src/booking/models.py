@@ -65,9 +65,14 @@ def ensure_booking_schema(eng) -> bool:
                     ).fetchall()
                 }
             if bk_cols:
-                need_ddl = not ({"slot_date", "slot_start_time", "slot_start_at", "slot_end_at"} <= bk_cols)
-                need_backfill = need_ddl
-                if not need_ddl and not get_settings().SERVERLESS:
+                need_ddl = not (
+                    {"slot_date", "slot_start_time", "slot_start_at", "slot_end_at", "checkin_method"}
+                    <= bk_cols
+                )
+                need_backfill = not (
+                    {"slot_date", "slot_start_time", "slot_start_at", "slot_end_at"} <= bk_cols
+                )
+                if not need_backfill and not get_settings().SERVERLESS:
                     with eng.connect() as conn:
                         need_backfill = (
                             conn.execute(
@@ -90,7 +95,10 @@ def ensure_booking_schema(eng) -> bool:
                                 conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_start_at TIMESTAMPTZ"))
                             if "slot_end_at" not in bk_cols:
                                 conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_end_at TIMESTAMPTZ"))
-                        conn.execute(backfill_sql)
+                            if "checkin_method" not in bk_cols:
+                                conn.execute(text("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_method VARCHAR(20)"))
+                        if need_backfill:
+                            conn.execute(backfill_sql)
         except Exception as exc:
             logger.error(
                 "Failed to ensure booking schema on Postgres (%s). "
@@ -113,6 +121,8 @@ def ensure_booking_schema(eng) -> bool:
                     conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_start_at DATETIME"))
                 if "slot_end_at" not in bk_cols:
                     conn.execute(text("ALTER TABLE bookings ADD COLUMN slot_end_at DATETIME"))
+                if "checkin_method" not in bk_cols:
+                    conn.execute(text("ALTER TABLE bookings ADD COLUMN checkin_method VARCHAR(20)"))
                 conn.execute(backfill_sql)
 
     _ensured_booking_engines.add(eid)
@@ -196,6 +206,7 @@ class Booking(Base):
 
     checkin_jti: Mapped[str | None] = mapped_column(String(36), unique=True, nullable=True)
     checkin_jti_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    checkin_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

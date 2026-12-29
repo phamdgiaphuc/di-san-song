@@ -85,11 +85,29 @@ def compute_passport_summary(db: Session, user_id: str) -> dict[str, Any]:
         level = "explorer"
         level_label = "Người khám phá"
 
-    unlocked_vouchers: list[str] = []
+    from src.booking.models import Booking, VOUCHER_CONSUMING_STATUSES
+
+    used_vouchers = sorted(
+        {
+            str(code).strip().upper()
+            for (code,) in db.query(Booking.voucher_code)
+            .filter(
+                Booking.user_id == user_id,
+                Booking.voucher_code.is_not(None),
+                Booking.status.in_(VOUCHER_CONSUMING_STATUSES),
+            )
+            .all()
+            if code
+        }
+    )
+    used_voucher_set = set(used_vouchers)
+
+    earned_vouchers: list[str] = []
     if distinct_crafts >= 3:
-        unlocked_vouchers.append("DISAN10")
+        earned_vouchers.append("DISAN10")
     if total_stamps >= 5:
-        unlocked_vouchers.append("DISAN15")
+        earned_vouchers.append("DISAN15")
+    unlocked_vouchers = [v for v in earned_vouchers if v not in used_voucher_set]
 
     badges = [
         {
@@ -101,6 +119,7 @@ def compute_passport_summary(db: Session, user_id: str) -> dict[str, Any]:
             "progress_current": min(1, total_stamps),
             "progress_target": 1,
             "reward_code": None,
+            "reward_used": False,
         },
         {
             "id": "badge-apprentice",
@@ -111,6 +130,7 @@ def compute_passport_summary(db: Session, user_id: str) -> dict[str, Any]:
             "progress_current": min(3, distinct_crafts),
             "progress_target": 3,
             "reward_code": "DISAN10" if distinct_crafts >= 3 else None,
+            "reward_used": "DISAN10" in used_voucher_set,
         },
         {
             "id": "badge-ambassador",
@@ -121,6 +141,7 @@ def compute_passport_summary(db: Session, user_id: str) -> dict[str, Any]:
             "progress_current": min(5, total_stamps),
             "progress_target": 5,
             "reward_code": "DISAN15" if total_stamps >= 5 else None,
+            "reward_used": "DISAN15" in used_voucher_set,
         },
     ]
 
@@ -130,6 +151,7 @@ def compute_passport_summary(db: Session, user_id: str) -> dict[str, Any]:
         "total_stamps": total_stamps,
         "distinct_crafts": distinct_crafts,
         "unlocked_vouchers": unlocked_vouchers,
+        "used_vouchers": used_vouchers,
         "badges": badges,
         "stamps": [
             {
@@ -420,21 +442,34 @@ def compute_weekly_rankings(
 def get_ranking_snapshot(db: Session, week_start: str | None = None) -> dict[str, Any]:
     """Read-only leaderboard from the stored weekly snapshot (never recomputes or writes)."""
     target_week = week_start or get_current_week_start_vn()
-    rows = (
-        db.query(WeeklyRanking, Provider)
-        .join(Provider, Provider.id == WeeklyRanking.subject_id)
-        .join(User, User.id == Provider.user_id)
-        .filter(
-            WeeklyRanking.subject_type == "provider",
-            WeeklyRanking.week_start == target_week,
-            Provider.verification_status == "approved",
-            Provider.is_active.is_(True),
-            User.status == "active",
-            User.deleted_at.is_(None),
+    def _query_week(wk: str):
+        return (
+            db.query(WeeklyRanking, Provider)
+            .join(Provider, Provider.id == WeeklyRanking.subject_id)
+            .join(User, User.id == Provider.user_id)
+            .filter(
+                WeeklyRanking.subject_type == "provider",
+                WeeklyRanking.week_start == wk,
+                Provider.verification_status == "approved",
+                Provider.is_active.is_(True),
+                User.status == "active",
+                User.deleted_at.is_(None),
+            )
+            .order_by(WeeklyRanking.rank_position.asc())
+            .all()
         )
-        .order_by(WeeklyRanking.rank_position.asc())
-        .all()
-    )
+
+    rows = _query_week(target_week)
+    if not rows and week_start is None:
+        latest_week = (
+            db.query(WeeklyRanking.week_start)
+            .filter(WeeklyRanking.subject_type == "provider")
+            .order_by(WeeklyRanking.week_start.desc())
+            .first()
+        )
+        if latest_week and latest_week[0] != target_week:
+            target_week = latest_week[0]
+            rows = _query_week(target_week)
     stamp_map = get_provider_stamp_stats_map(db, [p.id for _, p in rows])
     entries = [
         {

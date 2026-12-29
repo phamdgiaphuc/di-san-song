@@ -676,16 +676,69 @@ def test_issue11_account_deletion_scrubs_special_requests_and_review_visitor_nam
         assert all(r.visitor_name == "Đã xóa" for r in revs_after)
 
 
-def test_issue13_provider_cannot_self_checkin_absent_guest_by_booking_code(test_env):
+def test_issue13_code_fallback_checkin_enforces_ownership_window_and_single_use(test_env):
     pub = test_env["public"]
-    prov = login_public(pub, "0987654321", "provider123")
-    res = pub.post(
+    SessionLocal = test_env["SessionLocal"]
+    cust = login_public(pub, "0901234567", "password123")
+    prov1 = login_public(pub, "0987654321", "provider123")
+    prov2 = login_public(pub, "0912345678", "provider123")
+
+    qr_token = pub.get(
+        "/api/v1/bookings/bk-101",
+        headers=_auth(cust["access_token"]),
+    ).json()["booking"]["checkin_token"]
+    assert qr_token
+
+    # Wrong provider cannot check in via booking code
+    other_res = pub.post(
         "/api/v1/provider/checkin",
-        headers=_auth(prov["access_token"]),
+        headers=_auth(prov2["access_token"]),
         json={"code": "DSS-849201"},
     )
-    assert res.status_code == 422
-    assert res.json()["code"] == "QR_TOKEN_REQUIRED"
+    assert other_res.status_code == 403
+    assert other_res.json()["code"] == "NOT_OWNER"
+
+    # Owner cannot check in outside operating window
+    early_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers=_auth(prov1["access_token"]),
+        json={"code": "DSS-849201"},
+    )
+    assert early_res.status_code == 409
+    assert early_res.json()["code"] == "CHECKIN_WINDOW"
+
+    # Move slot-1 inside its operating window [start_at, end_at]
+    with SessionLocal() as db:
+        slot = db.get(TourSession, "slot-1")
+        slot.start_at = utc_now() - timedelta(minutes=30)
+        slot.end_at = slot.start_at + timedelta(minutes=120)
+        db.commit()
+
+    # Owner checks in using lowercase/whitespace booking code fallback
+    ok_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers=_auth(prov1["access_token"]),
+        json={"code": "  dss-849201  "},
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    assert ok_res.json()["booking"]["status"] == "checked_in"
+
+    # Replaying either the code or the signed QR token is rejected
+    replay_code = pub.post(
+        "/api/v1/provider/checkin",
+        headers=_auth(prov1["access_token"]),
+        json={"code": "DSS-849201"},
+    )
+    assert replay_code.status_code == 409
+    assert replay_code.json()["code"] == "TOKEN_REUSED"
+
+    replay_qr = pub.post(
+        "/api/v1/provider/checkin",
+        headers=_auth(prov1["access_token"]),
+        json={"token": qr_token},
+    )
+    assert replay_qr.status_code == 409
+    assert replay_qr.json()["code"] == "TOKEN_REUSED"
 
 
 def test_issue14_displayed_effective_refund_percent_uses_booking_snapshot_when_slot_reused(test_env):

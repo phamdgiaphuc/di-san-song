@@ -1,7 +1,6 @@
 """Admin routes: analytics, rankings, config, refund policies, audit logs, scheduler jobs."""
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 from src.ai.admin_service import get_ai_usage_stats
 from src.audit.models import AuditLog
@@ -14,7 +13,7 @@ from src.common.db import get_admin_db, get_read_db
 from src.common.time_utils import to_utc_iso
 from src.passport.service import compute_weekly_rankings, get_ranking_snapshot
 from src.payment.models import RefundPolicy
-from src.scheduler.jobs import run_all_jobs
+from src.scheduler.jobs import run_all_jobs, try_advisory_job_lock
 from .service import (
     get_system_configs_list,
     replace_refund_policies,
@@ -244,25 +243,21 @@ def admin_run_scheduler_jobs(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
 ):
-    if db.get_bind().dialect.name == "postgresql":
-        acquired = db.execute(
-            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
-        ).scalar()
+    with try_advisory_job_lock(db.get_bind()) as acquired:
         if not acquired:
-            db.rollback()
             return {"status": "skipped", "reason": "jobs already running"}
-    result = run_all_jobs(db)
-    write_audit_log(
-        db,
-        actor_id=principal.user.id,
-        action="ADMIN_RUN_JOBS",
-        entity_type="system",
-        ip_address=principal.ip_address,
-        user_agent=principal.user_agent,
-        new_value={k: v for k, v in result.items() if isinstance(v, (int, bool, str))},
-    )
-    db.commit()
-    return result
+        result = run_all_jobs(db)
+        write_audit_log(
+            db,
+            actor_id=principal.user.id,
+            action="ADMIN_RUN_JOBS",
+            entity_type="system",
+            ip_address=principal.ip_address,
+            user_agent=principal.user_agent,
+            new_value={k: v for k, v in result.items() if isinstance(v, (int, bool, str))},
+        )
+        db.commit()
+        return result
 
 
 # ---- AI Usage Analytics (Super Admin ONLY) ----

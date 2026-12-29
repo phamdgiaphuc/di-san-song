@@ -1,7 +1,6 @@
 """Admin routes: bookings and refunds."""
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 from src.audit.service import write_audit_log
 from src.auth.deps import (
@@ -24,7 +23,12 @@ from src.payment.service import (
     retry_refund,
     serialize_refund,
 )
-from src.scheduler.jobs import cleanup_stale_unpaid_bookings, sweep_expired_holds
+from src.scheduler.jobs import (
+    MIN_UNPAID_BOOKING_CLEANUP_HOURS,
+    cleanup_stale_unpaid_bookings,
+    sweep_expired_holds,
+    try_advisory_job_lock,
+)
 from .service import (
     admin_confirm_booking_payment,
 )
@@ -110,7 +114,7 @@ def admin_cleanup_unpaid_bookings(
         relay_pending_events(db)
     res = cleanup_stale_unpaid_bookings(
         db,
-        older_than_hours=body.older_than_hours if body else 0,
+        older_than_hours=body.older_than_hours if body else MIN_UNPAID_BOOKING_CLEANUP_HOURS,
         actor_id=principal.user.id,
         ip_address=principal.ip_address,
         user_agent=principal.user_agent,
@@ -284,18 +288,14 @@ def admin_trigger_refund_processor(
     principal: AuthPrincipal = Depends(require_admin_roles("super_admin")),
     db: Session = Depends(get_admin_db),
 ):
-    if db.get_bind().dialect.name == "postgresql":
-        acquired = db.execute(
-            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": 918273645}
-        ).scalar()
+    with try_advisory_job_lock(db.get_bind()) as acquired:
         if not acquired:
-            db.rollback()
             return {"processed": 0, "skipped": True, "reason": "jobs already running"}
-    completed = process_approved_refunds(db)
-    if completed:
-        finalize_completed_refunds(db, completed)
-        relay_pending_events(db)
-    db.commit()
-    return {"processed": len(completed)}
+        completed = process_approved_refunds(db)
+        if completed:
+            finalize_completed_refunds(db, completed)
+            relay_pending_events(db)
+        db.commit()
+        return {"processed": len(completed)}
 
 

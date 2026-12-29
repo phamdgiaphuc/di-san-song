@@ -53,56 +53,26 @@ from src.tour.service import (
 )
 
 
-_JOBS_THREAD_LOCK = threading.Lock()
 _JOBS_ADVISORY_LOCK_KEY = 918273645
 
 
 def execute_jobs_exclusively() -> dict:
-    """Run all scheduler jobs under both an in-process lock and a dedicated Postgres advisory lock connection.
+    """Run all scheduler jobs under both an in-process lock and a dedicated Postgres advisory lock connection."""
+    from src.scheduler.jobs import try_advisory_job_lock
 
-    Holding pg_try_advisory_xact_lock on a dedicated connection's transaction keeps the lock alive across
-    every intermediate db.commit() inside run_all_jobs(db), while still auto-releasing safely on PgBouncer
-    transaction pooling when the block exits.
-    """
-    if not _JOBS_THREAD_LOCK.acquire(blocking=False):
-        return {"status": "skipped", "reason": "jobs already running"}
-    try:
-        target_eng = db_mod.engine
-        if target_eng is not None and target_eng.dialect.name == "postgresql":
-            with target_eng.connect() as lock_conn:
-                with lock_conn.begin():
-                    try:
-                        lock_conn.exec_driver_sql(
-                            "SET LOCAL idle_in_transaction_session_timeout = '300s'"
-                        )
-                    except Exception:
-                        pass
-                    acquired = lock_conn.execute(
-                        text("SELECT pg_try_advisory_xact_lock(:k)"),
-                        {"k": _JOBS_ADVISORY_LOCK_KEY},
-                    ).scalar()
-                    if not acquired:
-                        return {"status": "skipped", "reason": "jobs already running"}
-                    with db_mod.open_oltp_session() as db:
-                        ensure_ai_schema(db.get_bind())
-                        result = run_all_jobs(db)
-                        pgvector_enabled = has_pgvector_column(db)
-                    logger.info(
-                        "run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled
-                    )
-                    return {
-                        "status": "ok",
-                        "pgvector_enabled": pgvector_enabled,
-                        **result,
-                    }
+    with try_advisory_job_lock(db_mod.engine, lock_key=_JOBS_ADVISORY_LOCK_KEY) as acquired:
+        if not acquired:
+            return {"status": "skipped", "reason": "jobs already running"}
         with db_mod.open_oltp_session() as db:
             ensure_ai_schema(db.get_bind())
             result = run_all_jobs(db)
             pgvector_enabled = has_pgvector_column(db)
         logger.info("run-jobs completed: %s (pgvector=%s)", result, pgvector_enabled)
-        return {"status": "ok", "pgvector_enabled": pgvector_enabled, **result}
-    finally:
-        _JOBS_THREAD_LOCK.release()
+        return {
+            "status": "ok",
+            "pgvector_enabled": pgvector_enabled,
+            **result,
+        }
 
 
 def _run_scheduler_tick() -> None:

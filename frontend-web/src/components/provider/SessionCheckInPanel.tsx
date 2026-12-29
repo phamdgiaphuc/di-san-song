@@ -1,12 +1,15 @@
-import { CheckCircle2, QrCode, Stamp, Users } from 'lucide-react';
+import { CheckCircle2, Lock, QrCode, Stamp, Users } from 'lucide-react';
 import type { Booking, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate } from '../../utils/business';
+import { formatSlotOperatingTimeRange, getSlotOperatingPhase } from '../../utils/workflow';
 import { HorizontalScrollArea, StatusBadge } from '../ui/DesignSystem';
 
 export function SessionCheckInPanel({
   slots,
   tours,
   bookings,
+  nowDate = new Date(),
+  cameraUnavailable = false,
   busy = false,
   onCheckIn,
   onStamp,
@@ -14,6 +17,8 @@ export function SessionCheckInPanel({
   slots: TourSlot[];
   tours: Tour[];
   bookings: Booking[];
+  nowDate?: Date;
+  cameraUnavailable?: boolean;
   busy?: boolean;
   onCheckIn: (bookingId: string) => void;
   onStamp: (bookingId: string) => void;
@@ -43,7 +48,7 @@ export function SessionCheckInPanel({
           Đoàn khách theo ca học (Quét vé QR &amp; Cấp ấn triện tại xưởng)
         </h2>
         <p className="text-xs text-ink-muted mt-0.5">
-          Gom danh sách khách theo từng khung giờ: quét vé QR khi khách đến và đóng dấu hoàn tất sau buổi học.
+          Gom danh sách khách theo từng khung giờ: chỉ có thể quét vé QR check-in và đóng dấu hoàn tất trong thời gian hoạt động của suất (từ thời gian bắt đầu đến thời gian kết thúc).
         </p>
       </div>
 
@@ -58,6 +63,18 @@ export function SessionCheckInPanel({
             (b) => b.status === 'checked_in' || b.status === 'completed'
           ).length;
           const pct = Math.round((checkedCount / slotBookings.length) * 100);
+          const durationMin = tour?.durationMinutes ?? 120;
+          const phase = getSlotOperatingPhase(slot, nowDate, durationMin);
+          const inOperatingWindow = phase === 'active';
+          const timeRange = formatSlotOperatingTimeRange(slot, durationMin);
+          const checkInLockTitle =
+            phase === 'ended'
+              ? 'Suất đã kết thúc thời gian hoạt động'
+              : 'Chỉ có thể check-in trong thời gian hoạt động của suất';
+          const stampLockTitle =
+            phase === 'ended'
+              ? 'Suất đã kết thúc thời gian hoạt động'
+              : 'Chỉ có thể đóng dấu hoàn tất trong thời gian hoạt động của suất';
           return (
             <div
               key={slot.id}
@@ -66,9 +83,22 @@ export function SessionCheckInPanel({
               <div className="space-y-2 pb-2.5 border-b border-border-warm">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs font-mono font-bold text-accent tabular-nums">
-                      {slot.startTime} · {formatSlotDate(slot.date)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-mono font-bold text-accent tabular-nums">
+                        {timeRange} · {formatSlotDate(slot.date)}
+                      </p>
+                      {phase === 'active' && (
+                        <StatusBadge tone="success" dot>
+                          Đang hoạt động
+                        </StatusBadge>
+                      )}
+                      {phase === 'upcoming' && (
+                        <StatusBadge tone="warning">Chưa đến giờ</StatusBadge>
+                      )}
+                      {phase === 'ended' && (
+                        <StatusBadge tone="neutral">Đã hết giờ</StatusBadge>
+                      )}
+                    </div>
                     <h3 className="font-display font-bold text-base text-ink mt-0.5">
                       {tour?.title || 'Buổi trải nghiệm'}
                     </h3>
@@ -110,26 +140,49 @@ export function SessionCheckInPanel({
                     {bk.status === 'confirmed' && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || !inOperatingWindow}
+                        title={inOperatingWindow ? undefined : checkInLockTitle}
                         onClick={() => onCheckIn(bk.id)}
                         aria-label={`Quét vé QR check-in cho ${bk.visitorName} (${bk.code})`}
-                        className="px-3 min-h-[40px] py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-3 min-h-[40px] py-1 rounded-lg bg-sidebar hover:bg-sidebar-hover disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <QrCode className="w-3 h-3" aria-hidden="true" />
-                        <span>Quét vé QR</span>
+                        {inOperatingWindow ? (
+                          <QrCode className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{inOperatingWindow && cameraUnavailable ? 'Điểm danh' : 'Quét vé QR'}</span>
                       </button>
                     )}
                     {bk.status === 'checked_in' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onStamp(bk.id)}
-                        aria-label={`Đóng dấu hoàn tất cho ${bk.visitorName} (${bk.code})`}
-                        className="px-3 min-h-[40px] py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Stamp className="w-3 h-3" aria-hidden="true" />
-                        <span>Đóng dấu</span>
-                      </button>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy || !inOperatingWindow}
+                          title={
+                            phase === 'ended'
+                              ? 'Đã hết giờ hoạt động · Hệ thống sẽ tự động hoàn tất sau 24 giờ'
+                              : inOperatingWindow
+                                ? undefined
+                                : stampLockTitle
+                          }
+                          onClick={() => onStamp(bk.id)}
+                          aria-label={`Đóng dấu hoàn tất cho ${bk.visitorName} (${bk.code})`}
+                          className="px-3 min-h-[40px] py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {inOperatingWindow ? (
+                            <Stamp className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Lock className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>Đóng dấu</span>
+                        </button>
+                        {phase === 'ended' && (
+                          <span className="text-[10px] text-ink-muted text-right leading-tight">
+                            Hệ thống sẽ tự động hoàn tất sau 24 giờ
+                          </span>
+                        )}
+                      </div>
                     )}
                     {bk.status === 'completed' && (
                       <StatusBadge tone="success" className="shrink-0">

@@ -56,7 +56,7 @@ CONFIG_BOUNDS: dict[str, tuple[int, int]] = {
     "refund_large_threshold_vnd": (0, 10_000_000_000),
     "refund_preview_ttl_minutes": (1, 1440),
     "checkin_grace_minutes": (0, 1440),
-    "unpaid_booking_cleanup_hours": (0, 720),
+    "unpaid_booking_cleanup_hours": (24, 720),
 }
 
 
@@ -185,6 +185,12 @@ def moderate_tour_action(
         return res["tour"]
 
     if action == "publish":
+        if provider.verification_status != "approved":
+            raise AppError(
+                409,
+                "BAD_STATE",
+                "Không thể duyệt xuất bản tour của làng nghề chưa được phê duyệt.",
+            )
         if tour.status not in ("pending_review", "draft"):
             raise AppError(409, "BAD_STATE", f"Không thể duyệt xuất bản từ trạng thái {tour.status}.")
         tour.status = "published"
@@ -214,6 +220,12 @@ def moderate_tour_action(
             lock_sessions=False,
         )
     elif action == "reinstate":
+        if provider.verification_status != "approved":
+            raise AppError(
+                409,
+                "BAD_STATE",
+                "Không thể khôi phục tour của làng nghề chưa được phê duyệt.",
+            )
         if tour.status != "suspended":
             raise AppError(409, "BAD_STATE", "Chỉ có thể khôi phục tour đang suspended.")
         tour.status = "published"
@@ -282,8 +294,16 @@ def review_tour_revision(
     owner = db.query(User).filter(User.id == provider.user_id).first() if provider else None
     if not provider or not owner or owner.status == "deleted" or owner.deleted_at is not None:
         raise AppError(404, "NOT_FOUND", "Không tìm thấy tour.")
-    if action == "approve" and (not provider.is_active or owner.status != "active"):
-        raise AppError(409, "BAD_STATE", "Tài khoản làng nghề đang bị khóa hoặc đã vô hiệu hóa.")
+    if action == "approve" and (
+        not provider.is_active
+        or provider.verification_status != "approved"
+        or owner.status != "active"
+    ):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            "Tài khoản làng nghề chưa được phê duyệt, đang bị khóa hoặc đã vô hiệu hóa.",
+        )
     revision = (
         db.query(TourRevision)
         .filter(TourRevision.tour_id == tour_id, TourRevision.status == "pending")
@@ -732,10 +752,21 @@ def admin_confirm_booking_payment(
 
     payment = (
         db.query(Payment)
-        .filter(Payment.booking_id == booking.id)
+        .filter(Payment.booking_id == booking.id, Payment.status == "pending")
         .order_by(Payment.created_at.desc())
         .first()
     )
+    if payment is None:
+        payment = Payment(
+            booking_id=booking.id,
+            gateway="manual_admin",
+            order_ref=f"ADM-{uuid.uuid4().hex[:12].upper()}",
+            amount=booking.total_price,
+            currency="VND",
+            status="pending",
+        )
+        db.add(payment)
+        db.flush()
     txn_code = f"ADMIN-CONF-{uuid.uuid4().hex[:8].upper()}"
     confirm_booking_in_txn(
         db,

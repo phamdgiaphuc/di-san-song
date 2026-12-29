@@ -104,7 +104,7 @@ def main() -> int:
 
     print("== E1 customer journey")
     stamps0 = c.get("/api/v1/passport/me", headers=auth(cust)).json().get("total_stamps", 0)
-    # Check-in opens 60 min (default grace) before a slot starts, but 'complete' only after it starts,
+    # Check-in and complete are only allowed during the slot operating window [start_at, end_at],
     # so open a slot that starts in ~2 min and wait for it (the E2 hold wait below overlaps this).
     slot, slot_start = open_slot(2)
     key = uuid.uuid4().hex
@@ -122,17 +122,17 @@ def main() -> int:
     check(r.status_code == 200, f"signed webhook accepted -> {r.status_code} {r.text[:100]}")
     bk = c.get(f"/api/v1/bookings/{bk['id']}", headers=auth(cust)).json()["booking"]
     check(bk["status"] == "confirmed" and bool(bk["checkin_token"]), "confirmed + signed QR token issued")
-    r = c.post("/api/v1/provider/checkin", headers=prov_h, json={"token": bk["checkin_token"]})
-    check(r.status_code == 200 and r.json()["booking"]["status"] == "checked_in", f"provider check-in -> {r.status_code}")
-    r = c.post("/api/v1/provider/checkin", headers=prov_h, json={"token": bk["checkin_token"]})
-    check(r.status_code == 409, f"QR re-scan rejected -> {r.status_code} {r.json().get('code')}")
     if args.wait_hold:  # start the hold clock now so the waits overlap
         slot2, _ = open_slot(180)
         bk2 = book(slot2, cust, phone).json()["booking"]
     wait = (slot_start - datetime.now(timezone.utc)).total_seconds() + 2
     if wait > 0:
-        print(f"  waiting {wait:.0f}s for the slot to start (complete is only allowed after start) ...")
+        print(f"  waiting {wait:.0f}s for the slot to start (check-in & complete require the operating window) ...")
         time.sleep(wait)
+    r = c.post("/api/v1/provider/checkin", headers=prov_h, json={"token": bk["checkin_token"]})
+    check(r.status_code == 200 and r.json()["booking"]["status"] == "checked_in", f"provider check-in -> {r.status_code}")
+    r = c.post("/api/v1/provider/checkin", headers=prov_h, json={"token": bk["checkin_token"]})
+    check(r.status_code == 409, f"QR re-scan rejected -> {r.status_code} {r.json().get('code')}")
     r = c.post(f"/api/v1/provider/bookings/{bk['id']}/complete", headers=prov_h)
     check(r.status_code == 200 and r.json()["booking"]["status"] == "completed", f"complete -> {r.status_code}")
     stamps1 = c.get("/api/v1/passport/me", headers=auth(cust)).json().get("total_stamps", 0)

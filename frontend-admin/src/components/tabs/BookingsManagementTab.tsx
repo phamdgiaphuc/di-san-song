@@ -165,16 +165,22 @@ export function BookingsManagementTab() {
     [nowMs]
   );
 
-  const cleanableCount = useMemo(
-    () =>
-      bookings.filter(
-        (b) =>
-          (b.status === 'expired' || b.status === 'cancelled') &&
-          b.payment_status === 'unpaid' &&
-          !(b.refund_amount > 0)
-      ).length,
-    [bookings]
-  );
+  const minCleanupHours = Math.max(24, cleanupPolicyHours);
+  const cleanableCount = useMemo(() => {
+    const cutoffMs = Date.now() - minCleanupHours * 60 * 60 * 1000;
+    return bookings.filter((b) => {
+      if (b.status !== 'expired' && b.status !== 'cancelled') return false;
+      if (b.payment_status !== 'unpaid' || b.refund_amount > 0) return false;
+      const holdMs = b.hold_expires_at ? Date.parse(b.hold_expires_at) : NaN;
+      const updatedMs = b.updated_at ? Date.parse(b.updated_at) : b.created_at ? Date.parse(b.created_at) : NaN;
+      return (
+        Number.isFinite(holdMs) &&
+        holdMs <= cutoffMs &&
+        Number.isFinite(updatedMs) &&
+        updatedMs <= cutoffMs
+      );
+    }).length;
+  }, [bookings, minCleanupHours]);
 
   const counts = useMemo(() => {
     const c = { all: bookings.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0, other: 0 };
@@ -274,7 +280,7 @@ export function BookingsManagementTab() {
     try {
       const res = await adminFetch('/api/v1/admin/bookings/cleanup-unpaid', {
         method: 'POST',
-        body: JSON.stringify({ older_than_hours: 0 }),
+        body: JSON.stringify({ older_than_hours: Math.max(24, cleanupPolicyHours) }),
       });
       notifyQueueUpdated();
       setCleanupModalOpen(false);
@@ -723,7 +729,7 @@ export function BookingsManagementTab() {
           if (!busyKey) setCleanupModalOpen(false);
         }}
         title="Dọn dẹp đơn hết hạn & hủy chưa thanh toán"
-        description={`Hiện có ${cleanableCount} đơn hết hạn / đã hủy chưa phát sinh thanh toán đủ điều kiện dọn dẹp.`}
+        description={`Hiện có ${cleanableCount} đơn hết hạn / đã hủy chưa phát sinh thanh toán quá hạn lưu giữ tối thiểu (${Math.max(24, cleanupPolicyHours)} giờ).`}
         size="sm"
         footer={
           <>
@@ -759,9 +765,10 @@ export function BookingsManagementTab() {
             danh sách mã đơn đã dọn sẽ được ghi vào Nhật ký kiểm toán hệ thống.
           </div>
           <p className="text-[11px] text-ink-muted">
-            Chính sách tự động hiện tại: hệ thống tự dọn các đơn hết hạn/hủy chưa thanh toán sau{' '}
-            <strong className="font-mono text-ink">{cleanupPolicyHours} giờ</strong> (có thể điều
-            chỉnh tại tab <strong>Cấu hình hệ thống</strong>).
+            Chính sách tự động hiện tại: chỉ dọn các đơn hết hạn/hủy chưa thanh toán sau ít nhất{' '}
+            <strong className="font-mono text-ink">{Math.max(24, cleanupPolicyHours)} giờ</strong> kể từ
+            khi hết hạn giữ chỗ (sàn an toàn tối thiểu 24 giờ, có thể nâng tại tab{' '}
+            <strong>Cấu hình hệ thống</strong>).
           </p>
         </div>
       </Modal>

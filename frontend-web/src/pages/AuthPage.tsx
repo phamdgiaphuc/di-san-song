@@ -165,13 +165,19 @@ export function AuthPage({
 
   const resolveRedirect = (role: UserRole, defaultTarget: string) => {
     if (
-      role === 'customer' &&
       redirectTo &&
       redirectTo.startsWith('/') &&
       !redirectTo.startsWith('//') &&
       !redirectTo.includes('\\')
     ) {
-      return redirectTo;
+      const cleanPath = redirectTo.split('?')[0];
+      if (cleanPath === '/auth') return defaultTarget;
+      if (role === 'customer' && cleanPath.startsWith('/provider')) {
+        return defaultTarget;
+      }
+      if (role === 'customer') {
+        return redirectTo;
+      }
     }
     return defaultTarget;
   };

@@ -3,8 +3,10 @@ import { Camera, CameraOff } from 'lucide-react';
 
 export function QrCameraScannerButton({
   onDetected,
+  onCameraUnavailable,
 }: {
   onDetected: (code: string) => void;
+  onCameraUnavailable?: () => void;
 }) {
   const [scanning, setScanning] = useState(false);
   const [camMessage, setCamMessage] = useState<string | null>(null);
@@ -51,8 +53,9 @@ export function QrCameraScannerButton({
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia
     ) {
+      onCameraUnavailable?.();
       setCamMessage(
-        'Thiết bị hiện tại chưa hỗ trợ truy cập camera. Vui lòng nhập mã DSS-XXXXXX hoặc chọn khách trong danh sách bên dưới.'
+        'Thiết bị hiện tại chưa hỗ trợ truy cập camera. Bạn có thể nhập mã đơn DSS-XXXXXX vào ô bên dưới hoặc điểm danh nhanh theo ca học (khi suất đang trong thời gian hoạt động).'
       );
       return;
     }
@@ -83,9 +86,11 @@ export function QrCameraScannerButton({
       ).BarcodeDetector;
 
       if (!DetectorCtor) {
+        onCameraUnavailable?.();
         setCamMessage(
-          'Camera đã bật. Trình duyệt chưa hỗ trợ giải mã QR tự động, vui lòng đối chiếu mã DSS-XXXXXX trên màn hình khách.'
+          'Trình duyệt chưa hỗ trợ giải mã QR tự động. Bạn có thể nhập mã đơn DSS-XXXXXX trên màn hình khách vào ô bên dưới để check-in.'
         );
+        stopCamera();
         return;
       }
 
@@ -112,9 +117,10 @@ export function QrCameraScannerButton({
       timerRef.current = window.setTimeout(tick, 500);
     } catch {
       activeRef.current = false;
+      onCameraUnavailable?.();
       if (mountedRef.current) {
         setCamMessage(
-          'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể điểm danh nhanh theo ca học hoặc nhập mã DSS-XXXXXX.'
+          'Không tìm thấy camera hoặc chưa cấp quyền. Bạn có thể nhập mã đơn DSS-XXXXXX vào ô bên dưới hoặc điểm danh nhanh theo ca học (khi suất đang trong thời gian hoạt động).'
         );
       }
     }

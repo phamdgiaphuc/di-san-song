@@ -231,7 +231,13 @@ export function BookingForm({
             <div className="inline-flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                onClick={() => {
+                  setGuests((g) => {
+                    const next = Math.max(1, g - 1);
+                    setCompanions((prev) => prev.slice(0, Math.max(0, next - 1)));
+                    return next;
+                  });
+                }}
                 aria-label="Giảm số khách"
                 className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               >
@@ -242,9 +248,13 @@ export function BookingForm({
               </span>
               <button
                 type="button"
-                onClick={() =>
-                  setGuests((g) => Math.min(Math.max(1, slotRemaining), g + 1))
-                }
+                onClick={() => {
+                  setGuests((g) => {
+                    const next = Math.min(Math.max(1, slotRemaining), g + 1);
+                    setCompanions((prev) => prev.slice(0, Math.max(0, next - 1)));
+                    return next;
+                  });
+                }}
                 aria-label="Tăng số khách"
                 className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               >
@@ -379,13 +389,20 @@ export function BookingForm({
         <div>
           <button
             type="button"
+            disabled={companions.length >= Math.max(0, guests - 1)}
             onClick={() =>
-              setCompanions((prev) => [...prev, { name: '', phone: '' }])
+              setCompanions((prev) =>
+                prev.length >= Math.max(0, guests - 1)
+                  ? prev
+                  : [...prev, { name: '', phone: '' }]
+              )
             }
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-moss hover:text-moss-hover hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-moss hover:text-moss-hover hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Thêm bạn đồng hành ({companions.length})</span>
+            <span>
+              Thêm bạn đồng hành ({companions.length}/{Math.max(0, guests - 1)})
+            </span>
           </button>
           {companions.length > 0 && (
             <div className="mt-2.5 space-y-2 max-h-44 overflow-y-auto heritage-scroll pr-1">

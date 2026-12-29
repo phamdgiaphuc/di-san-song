@@ -68,7 +68,14 @@ export function ActiveBookingCard({
   const bookingSlotTier = bookingSlot ? getSlotRefundTier(bookingSlot) : null;
 
   const handleQrBypass = async () => {
-    if (activeBooking.status !== 'pending' || holdExpired || demoPaying) return;
+    if (
+      activeBooking.status !== 'pending' ||
+      activeBooking.canRetryPayment ||
+      holdExpired ||
+      demoPaying
+    ) {
+      return;
+    }
     setDemoPaying(true);
     setDemoMsg(null);
     const res = await demoPayBooking(activeBooking.id);

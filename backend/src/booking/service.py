@@ -295,6 +295,7 @@ def _build_booking_dict(
         "payment_url": payment_url,
         "can_retry_payment": can_retry_payment,
         "checkin_token": checkin_token,
+        "checkin_method": b.checkin_method,
         "hold_expires_at": to_utc_iso(b.hold_expires_at),
         "paid_at": to_utc_iso(b.paid_at),
         "checked_in_at": to_utc_iso(b.checked_in_at),
@@ -724,6 +725,40 @@ def create_booking(
                 details={"reason": "pending_holds", "limit": max_holds},
             )
 
+        recheck_row = (
+            db.query(Tour, TourSession, Provider, User)
+            .outerjoin(
+                TourSession,
+                (TourSession.id == slot_id_val) & (TourSession.tour_id == Tour.id),
+            )
+            .outerjoin(Provider, Provider.id == Tour.provider_id)
+            .outerjoin(User, User.id == Provider.user_id)
+            .filter(Tour.id == tour_id_val)
+            .first()
+        )
+        t_chk, s_chk, p_chk, po_chk = recheck_row if recheck_row else (None, None, None, None)
+        if (
+            not t_chk
+            or t_chk.status != "published"
+            or not t_chk.is_active
+            or not p_chk
+            or p_chk.verification_status != "approved"
+            or not p_chk.is_active
+            or not po_chk
+            or po_chk.status != "active"
+            or po_chk.deleted_at is not None
+        ):
+            db.rollback()
+            raise AppError(409, "BAD_STATE", "Trải nghiệm hoặc làng nghề vừa tạm ngưng hoạt động.")
+        if (
+            not s_chk
+            or s_chk.is_locked
+            or s_chk.status != "open"
+            or ensure_utc(s_chk.start_at) <= now_commit
+        ):
+            db.rollback()
+            raise AppError(409, "SLOT_UNAVAILABLE", "Suất trải nghiệm đã đóng, đã bắt đầu hoặc tạm khóa.")
+
         reserve_seats(db, slot_id_val, body.guests)
         booking_code = _generate_unique_booking_code(db)
 
@@ -888,6 +923,13 @@ def cancel_booking_by_user(
     session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
     tour = db.query(Tour).filter(Tour.id == booking.tour_id).first()
     now = utc_now()
+    if booking.status == "pending" and ensure_utc(booking.hold_expires_at) <= now:
+        from src.scheduler.jobs import expire_booking_if_past_hold
+
+        if expire_booking_if_past_hold(db, booking):
+            relay_pending_events(db)
+            db.commit()
+        raise AppError(409, "BAD_STATE", "Đơn giữ chỗ đã hết hạn tự động.")
     eff_start = _eff_booking_start(booking, session)
     if booking.status == "confirmed" and eff_start is not None and eff_start <= now:
         raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu nên không thể hủy đơn.")

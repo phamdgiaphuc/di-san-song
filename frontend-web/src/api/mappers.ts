@@ -131,6 +131,10 @@ export function mapBooking(raw: any): Booking {
     paymentUrl: raw.payment_url || undefined,
     canRetryPayment: Boolean(raw.can_retry_payment),
     checkinToken: raw.checkin_token || undefined,
+    checkinMethod:
+      raw.checkin_method === 'qr' || raw.checkin_method === 'code_fallback'
+        ? raw.checkin_method
+        : undefined,
     createdAt: raw.created_at,
     holdExpiresAt: raw.hold_expires_at,
     paidAt: raw.paid_at || undefined,
@@ -170,6 +174,7 @@ export function mapPassportSummary(raw: any): PassportSummary {
     totalStamps: Number(raw.total_stamps ?? 0),
     distinctCrafts: Number(raw.distinct_crafts ?? 0),
     unlockedVouchers: raw.unlocked_vouchers || [],
+    usedVouchers: raw.used_vouchers || [],
     badges: (raw.badges || []).map((b: any) => ({
       id: b.id,
       title: b.title,
@@ -179,6 +184,7 @@ export function mapPassportSummary(raw: any): PassportSummary {
       progressCurrent: Number(b.progress_current ?? 0),
       progressTarget: Number(b.progress_target ?? 1),
       rewardCode: b.reward_code || undefined,
+      rewardUsed: Boolean(b.reward_used ?? false),
     })),
     stamps: (raw.stamps || []).map((s: any) => ({
       id: s.id,

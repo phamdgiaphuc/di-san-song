@@ -13,6 +13,7 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS slot_date VARCHAR(10);
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS slot_start_time VARCHAR(5);
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS slot_start_at TIMESTAMPTZ;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS slot_end_at TIMESTAMPTZ;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS checkin_method VARCHAR(20);
 
 UPDATE public.bookings AS b
 SET

@@ -212,3 +212,39 @@ test('duplicated browser tab syncs rotated refresh token via BroadcastChannel + 
     }
   }
 });
+
+test('broadcastSessionInvalidated clears duplicated tab tokens via BroadcastChannel', async () => {
+  const peers = new Set<(ev: { data: any }) => void>();
+  class FakeBroadcastChannel {
+    onmessage: ((ev: { data: any }) => void) | null = null;
+    constructor(_name: string) {
+      peers.add((ev) => this.onmessage?.(ev));
+    }
+    postMessage(data: any) {
+      for (const listener of peers) {
+        listener({ data });
+      }
+    }
+    close() {}
+  }
+
+  const prevBC = (globalThis as any).BroadcastChannel;
+  (globalThis as any).BroadcastChannel = FakeBroadcastChannel;
+  try {
+    const mod = await import('./client');
+    mod.storeTokens('access-1', 'refresh-logout-1');
+    let invalidated = false;
+    mod.setOnAuthInvalidated(() => {
+      invalidated = true;
+    });
+    mod.broadcastSessionInvalidated('refresh-logout-1');
+    assert.equal(invalidated, true);
+    assert.deepEqual(mod.getStoredTokens(), {
+      accessToken: null,
+      refreshToken: null,
+    });
+    mod.setOnAuthInvalidated(null);
+  } finally {
+    (globalThis as any).BroadcastChannel = prevBC;
+  }
+});

@@ -67,11 +67,9 @@ def list_my_bookings(
     db: Session = Depends(get_db),
 ):
     ensure_booking_schema(db.get_bind())
-    q = (
-        db.query(Booking)
-        .filter(Booking.user_id == principal.user.id)
-        .order_by(Booking.created_at.desc())
-    )
+    base_q = db.query(Booking).filter(Booking.user_id == principal.user.id)
+    total = base_q.count()
+    q = base_q.order_by(Booking.created_at.desc())
     if offset:
         q = q.offset(offset)
     rows = q.limit(limit).all()
@@ -84,7 +82,8 @@ def list_my_bookings(
             rows,
             checkin_token_predicate=lambda b: b.status == "confirmed",
             payment_url_predicate=lambda b: b.status == "pending",
-        )
+        ),
+        "total": total,
     }
 
 
@@ -261,13 +260,32 @@ def post_demo_pay_booking(
             "Đơn đặt suất đã quá hạn giữ chỗ và lập tức bị khóa thanh toán. Vui lòng chọn lại trải nghiệm và thanh toán lại.",
         )
 
+    session = db.query(TourSession).filter(TourSession.id == booking.session_id).first()
+    from src.booking.service import _eff_booking_start
+
+    eff_start = _eff_booking_start(booking, session)
+    if not session or session.status == "cancelled" or (eff_start is not None and eff_start <= utc_now()):
+        raise AppError(409, "BAD_STATE", "Suất trải nghiệm đã bắt đầu hoặc đã bị hủy.")
+
     payment = (
         db.query(Payment)
-        .filter(Payment.booking_id == booking.id)
+        .filter(Payment.booking_id == booking.id, Payment.status == "pending")
         .order_by(Payment.created_at.desc())
         .first()
     )
     if not payment:
+        has_failed = (
+            db.query(Payment.id)
+            .filter(Payment.booking_id == booking.id, Payment.status == "failed")
+            .first()
+            is not None
+        )
+        if has_failed:
+            raise AppError(
+                409,
+                "BAD_STATE",
+                "Giao dịch thanh toán gần nhất đã thất bại. Vui lòng tạo giao dịch thanh toán mới để thử lại.",
+            )
         raise AppError(404, "NOT_FOUND", "Không tìm thấy giao dịch.")
 
     payload = {
@@ -313,11 +331,9 @@ def provider_list_bookings(
 ):
     ensure_booking_schema(db.get_bind())
     _, provider = ctx
-    q = (
-        db.query(Booking)
-        .filter(Booking.provider_id == provider.id)
-        .order_by(Booking.created_at.desc())
-    )
+    base_q = db.query(Booking).filter(Booking.provider_id == provider.id)
+    total = base_q.count()
+    q = base_q.order_by(Booking.created_at.desc())
     if offset:
         q = q.offset(offset)
     rows = q.limit(limit).all()
@@ -325,7 +341,8 @@ def provider_list_bookings(
         relay_pending_events(db)
         db.commit()
     return {
-        "bookings": serialize_bookings_batch(db, rows, mask_provider_pii=True)
+        "bookings": serialize_bookings_batch(db, rows, mask_provider_pii=True),
+        "total": total,
     }
 
 

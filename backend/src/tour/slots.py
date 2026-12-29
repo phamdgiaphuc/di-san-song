@@ -248,6 +248,12 @@ def toggle_slot_locked(db: Session, provider: Provider, slot_id: str) -> dict[st
         raise AppError(404, "NOT_FOUND", "Không tìm thấy suất trải nghiệm.")
     if tour.provider_id != provider.id:
         raise AppError(403, "NOT_OWNER", "Bạn không sở hữu suất trải nghiệm này.")
+    if tour.status in ("archived", "suspended", "rejected", "deleted"):
+        raise AppError(
+            409,
+            "BAD_STATE",
+            f"Không thể khóa hoặc mở khóa suất cho tour ở trạng thái {tour.status}.",
+        )
     if slot.status in ("closed", "cancelled", "done") or ensure_utc(slot.start_at) <= utc_now():
         raise AppError(409, "BAD_STATE", "Không thể khóa hoặc mở khóa suất đã bắt đầu, đã đóng hoặc đã hủy.")
     slot.is_locked = not slot.is_locked

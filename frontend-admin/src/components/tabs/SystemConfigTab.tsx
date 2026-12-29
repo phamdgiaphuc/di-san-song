@@ -71,7 +71,7 @@ const CONFIG_META: Record<string, ConfigMeta> = {
   },
   checkin_grace_minutes: {
     label: 'Thời gian gia hạn check-in',
-    hint: 'Số phút cho phép quét QR check-in trễ sau giờ bắt đầu ca.',
+    hint: 'Số phút ân hạn sau khi kết thúc suất trước khi hệ thống tự động chuyển đơn chưa check-in sang vắng mặt (no-show).',
     unit: 'phút',
     group: 'general',
     min: 0,
@@ -79,10 +79,10 @@ const CONFIG_META: Record<string, ConfigMeta> = {
   },
   unpaid_booking_cleanup_hours: {
     label: 'Tự động dọn đơn hết hạn / hủy chưa thanh toán',
-    hint: 'Số giờ lưu giữ đơn hết hạn hoặc đã hủy chưa thanh toán trước khi hệ thống tự động dọn dẹp (0 = dọn ngay mỗi chu kỳ quét).',
+    hint: 'Số giờ lưu giữ tối thiểu (từ 24 giờ trở lên sau hết hạn giữ chỗ) cho đơn hết hạn/hủy chưa thanh toán trước khi dọn dẹp, để đảm bảo an toàn đối soát khi webhook thanh toán về trễ.',
     unit: 'giờ',
     group: 'general',
-    min: 0,
+    min: 24,
     max: 720,
   },
   refund_large_threshold_vnd: {

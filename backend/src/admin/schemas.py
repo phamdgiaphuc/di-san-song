@@ -25,7 +25,7 @@ class ConfirmPaymentBody(BaseModel):
 
 
 class CleanupUnpaidBookingsBody(BaseModel):
-    older_than_hours: int = Field(default=0, ge=0, le=720)
+    older_than_hours: int = Field(default=24, ge=24, le=720)
 
 
 class RefundDecideBody(BaseModel):

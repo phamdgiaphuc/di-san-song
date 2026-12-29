@@ -2,7 +2,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  Lock,
   QrCode,
   Search,
   ShieldCheck,
@@ -17,6 +19,10 @@ import {
   CANCEL_REASON_META,
   CRAFT_DELIVERY_LABELS,
   PAYMENT_STATUS_META,
+  formatSlotOperatingTimeRange,
+  getBookingOperatingPhase,
+  isBookingActionableNow,
+  parseCheckInInput,
   resolveBookingSlotSnapshot,
 } from '../../utils/workflow';
 import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
@@ -52,21 +58,37 @@ export function ProviderBookingsTab({
   bookings,
   tours,
   slots,
+  nowDate = new Date(),
 }: {
   bookings: Booking[];
   tours: Tour[];
   slots: TourSlot[];
+  nowDate?: Date;
 }) {
   const { checkInBooking, stampBookingComplete, updateBookingCraftStatus } = useApp();
   const [qrInput, setQrInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [busyAction, setBusyAction] = useState(false);
+  const [cameraUnavailable, setCameraUnavailable] = useState(false);
   const busyActionRef = useRef(false);
   const qrInputRef = useRef<HTMLInputElement | null>(null);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  const tourMap = useMemo(() => new Map(tours.map((t) => [t.id, t])), [tours]);
+  const slotMap = useMemo(() => new Map(slots.map((s) => [s.id, s])), [slots]);
+  const activeOperatingBookingsCount = useMemo(
+    () =>
+      bookings.filter((b) =>
+        isBookingActionableNow(b, slotMap.get(b.slotId), tourMap.get(b.tourId), nowDate)
+      ).length,
+    [bookings, slotMap, tourMap, nowDate]
+  );
 
   const handleCopyCode = async (code: string) => {
     try {
@@ -107,37 +129,107 @@ export function ProviderBookingsTab({
     return val;
   };
 
+  const focusQrDeskForBooking = (bk: Booking) => {
+    const phase = getBookingOperatingPhase(
+      bk,
+      slotMap.get(bk.slotId),
+      tourMap.get(bk.tourId),
+      new Date()
+    );
+    if (phase === 'upcoming') {
+      setFeedback({
+        tone: 'error',
+        text: `Suất của đơn ${bk.code} chưa đến thời gian hoạt động. Chỉ có thể check-in trong khoảng từ thời gian bắt đầu đến thời gian kết thúc suất.`,
+      });
+      return;
+    }
+    if (phase === 'ended') {
+      setFeedback({
+        tone: 'error',
+        text: `Suất của đơn ${bk.code} đã kết thúc thời gian hoạt động nên không thể check-in.`,
+      });
+      return;
+    }
+    setQrInput(bk.code);
+    setFeedback({
+      tone: 'info',
+      text: `Mở camera để quét vé QR của khách ${bk.visitorName} (${bk.code}), hoặc bấm "Xác nhận Check-in" bên dưới bằng mã đơn ${bk.code} nếu không thể dùng camera.`,
+    });
+    qrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    qrInputRef.current?.focus();
+  };
+
   const handleQrSubmit = async (rawValue: string, mode: 'checkin' | 'stamp') => {
     if (busyActionRef.current) return;
     const val = rawValue.trim();
     if (!val) {
       setFeedback({
-        ok: false,
+        tone: 'error',
         text:
           mode === 'checkin'
-            ? 'Vui lòng quét mã QR trên vé hoặc dán mã vé QR từ khách hàng.'
+            ? 'Vui lòng quét mã QR trên vé, dán mã vé QR hoặc nhập mã đơn DSS-XXXXXX để check-in.'
             : 'Vui lòng nhập mã đơn DSS-XXXXXX hoặc quét vé QR để đóng dấu hoàn tất.',
       });
       return;
     }
-    if (mode === 'checkin' && val.split('.').length !== 3) {
+    const parsedCheckIn = mode === 'checkin' ? parseCheckInInput(val) : null;
+    if (mode === 'checkin' && parsedCheckIn?.kind === 'invalid') {
       setFeedback({
-        ok: false,
-        text: 'Check-in bắt buộc dùng vé QR điện tử do khách xuất trình tại xưởng (không nhận tự nhập mã đơn DSS-XXXXXX).',
+        tone: 'error',
+        text: 'Mã không hợp lệ. Vui lòng quét/dán mã vé QR của khách hoặc nhập đúng mã đơn dạng DSS-XXXXXX.',
       });
       return;
+    }
+    const targetIdOrCode = extractBookingIdOrCodeFromQrOrRaw(val);
+    const matchedBooking = bookings.find(
+      (b) =>
+        b.id === targetIdOrCode ||
+        b.code.toUpperCase() === targetIdOrCode.toUpperCase()
+    );
+    if (matchedBooking) {
+      const phase = getBookingOperatingPhase(
+        matchedBooking,
+        slotMap.get(matchedBooking.slotId),
+        tourMap.get(matchedBooking.tourId),
+        new Date()
+      );
+      if (phase === 'upcoming') {
+        setFeedback({
+          tone: 'error',
+          text:
+            mode === 'checkin'
+              ? `Suất của đơn ${matchedBooking.code} chưa đến thời gian hoạt động. Chỉ có thể check-in trong khoảng từ thời gian bắt đầu đến thời gian kết thúc suất.`
+              : `Suất của đơn ${matchedBooking.code} chưa đến thời gian hoạt động. Chỉ có thể đóng dấu hoàn tất trong khoảng từ thời gian bắt đầu đến thời gian kết thúc suất.`,
+        });
+        return;
+      }
+      if (phase === 'ended') {
+        setFeedback({
+          tone: 'error',
+          text:
+            mode === 'checkin'
+              ? `Suất của đơn ${matchedBooking.code} đã kết thúc thời gian hoạt động nên không thể check-in.`
+              : `Suất của đơn ${matchedBooking.code} đã kết thúc thời gian hoạt động nên không thể đóng dấu hoàn tất.`,
+        });
+        return;
+      }
     }
     busyActionRef.current = true;
     setBusyAction(true);
     setFeedback(null);
     try {
-      if (mode === 'checkin') {
-        const res = await checkInBooking({ token: val });
-        setFeedback({ ok: res.ok, text: res.message });
+      if (mode === 'checkin' && parsedCheckIn && parsedCheckIn.kind !== 'invalid') {
+        const res = await checkInBooking(
+          parsedCheckIn.kind === 'token'
+            ? { token: parsedCheckIn.token }
+            : { code: parsedCheckIn.code }
+        );
+        if (res.ok) setQrInput('');
+        setFeedback({ tone: res.ok ? 'success' : 'error', text: res.message });
       } else {
-        const targetIdOrCode = extractBookingIdOrCodeFromQrOrRaw(val);
         const res = await stampBookingComplete(targetIdOrCode);
-        setFeedback({ ok: res.ok, text: res.message });
+        if (res.ok) setQrInput('');
+        setFeedback({ tone: res.ok ? 'success' : 'error', text: res.message });
       }
     } finally {
       busyActionRef.current = false;
@@ -168,9 +260,6 @@ export function ProviderBookingsTab({
       );
     });
   }, [bookings, search, statusFilter]);
-
-  const tourMap = new Map(tours.map((t) => [t.id, t]));
-  const slotMap = new Map(slots.map((s) => [s.id, s]));
 
   const statusCounts = useMemo(() => {
     const closedStatuses = new Set(['cancelled', 'expired', 'refunded', 'no_show']);
@@ -210,7 +299,7 @@ export function ProviderBookingsTab({
                 Bàn đón khách &amp; Quét vé QR
               </h2>
               <p className="text-xs text-ink-muted">
-                Quét camera trực tiếp hoặc dán mã vé QR từ khách hàng để xác thực có mặt 1 lần.
+                Quét camera vé QR trực tiếp, dán mã vé QR hoặc nhập mã đơn DSS-XXXXXX nếu không thể sử dụng camera.
               </p>
             </div>
           </div>
@@ -235,10 +324,10 @@ export function ProviderBookingsTab({
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-ink">
-                  Bước 1: Quét hoặc dán mã vé QR
+                  Bước 1: Quét vé QR hoặc nhập mã đơn
                 </p>
                 <p className="text-[11px] text-ink-muted mt-0.5">
-                  Mở camera hoặc dán mã vé QR do khách xuất trình tại xưởng.
+                  Mở camera quét vé QR do khách xuất trình, hoặc nhập mã đơn DSS-XXXXXX nếu không thể sử dụng camera.
                 </p>
               </div>
             </li>
@@ -254,13 +343,23 @@ export function ProviderBookingsTab({
                   Bước 2: Xác nhận khách vào xưởng &amp; hoàn tất trải nghiệm
                 </p>
                 <p className="text-[11px] text-ink-muted mt-0.5">
-                  Xác nhận check-in một lần, sau đó đóng dấu hoàn tất khi buổi học kết thúc.
+                  Xác nhận check-in một lần và đóng dấu hoàn tất trong thời gian hoạt động của suất (từ thời gian bắt đầu đến thời gian kết thúc).
                 </p>
               </div>
             </li>
           </ol>
 
+          {activeOperatingBookingsCount === 0 && (
+            <div className="rounded-xl border border-border bg-cream/70 px-3.5 py-2.5 flex items-center gap-2 text-xs text-ink-muted">
+              <Clock className="w-4 h-4 shrink-0 text-warning-strong" aria-hidden="true" />
+              <span>
+                Hiện chưa có suất nào nằm trong thời gian hoạt động. Nút check-in và đóng dấu sẽ tự động mở khóa khi suất bắt đầu.
+              </span>
+            </div>
+          )}
+
           <QrCameraScannerButton
+            onCameraUnavailable={() => setCameraUnavailable(true)}
             onDetected={(val) => {
               setQrInput(val);
               handleQrSubmit(val, 'checkin');
@@ -273,7 +372,7 @@ export function ProviderBookingsTab({
               type="text"
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
-              placeholder="Dán mã vé QR của khách (hoặc mã DSS-XXXXXX khi đóng dấu hoàn tất)..."
+              placeholder="Dán mã vé QR của khách hoặc nhập mã đơn DSS-XXXXXX..."
               aria-label="Mã vé QR hoặc mã đơn để check-in"
               className="flex-1 h-11 px-3.5 rounded-xl bg-canvas border border-border font-mono text-xs text-ink focus:border-accent"
             />
@@ -301,9 +400,11 @@ export function ProviderBookingsTab({
             <div
               role="status"
               className={`px-4 py-2.5 rounded-xl text-xs font-semibold border ${
-                feedback.ok
+                feedback.tone === 'success'
                   ? 'bg-success-soft border-success-border text-success-strong'
-                  : 'bg-danger-soft border-danger-border text-danger'
+                  : feedback.tone === 'info'
+                    ? 'bg-info-soft border-info-border text-info'
+                    : 'bg-danger-soft border-danger-border text-danger'
               }`}
             >
               {feedback.text}
@@ -317,24 +418,49 @@ export function ProviderBookingsTab({
         tours={tours}
         slots={slots}
         bookings={bookings}
+        nowDate={nowDate}
+        cameraUnavailable={cameraUnavailable}
         busy={busyAction}
         onCheckIn={(id) => {
           const b = bookings.find((x) => x.id === id);
-          setFeedback({
-            ok: false,
-            text: `Vui lòng quét mã QR hoặc dán mã vé QR trên điện thoại của khách ${b ? `${b.visitorName} (${b.code})` : ''} tại bàn đón khách phía trên.`,
-          });
-          qrInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          qrInputRef.current?.focus();
+          if (!b) return;
+          if (cameraUnavailable) {
+            void handleQrSubmit(b.code, 'checkin');
+          } else {
+            focusQrDeskForBooking(b);
+          }
         }}
         onStamp={async (id) => {
           if (busyActionRef.current) return;
+          const b = bookings.find((x) => x.id === id);
+          if (b) {
+            const phase = getBookingOperatingPhase(
+              b,
+              slotMap.get(b.slotId),
+              tourMap.get(b.tourId),
+              new Date()
+            );
+            if (phase === 'upcoming') {
+              setFeedback({
+                tone: 'error',
+                text: `Suất của đơn ${b.code} chưa đến thời gian hoạt động. Chỉ có thể đóng dấu hoàn tất trong khoảng từ thời gian bắt đầu đến thời gian kết thúc suất.`,
+              });
+              return;
+            }
+            if (phase === 'ended') {
+              setFeedback({
+                tone: 'error',
+                text: `Suất của đơn ${b.code} đã kết thúc thời gian hoạt động nên không thể đóng dấu hoàn tất.`,
+              });
+              return;
+            }
+          }
           busyActionRef.current = true;
           setBusyAction(true);
           setFeedback(null);
           try {
             const res = await stampBookingComplete(id);
-            setFeedback({ ok: res.ok, text: res.message });
+            setFeedback({ tone: res.ok ? 'success' : 'error', text: res.message });
           } finally {
             busyActionRef.current = false;
             setBusyAction(false);
@@ -403,8 +529,23 @@ export function ProviderBookingsTab({
                 bk.status === 'no_show';
               const displayTourTitle = tour?.title || bk.tourTitle || 'Trải nghiệm làng nghề';
               const resolvedSlot = resolveBookingSlotSnapshot(bk, slot);
+              const durationMin = tour?.durationMinutes ?? 120;
+              const operatingPhase = getBookingOperatingPhase(bk, slot, tour, nowDate);
+              const inOperatingWindow = operatingPhase === 'active';
+              const lockBadgeLabel =
+                operatingPhase === 'upcoming'
+                  ? 'Chưa đến giờ hoạt động'
+                  : operatingPhase === 'ended'
+                    ? 'Đã hết giờ hoạt động'
+                    : null;
+              const lockTitle =
+                operatingPhase === 'upcoming'
+                  ? 'Khóa: Suất chưa nằm trong thời gian hoạt động'
+                  : operatingPhase === 'ended'
+                    ? 'Khóa: Suất đã kết thúc thời gian hoạt động'
+                    : undefined;
               const displaySlotText = resolvedSlot
-                ? `${formatSlotDate(resolvedSlot.date)} ${resolvedSlot.startTime}`
+                ? `${formatSlotDate(resolvedSlot.date)} ${formatSlotOperatingTimeRange(resolvedSlot, durationMin)}`
                 : '';
               const isCopied = copiedCode === bk.code;
               return (
@@ -449,6 +590,10 @@ export function ProviderBookingsTab({
                           ({CANCEL_REASON_META[bk.cancelledReason] || bk.cancelledReason})
                         </span>
                       )}
+                      {(bk.status === 'checked_in' || bk.status === 'completed') &&
+                        bk.checkinMethod === 'code_fallback' && (
+                          <StatusBadge tone="neutral">Check-in mã đơn</StatusBadge>
+                        )}
                     </div>
                     <p className="text-sm font-semibold text-ink">
                       {displayTourTitle} · <span className="text-accent">{bk.visitorName}</span> (
@@ -471,25 +616,64 @@ export function ProviderBookingsTab({
                       </span>
                     )}
                     {bk.status === 'confirmed' && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => handleQrSubmit(bk.code, 'checkin')}
-                        className="px-3.5 min-h-[40px] py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Check-in ngay
-                      </button>
+                      <>
+                        {!inOperatingWindow && lockBadgeLabel && (
+                          <StatusBadge
+                            tone={operatingPhase === 'upcoming' ? 'warning' : 'neutral'}
+                          >
+                            {lockBadgeLabel}
+                          </StatusBadge>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyAction || !inOperatingWindow}
+                          title={lockTitle}
+                          onClick={() => {
+                            if (cameraUnavailable) {
+                              void handleQrSubmit(bk.code, 'checkin');
+                            } else {
+                              focusQrDeskForBooking(bk);
+                            }
+                          }}
+                          className="px-3.5 min-h-[40px] py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {!inOperatingWindow && (
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>Check-in ngay</span>
+                        </button>
+                      </>
                     )}
                     {bk.status === 'checked_in' && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => handleQrSubmit(bk.id, 'stamp')}
-                        className="px-3.5 min-h-[40px] py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Hoàn tất &amp; Đóng dấu</span>
-                      </button>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        {!inOperatingWindow && lockBadgeLabel && (
+                          <StatusBadge
+                            tone={operatingPhase === 'upcoming' ? 'warning' : 'neutral'}
+                          >
+                            {operatingPhase === 'ended'
+                              ? 'Đã hết giờ · Tự động hoàn tất sau 24 giờ'
+                              : lockBadgeLabel}
+                          </StatusBadge>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyAction || !inOperatingWindow}
+                          title={
+                            operatingPhase === 'ended'
+                              ? 'Đã hết giờ hoạt động · Hệ thống sẽ tự động hoàn tất sau 24 giờ'
+                              : lockTitle
+                          }
+                          onClick={() => handleQrSubmit(bk.id, 'stamp')}
+                          className="px-3.5 min-h-[40px] py-2 rounded-xl bg-moss hover:bg-moss-hover disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {inOperatingWindow ? (
+                            <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>Hoàn tất &amp; Đóng dấu</span>
+                        </button>
+                      </div>
                     )}
                     {(bk.status === 'checked_in' || bk.status === 'completed') && (
                       <select
@@ -504,12 +688,12 @@ export function ProviderBookingsTab({
                           try {
                             await updateBookingCraftStatus(bk.id, next);
                             setFeedback({
-                              ok: true,
+                              tone: 'success',
                               text: `Đã cập nhật trạng thái thành phẩm cho ${bk.code}.`,
                             });
                           } catch (err) {
                             setFeedback({
-                              ok: false,
+                              tone: 'error',
                               text:
                                 err instanceof Error
                                   ? err.message

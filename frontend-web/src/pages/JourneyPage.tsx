@@ -336,7 +336,14 @@ export function JourneyPage({
       new Date(bk.holdExpiresAt).getTime() <= nowMs);
 
   const handlePendingQrClick = (bk: Booking) => {
-    if (bk.status !== 'pending' || isBookingHoldExpired(bk) || demoPayingId === bk.id) return;
+    if (
+      bk.status !== 'pending' ||
+      bk.canRetryPayment ||
+      isBookingHoldExpired(bk) ||
+      demoPayingId === bk.id
+    ) {
+      return;
+    }
     const now = Date.now();
     const prev = qrClicksRef.current.get(bk.id);
     const nextCount = prev && now - prev.lastAt <= 1500 ? prev.count + 1 : 1;

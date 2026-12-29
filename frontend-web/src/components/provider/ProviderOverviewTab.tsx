@@ -257,7 +257,7 @@ function SmoothRevenueSvgChart({
           {points.map((pt, idx) => {
             const isActive = activeIdx === idx;
             return (
-              <g key={pt.label} onMouseEnter={() => setActiveIdx(idx)}>
+              <g key={`${pt.label}-${idx}`} onMouseEnter={() => setActiveIdx(idx)}>
                 <title>
                   {pt.label}: {formatVND(pt.gross)} ({pt.bookings} đơn)
                 </title>

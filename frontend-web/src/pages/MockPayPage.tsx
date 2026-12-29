@@ -142,16 +142,11 @@ export function MockPayPage({
         Boolean(info.hold_expires_at) &&
         new Date(info.hold_expires_at).getTime() <= Date.now()));
   const isAlreadyConfirmed = info?.booking_status === 'confirmed';
-  const isPaymentFailed =
-    Boolean(info) &&
-    !isAlreadyConfirmed &&
-    !isLockedExpired &&
-    info.booking_status === 'pending' &&
-    info.payment_status === 'failed';
-  const isClosedUnpayable =
-    Boolean(info) &&
-    !isAlreadyConfirmed &&
-    (isLockedExpired || info.booking_status !== 'pending');
+  const isAlreadySettled =
+    info?.booking_status === 'confirmed' ||
+    info?.booking_status === 'checked_in' ||
+    info?.booking_status === 'completed' ||
+    info?.booking_status === 'refunded';
   const slotTier =
     info && (info.slot_start_at || (info.slot_date && info.slot_start_time))
       ? getSlotRefundTier({
@@ -160,9 +155,20 @@ export function MockPayPage({
           startTime: info.slot_start_time || '00:00',
         })
       : null;
+  const isSlotStarted = Boolean(slotTier && slotTier.tier === 'started');
+  const isPaymentFailed =
+    Boolean(info) &&
+    !isAlreadySettled &&
+    !isLockedExpired &&
+    info.booking_status === 'pending' &&
+    info.payment_status === 'failed';
+  const isClosedUnpayable =
+    Boolean(info) &&
+    !isAlreadySettled &&
+    (isLockedExpired || isSlotStarted || info.booking_status !== 'pending');
 
   const triggerOutcome = async (status: 'PAID' | 'FAILED', simulateLate = false) => {
-    if (busyRef.current || isClosedUnpayable || isAlreadyConfirmed || isPaymentFailed) return;
+    if (busyRef.current || isClosedUnpayable || isAlreadySettled || isPaymentFailed) return;
     if (
       info?.hold_expires_at &&
       new Date(info.hold_expires_at).getTime() <= Date.now()
@@ -228,7 +234,7 @@ export function MockPayPage({
   };
 
   const qrTripleClick = useTripleClick(() => {
-    if (!busy && !resultMsg && !isClosedUnpayable && !isAlreadyConfirmed && !isPaymentFailed) {
+    if (!busy && !resultMsg && !isClosedUnpayable && !isAlreadySettled && !isPaymentFailed) {
       void triggerOutcome('PAID', false);
     }
   });
@@ -303,7 +309,7 @@ export function MockPayPage({
 
               {/* Order Summary & Simulated QR (only active while hold is valid) */}
               <div className="rounded-2xl bg-canvas/80 border border-border-warm p-4 flex flex-col sm:flex-row items-center gap-4">
-                {!isClosedUnpayable && !isAlreadyConfirmed ? (
+                {!isClosedUnpayable && !isAlreadySettled ? (
                   <div className="select-none shrink-0" {...qrTripleClick}>
                     <QrCodeSvg
                       value={`VIETQR:${info.order_ref}:${info.amount}`}
@@ -311,10 +317,20 @@ export function MockPayPage({
                     />
                   </div>
                 ) : (
-                  <div className="w-[104px] h-[104px] rounded-2xl border border-dashed border-danger-border bg-danger-soft/60 flex flex-col items-center justify-center gap-1.5 text-danger shrink-0">
-                    <Lock className="w-6 h-6" aria-hidden="true" />
+                  <div
+                    className={`w-[104px] h-[104px] rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1.5 shrink-0 ${
+                      isAlreadySettled
+                        ? 'border-moss-border bg-moss-soft/60 text-moss'
+                        : 'border-danger-border bg-danger-soft/60 text-danger'
+                    }`}
+                  >
+                    {isAlreadySettled ? (
+                      <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+                    ) : (
+                      <Lock className="w-6 h-6" aria-hidden="true" />
+                    )}
                     <span className="text-[10px] font-bold uppercase tracking-wider">
-                      {isAlreadyConfirmed ? 'Đã thanh toán' : 'Đã khóa'}
+                      {isAlreadySettled ? 'Đã thanh toán' : 'Đã khóa'}
                     </span>
                   </div>
                 )}
@@ -331,8 +347,12 @@ export function MockPayPage({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-ink-muted">Trạng thái</span>
-                    <StatusBadge tone={isClosedUnpayable ? 'danger' : isAlreadyConfirmed ? 'success' : 'neutral'}>
-                      {isLockedExpired ? 'Hết hạn · Đã khóa' : info.booking_status}
+                    <StatusBadge tone={isClosedUnpayable ? 'danger' : isAlreadySettled ? 'success' : 'neutral'}>
+                      {isLockedExpired
+                        ? 'Hết hạn · Đã khóa'
+                        : isSlotStarted && info.booking_status === 'pending'
+                          ? 'Suất đã bắt đầu'
+                          : info.booking_status}
                     </StatusBadge>
                   </div>
                   {info.booking_status === 'pending' && info.hold_expires_at && !isClosedUnpayable && (
@@ -404,12 +424,18 @@ export function MockPayPage({
                     </div>
                   </div>
                 )
-              ) : isAlreadyConfirmed ? (
+              ) : isAlreadySettled ? (
                 <div className="rounded-2xl border border-moss-border bg-moss-soft/80 p-5 text-sm space-y-4">
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
                     <p className="font-medium leading-relaxed text-ink">
-                      Đơn đặt chỗ này đã được thanh toán thành công và phát hành vé QR check-in.
+                      {isAlreadyConfirmed
+                        ? 'Đơn đặt chỗ này đã được thanh toán thành công và phát hành vé QR check-in.'
+                        : info.booking_status === 'refunded'
+                          ? 'Đơn đặt chỗ này đã được hoàn tiền.'
+                          : info.booking_status === 'completed'
+                            ? 'Đơn đặt chỗ này đã hoàn tất trải nghiệm.'
+                            : 'Khách đã check-in tại xưởng cho đơn đặt chỗ này.'}
                     </p>
                   </div>
                   <button
@@ -465,12 +491,14 @@ export function MockPayPage({
                       <p className="font-bold">
                         {isLockedExpired
                           ? 'Đã khóa thanh toán — Đơn đặt chỗ đã quá hạn giữ chỗ'
-                          : 'Đơn đặt chỗ không còn ở trạng thái cho phép thanh toán'}
+                          : isSlotStarted && info.booking_status === 'pending'
+                            ? 'Suất trải nghiệm đã bắt đầu nên không thể thanh toán'
+                            : 'Đơn đặt chỗ không còn ở trạng thái cho phép thanh toán'}
                       </p>
                       <p className="text-xs text-ink-body leading-relaxed">
-                        Khi quá hạn giữ chỗ, hệ thống lập tức khóa chức năng thanh toán và hoàn
-                        trả suất về xưởng (tuyệt đối không có ngoại lệ). Vui lòng chọn lại trải
-                        nghiệm đó và thực hiện đặt chỗ thanh toán mới.
+                        {isSlotStarted && info.booking_status === 'pending'
+                          ? 'Suất trải nghiệm của đơn này đã bắt đầu. Vui lòng chọn suất khác trong thời gian tới và đặt đơn mới.'
+                          : 'Khi quá hạn giữ chỗ, hệ thống lập tức khóa chức năng thanh toán và hoàn trả suất về xưởng (tuyệt đối không có ngoại lệ). Vui lòng chọn lại trải nghiệm đó và thực hiện đặt chỗ thanh toán mới.'}
                       </p>
                     </div>
                   </div>

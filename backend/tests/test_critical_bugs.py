@@ -93,7 +93,8 @@ def test_bug2_checkin_and_complete_strict_provider_ownership_and_single_use_qr(t
         == 403
     )
 
-    # 2. Customer reads signed ES256 QR token for confirmed bk-101 (code-only check-in is forbidden per REPORT #13)
+    # 2. Customer reads signed ES256 QR token for confirmed bk-101;
+    #    booking code fallback still enforces validation, ownership, and operating window
     bk_detail = pub.get(
         "/api/v1/bookings/bk-101",
         headers={"Authorization": f"Bearer {cust['access_token']}"},
@@ -101,13 +102,37 @@ def test_bug2_checkin_and_complete_strict_provider_ownership_and_single_use_qr(t
     qr_token = bk_detail["checkin_token"]
     assert qr_token
 
-    code_only_res = pub.post(
+    empty_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers={"Authorization": f"Bearer {prov1['access_token']}"},
+        json={},
+    )
+    assert empty_res.status_code == 422
+    assert empty_res.json()["code"] == "VALIDATION_ERROR"
+
+    bad_code_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers={"Authorization": f"Bearer {prov1['access_token']}"},
+        json={"code": "BADCODE"},
+    )
+    assert bad_code_res.status_code == 422
+    assert bad_code_res.json()["code"] == "VALIDATION_ERROR"
+
+    other_code_res = pub.post(
+        "/api/v1/provider/checkin",
+        headers={"Authorization": f"Bearer {prov2['access_token']}"},
+        json={"code": "DSS-849201"},
+    )
+    assert other_code_res.status_code == 403
+    assert other_code_res.json()["code"] == "NOT_OWNER"
+
+    early_code_res = pub.post(
         "/api/v1/provider/checkin",
         headers={"Authorization": f"Bearer {prov1['access_token']}"},
         json={"code": "DSS-849201"},
     )
-    assert code_only_res.status_code == 422
-    assert code_only_res.json()["code"] == "QR_TOKEN_REQUIRED"
+    assert early_code_res.status_code == 409
+    assert early_code_res.json()["code"] == "CHECKIN_WINDOW"
 
     # 3. Other provider gets 403 NOT_OWNER even with customer's QR token
     other_res = pub.post(

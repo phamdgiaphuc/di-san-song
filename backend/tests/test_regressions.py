@@ -901,11 +901,26 @@ def test_auto_cleanup_unpaid_abandoned_bookings_protects_paid_and_refunded(test_
     assert "bk-101" in ids_after_auto
     assert "bk-late-1" in ids_after_auto
 
-    # 2. Manual immediate cleanup removes remaining unpaid cancelled booking, STILL protects paid & late_payment refunded
+    # 2. Manual cleanup enforces minimum 24h floor (rejects 0h / <24h), cleans >=24h unpaid bookings,
+    #    and STILL protects paid & late_payment refunded bookings
+    assert (
+        adm.post(
+            "/api/v1/admin/bookings/cleanup-unpaid",
+            headers=h_adm,
+            json={"older_than_hours": 0},
+        ).status_code
+        == 422
+    )
+    with SessionLocal() as s:
+        row_can = s.get(Booking, bk_can["id"])
+        row_can.hold_expires_at = utc_now() - timedelta(hours=30)
+        row_can.updated_at = utc_now() - timedelta(hours=25)
+        s.commit()
+
     clean_res = adm.post(
         "/api/v1/admin/bookings/cleanup-unpaid",
         headers=h_adm,
-        json={"older_than_hours": 0},
+        json={"older_than_hours": 24},
     )
     assert clean_res.status_code == 200, clean_res.text
     assert clean_res.json()["cleaned_bookings"] >= 1
@@ -924,11 +939,16 @@ def test_auto_cleanup_unpaid_abandoned_bookings_protects_paid_and_refunded(test_
     assert chain_res.status_code == 200
     assert chain_res.json()["ok"] is True
 
-    # 4. System config allows updating unpaid_booking_cleanup_hours in 0..720 and rejects out-of-range
+    # 4. System config enforces unpaid_booking_cleanup_hours in 24..720 and rejects out-of-range
     assert adm.patch(
         "/api/v1/admin/config",
         headers=h_adm,
-        json={"key": "unpaid_booking_cleanup_hours", "value": 12, "reason": "Adjust cleanup window"},
+        json={"key": "unpaid_booking_cleanup_hours", "value": 12, "reason": "Below 24h floor"},
+    ).status_code == 422
+    assert adm.patch(
+        "/api/v1/admin/config",
+        headers=h_adm,
+        json={"key": "unpaid_booking_cleanup_hours", "value": 48, "reason": "Adjust cleanup window"},
     ).status_code == 200
     assert adm.patch(
         "/api/v1/admin/config",

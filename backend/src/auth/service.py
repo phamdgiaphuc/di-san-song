@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import inspect as sa_inspect, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.audit.service import write_audit_log
@@ -55,9 +56,11 @@ def normalize_phone(raw: str) -> str:
         return trimmed.lower()
     digits = re.sub(r"[\s().-]", "", trimmed)
     if digits.startswith("+84"):
-        return "0" + digits[3:]
+        rest = digits[3:]
+        return rest if rest.startswith("0") else "0" + rest
     if digits.startswith("84") and len(digits) >= 10:
-        return "0" + digits[2:]
+        rest = digits[2:]
+        return rest if rest.startswith("0") else "0" + rest
     return digits
 
 
@@ -275,7 +278,11 @@ def register_public_user(
         phone_verified=(settings.APP_ENV != "production"),
     )
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError(409, "CONFLICT", "Số điện thoại hoặc email đã được đăng ký.") from exc
     assign_role(db, user.id, role)
 
     created_provider_id: str | None = None
@@ -316,7 +323,11 @@ def register_public_user(
     tokens = _issue_public_session(
         db, user, ip_address=ip_address, user_agent=user_agent, roles=[role]
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError(409, "CONFLICT", "Số điện thoại hoặc email đã được đăng ký.") from exc
     return {
         **tokens,
         "user": build_user_profile(
@@ -418,6 +429,9 @@ def verify_otp_code(db: Session, user: User, channel: str, code: str) -> None:
     else:
         target.phone_verified = True
         user.phone_verified = True
+        if not target.email:
+            target.email_verified = True
+            user.email_verified = True
     db.commit()
 
 

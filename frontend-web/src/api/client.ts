@@ -163,6 +163,11 @@ export function clearStoredTokens() {
   clearLegacyPersistedTokens();
 }
 
+export function broadcastSessionInvalidated(prevRefreshToken: string | null) {
+  if (!prevRefreshToken) return;
+  broadcastAuthSync({ type: 'SESSION_INVALIDATED', prevRefreshToken });
+}
+
 function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   try {
     const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;

@@ -171,6 +171,7 @@ export interface Booking {
   paymentUrl?: string;
   canRetryPayment?: boolean;
   checkinToken?: string;
+  checkinMethod?: 'qr' | 'code_fallback';
   createdAt: string;
   holdExpiresAt: string;
   paidAt?: string;
@@ -219,6 +220,7 @@ export interface PassportSummary {
   totalStamps: number;
   distinctCrafts: number;
   unlockedVouchers: string[];
+  usedVouchers?: string[];
   badges: Array<{
     id: string;
     title: string;
@@ -228,6 +230,7 @@ export interface PassportSummary {
     progressCurrent: number;
     progressTarget: number;
     rewardCode?: string;
+    rewardUsed?: boolean;
   }>;
   stamps: PassportStamp[];
 }

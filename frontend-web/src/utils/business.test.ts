@@ -25,17 +25,23 @@ import {
   computeProviderCashflow,
   filterUserVisibleTours,
   formatHoursRemainingVi,
+  formatSlotOperatingTimeRange,
   generateRecurringSlots,
   getBookableTourSlots,
+  getBookingOperatingPhase,
   getBrandIdentityForRole,
   getDefaultRescheduleSlotDateTime,
+  getSlotOperatingPhase,
   getSlotRefundTier,
   getVisibleNavTags,
   hasBookableOpenSlot,
+  isBookingActionableNow,
   isSlotBookableNow,
   isSlotCompleted,
   isSlotEnded,
   isSlotExpired,
+  isSlotInOperatingWindow,
+  parseCheckInInput,
   parseSlotEndDate,
   resolveBookingSlotSnapshot,
   selectFeaturedLeaderboardTour,
@@ -264,11 +270,29 @@ test('generateRecurringSlots, computeProviderCashflow, computePassportRewards & 
         createdAt: '2026-12-01T00:00:00Z',
         holdExpiresAt: '2026-12-01T00:15:00Z',
       },
+      {
+        id: 'b3',
+        code: 'DSS-3',
+        tourId: 't-1',
+        slotId: 's-1',
+        providerId: 'p-1',
+        visitorId: 'u-1',
+        visitorName: 'C',
+        visitorCccd: '001201012347',
+        visitorPhone: '0901234569',
+        guests: 1,
+        totalAmount: 200000,
+        retainedAmount: 200000,
+        status: 'expired',
+        paymentStatus: 'non_refundable',
+        createdAt: '2026-12-01T00:00:00Z',
+        holdExpiresAt: '2026-12-01T00:15:00Z',
+      },
     ],
     15
   );
   assert.equal(cashflow.escrowNet, 425000);
-  assert.equal(cashflow.releasableNet, 255000);
+  assert.equal(cashflow.releasableNet, 425000);
 
   const stamps: PassportStamp[] = [
     { id: '1', visitorId: 'u', providerId: 'p1', tourId: 't1', bookingId: 'b1', title: 'A', village: 'A', craft: 'Gốm', stampedAt: '2026-12-01' },
@@ -917,4 +941,130 @@ test('hasBookableOpenSlot, filterUserVisibleTours, and selectFeaturedLeaderboard
   const tEnd = new Date('2026-12-20T00:00:00+07:00');
   assert.equal(selectFeaturedLeaderboardTour(tours, slots, leaderboard, tEnd), null);
   assert.deepEqual(filterUserVisibleTours(tours, slots, tEnd), []);
+});
+
+test('operating window rules: check-in, stamping, and attention banner only unlock within [start, end]', () => {
+  const tour: Tour = {
+    id: 't-op',
+    providerId: 'p-op',
+    title: 'Chạm Nét Hoa Lam – Trải Nghiệm Gốm Chu Đậu',
+    craft: 'Gốm',
+    durationMinutes: 120,
+    pricePerPerson: 400000,
+    maxCapacity: 15,
+    description: 'Test',
+    highlights: [],
+    status: 'published',
+    isActive: true,
+  };
+  const slot: TourSlot = {
+    id: 'slot-op-1',
+    tourId: tour.id,
+    date: '2026-12-29',
+    startTime: '21:30',
+    startAt: '2026-12-29T14:30:00Z',
+    endAt: '2026-12-29T16:30:00Z',
+    capacity: 15,
+    bookedSeats: 10,
+    status: 'open',
+  };
+  const mkBk = (status: Booking['status'], overrides: Partial<Booking> = {}): Booking => ({
+    id: `bk-${status}`,
+    code: 'DSS-AMQ776',
+    tourId: tour.id,
+    slotId: slot.id,
+    providerId: tour.providerId,
+    visitorId: 'u-1',
+    visitorName: 'Nguyễn Văn A',
+    visitorCccd: '********4455',
+    visitorPhone: '0999888777',
+    guests: 10,
+    totalAmount: 4000000,
+    status,
+    paymentStatus: status === 'pending' ? 'unpaid' : 'paid',
+    createdAt: '2026-12-29T01:00:00Z',
+    holdExpiresAt: '2026-12-29T01:15:00Z',
+    slotDate: slot.date,
+    slotStartTime: slot.startTime,
+    slotStartAt: slot.startAt,
+    slotEndAt: slot.endAt,
+    ...overrides,
+  });
+
+  const confirmedBk = mkBk('confirmed');
+  const checkedInBk = mkBk('checked_in');
+  const completedBk = mkBk('completed');
+  const pendingBk = mkBk('pending');
+  const cancelledBk = mkBk('cancelled');
+
+  // Screenshot scenario: 2026-12-29 11:50 VN for a 21:30–23:30 slot
+  const beforeStart = new Date('2026-12-29T11:50:00+07:00');
+  assert.equal(getSlotOperatingPhase(slot, beforeStart, 120), 'upcoming');
+  assert.equal(isSlotInOperatingWindow(slot, beforeStart, 120), false);
+  assert.equal(isBookingActionableNow(confirmedBk, slot, tour, beforeStart), false);
+  assert.equal(isBookingActionableNow(checkedInBk, slot, tour, beforeStart), false);
+  assert.equal(formatSlotOperatingTimeRange(slot, 120), '21:30–23:30');
+
+  // Exact start, mid-session, and exact end are active
+  for (const ts of [
+    '2026-12-29T21:30:00+07:00',
+    '2026-12-29T22:15:00+07:00',
+    '2026-12-29T23:30:00+07:00',
+  ]) {
+    const now = new Date(ts);
+    assert.equal(getSlotOperatingPhase(slot, now, 120), 'active');
+    assert.equal(isSlotInOperatingWindow(slot, now, 120), true);
+    assert.equal(isBookingActionableNow(confirmedBk, slot, tour, now), true);
+    assert.equal(isBookingActionableNow(checkedInBk, slot, tour, now), true);
+    assert.equal(isBookingActionableNow(completedBk, slot, tour, now), false);
+    assert.equal(isBookingActionableNow(pendingBk, slot, tour, now), false);
+    assert.equal(isBookingActionableNow(cancelledBk, slot, tour, now), false);
+  }
+
+  // After end: locked again and hidden from attention banner
+  const afterEnd = new Date('2026-12-29T23:31:00+07:00');
+  assert.equal(getSlotOperatingPhase(slot, afterEnd, 120), 'ended');
+  assert.equal(isSlotInOperatingWindow(slot, afterEnd, 120), false);
+  assert.equal(isBookingActionableNow(confirmedBk, slot, tour, afterEnd), false);
+  assert.equal(isBookingActionableNow(checkedInBk, slot, tour, afterEnd), false);
+
+  // Snapshot mismatch guard: historical booking without slotStartAt/slotEndAt must not inherit rescheduled live slot
+  const historicalNoIso = mkBk('confirmed', {
+    slotDate: '2026-12-21',
+    slotStartTime: '09:00',
+    slotStartAt: undefined,
+    slotEndAt: undefined,
+  });
+  const resolved = resolveBookingSlotSnapshot(historicalNoIso, slot);
+  assert.ok(resolved);
+  assert.equal(resolved.startAt, undefined);
+  assert.equal(resolved.endAt, undefined);
+  assert.equal(
+    getBookingOperatingPhase(historicalNoIso, slot, tour, new Date('2026-12-29T22:00:00+07:00')),
+    'ended'
+  );
+});
+
+test('parseCheckInInput accepts signed JWT tokens and DSS-XXXXXX fallback codes', () => {
+  assert.deepEqual(parseCheckInInput('aaa.bbb.ccc'), {
+    kind: 'token',
+    token: 'aaa.bbb.ccc',
+  });
+  assert.deepEqual(parseCheckInInput('  eyJ.abc.xyz  '), {
+    kind: 'token',
+    token: 'eyJ.abc.xyz',
+  });
+  assert.deepEqual(parseCheckInInput('DSS-AMQ776'), {
+    kind: 'code',
+    code: 'DSS-AMQ776',
+  });
+  assert.deepEqual(parseCheckInInput('  dss-849201  '), {
+    kind: 'code',
+    code: 'DSS-849201',
+  });
+  assert.deepEqual(parseCheckInInput(''), { kind: 'invalid' });
+  assert.deepEqual(parseCheckInInput('   '), { kind: 'invalid' });
+  assert.deepEqual(parseCheckInInput('a..b'), { kind: 'invalid' });
+  assert.deepEqual(parseCheckInInput('BADCODE'), { kind: 'invalid' });
+  assert.deepEqual(parseCheckInInput('DSS-12'), { kind: 'invalid' });
 });

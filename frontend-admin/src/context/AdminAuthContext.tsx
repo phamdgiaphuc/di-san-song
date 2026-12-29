@@ -86,7 +86,13 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setOnAdminUnauthorized(() => {
       setAdminUser(null);
-      setConfirmPrompt(null);
+      setConfirmPrompt((prev) => {
+        if (prev && !promptResolvedRef.current) {
+          promptResolvedRef.current = true;
+          prev.resolve(false);
+        }
+        return null;
+      });
     });
     return () => setOnAdminUnauthorized(null);
   }, []);
