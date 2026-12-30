@@ -30,6 +30,7 @@ import {
   Modal,
   StatusBadge,
 } from '../components/ui/DesignSystem';
+import { LucianPasswordMeter } from '../components/lucian/LucianPasswordMeter';
 
 function GoogleMark() {
   return (
@@ -66,59 +67,6 @@ function FacebookMark() {
   );
 }
 
-function getPasswordStrength(pw: string): {
-  score: number;
-  label: string;
-  barClass: string;
-  textClass: string;
-} {
-  if (!pw) {
-    return {
-      score: 0,
-      label: 'Yếu',
-      barClass: 'bg-danger-strong',
-      textClass: 'text-danger',
-    };
-  }
-  const checks = [
-    pw.length >= 8,
-    /[a-z]/.test(pw) && /[A-Z]/.test(pw),
-    /\d/.test(pw),
-    /[^A-Za-z0-9]/.test(pw),
-  ];
-  const score = checks.filter(Boolean).length;
-  if (score <= 1) {
-    return {
-      score,
-      label: 'Yếu',
-      barClass: 'bg-danger-strong',
-      textClass: 'text-danger',
-    };
-  }
-  if (score === 2) {
-    return {
-      score,
-      label: 'Trung bình',
-      barClass: 'bg-warning-strong',
-      textClass: 'text-warning-strong',
-    };
-  }
-  if (score === 3) {
-    return {
-      score,
-      label: 'Khá',
-      barClass: 'bg-gold-bright',
-      textClass: 'text-gold',
-    };
-  }
-  return {
-    score: 4,
-    label: 'Mạnh',
-    barClass: 'bg-moss',
-    textClass: 'text-moss',
-  };
-}
-
 export function AuthPage({
   initialTab = 'login',
   initialRole = 'customer',
@@ -152,16 +100,12 @@ export function AuthPage({
   const [cccd, setCccd] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showSignupPw, setShowSignupPw] = useState(false);
   const [craft, setCraft] = useState<CraftCategory>('Gốm');
   const [artisanName, setArtisanName] = useState('');
   const [address, setAddress] = useState('');
   const [signupError, setSignupError] = useState<string | null>(null);
 
   const activeFocusRole: UserRole = tab === 'signup' ? signupRole : loginRoleFocus;
-  const pwStrength = getPasswordStrength(password);
-  const pwStrengthFilled =
-    password.length > 0 ? Math.max(1, pwStrength.score) : 0;
 
   const resolveRedirect = (role: UserRole, defaultTarget: string) => {
     if (
@@ -319,7 +263,11 @@ export function AuthPage({
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[56rem] h-[22rem] rounded-full bg-gold-bright/10 blur-3xl"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(48rem 18rem at 50% 0%, color-mix(in srgb, var(--color-gold-bright) 11%, transparent), transparent 65%)',
+        }}
         aria-hidden="true"
       />
       <div
@@ -335,11 +283,11 @@ export function AuthPage({
           <aside className="lg:col-span-5 relative overflow-hidden bg-gradient-to-b from-[#3A281E] via-[#2B1F19] to-[#211712] text-white p-6 sm:p-8 lg:p-9 flex flex-col justify-between gap-6">
             <div className="absolute inset-0 lattice-light opacity-50 pointer-events-none" aria-hidden="true" />
             <div
-              className="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-gold-bright/20 blur-3xl pointer-events-none"
-              aria-hidden="true"
-            />
-            <div
-              className="absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-accent/30 blur-3xl pointer-events-none"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                backgroundImage:
+                  'radial-gradient(18rem 18rem at 105% -5%, color-mix(in srgb, var(--color-gold-bright) 22%, transparent), transparent 65%), radial-gradient(20rem 20rem at -5% 105%, color-mix(in srgb, var(--color-accent) 32%, transparent), transparent 65%)',
+              }}
               aria-hidden="true"
             />
 
@@ -801,70 +749,25 @@ export function AuthPage({
                       aria-describedby={signupError ? 'signup-error' : undefined}
                       value={cccd}
                       onChange={(e) => setCccd(e.target.value)}
-                      placeholder="VD: 001201012345 (nhập đúng 12 chữ số)"
+                      placeholder="VD: 001201012345 (12 chữ số)"
                       className={`${inputCls} font-mono`}
                     />
                   </FormField>
 
-                  <FormField
-                    className="sm:col-span-2"
-                    label="Mật khẩu (tối thiểu 8 ký tự)"
-                    htmlFor="signup-password"
-                    required
-                  >
-                    <div className="relative">
-                      <Lock
-                        className="w-4 h-4 text-accent absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="signup-password"
-                        type={showSignupPw ? 'text' : 'password'}
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        aria-invalid={Boolean(signupError)}
-                        aria-describedby={signupError ? 'signup-error' : undefined}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Tạo mật khẩu bảo mật"
-                        className="w-full h-11 pl-10 pr-11 rounded-xl bg-canvas border border-border text-sm text-ink placeholder:text-ink-muted focus:border-accent"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showSignupPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                        onClick={() => setShowSignupPw((v) => !v)}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
-                      >
-                        {showSignupPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    <div className="mt-2 flex items-center gap-2.5">
-                      <div
-                        role="meter"
-                        aria-label="Độ mạnh mật khẩu"
-                        aria-valuemin={0}
-                        aria-valuemax={4}
-                        aria-valuenow={pwStrength.score}
-                        className="flex-1 grid grid-cols-4 gap-1"
-                      >
-                        {[0, 1, 2, 3].map((i) => (
-                          <span
-                            key={i}
-                            className={`h-1.5 rounded-full transition-colors ${
-                              i < pwStrengthFilled ? pwStrength.barClass : 'bg-surface-muted'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <span
-                        aria-live="polite"
-                        className={`text-[11px] font-semibold shrink-0 min-w-[64px] text-right ${pwStrength.textClass}`}
-                      >
-                        {pwStrength.label}
-                      </span>
-                    </div>
-                  </FormField>
+                  <div className="sm:col-span-2">
+                    <LucianPasswordMeter
+                      id="signup-password"
+                      value={password}
+                      onChange={setPassword}
+                      label="Mật khẩu (tối thiểu 8 ký tự)"
+                      placeholder="Tạo mật khẩu bảo mật"
+                      required
+                      minLength={8}
+                      invalid={Boolean(signupError)}
+                      describedBy={signupError ? 'signup-error' : undefined}
+                      autoComplete="new-password"
+                    />
+                  </div>
                 </div>
 
                 {signupError && (

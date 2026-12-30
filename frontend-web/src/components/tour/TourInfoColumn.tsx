@@ -11,6 +11,7 @@ import { aiReviewSummary, type ReviewSummaryResult } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { formatDuration, formatVND } from '../../utils/business';
 import { CraftImage, HeritageStampSeal } from '../HeritageVisuals';
+import { LucianRatingSummary } from '../lucian/LucianRatingSummary';
 import {
   Card,
   HorizontalScrollArea,
@@ -329,6 +330,12 @@ export function TourInfoColumn({
                 </StatusBadge>
               )}
             </div>
+
+            {tourReviews.length > 0 && (
+              <div className="rounded-[20px] border border-border bg-surface p-5 shadow-[var(--shadow-soft)]">
+                <LucianRatingSummary ratings={tourReviews.map((r) => r.rating)} />
+              </div>
+            )}
 
             {/* AI Review Summary (preserved when aiStatus.enabled && >= 3 reviews) */}
             {reviewSummary && reviewSummary.summary && (

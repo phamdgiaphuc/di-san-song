@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
 import type { CraftCategory } from '../types/domain';
+import { LucianThemeSwitch } from './lucian/LucianThemeSwitch';
 
 export const SUBTITLE_BY_CRAFT: Record<string, string> = {
   Gốm: 'Nghệ thuật đất & lửa',
@@ -448,9 +448,28 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
     sync();
     window.addEventListener(WEB_THEME_EVENT, sync);
     window.addEventListener('storage', sync);
+
+    const mq =
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+    const onSystemChange = (e: MediaQueryListEvent) => {
+      try {
+        const saved = localStorage.getItem('dss_theme');
+        if (saved === 'dark' || saved === 'light') return;
+      } catch {
+        // ignore storage errors
+      }
+      const next = e.matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      setDark(e.matches);
+    };
+    mq?.addEventListener('change', onSystemChange);
+
     return () => {
       window.removeEventListener(WEB_THEME_EVENT, sync);
       window.removeEventListener('storage', sync);
+      mq?.removeEventListener('change', onSystemChange);
     };
   }, []);
 
@@ -458,23 +477,5 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
     setWebTheme(dark ? 'light' : 'dark');
   };
 
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      aria-pressed={dark}
-      aria-label={dark ? 'Chuyển sang giao diện Giấy Dó (Sáng)' : 'Chuyển sang giao diện Sơn Mài Đêm (Tối)'}
-      title={dark ? 'Đang bật Sơn Mài Đêm — Nhấn để sang Sáng' : 'Đang bật Sáng — Nhấn để sang Sơn Mài Đêm'}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-surface hover:border-border-strong text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0 ${
-        compact ? 'w-10 h-10' : 'h-10 px-3 text-xs font-medium'
-      }`}
-    >
-      {dark ? (
-        <Sun className="w-4 h-4 text-gold" aria-hidden="true" />
-      ) : (
-        <Moon className="w-4 h-4 text-accent" aria-hidden="true" />
-      )}
-      {!compact && <span className="hidden lg:inline">{dark ? 'Sáng' : 'Tối'}</span>}
-    </button>
-  );
+  return <LucianThemeSwitch dark={dark} onToggle={toggle} compact={compact} />;
 }

@@ -1,0 +1,26 @@
+/* Lucian UX/UI Prompt #435 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#435 */
+.u435{position:relative;width:100%}
+.u435-t{--u435-tone:var(--ux-mint);position:relative;width:100%;min-height:52px;display:flex;align-items:center;gap:11px;padding:10px 10px 12px 14px;border-radius:16px;background:var(--ux-surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--u435-tone) 32%,var(--ux-line)),0 14px 30px -18px var(--ux-shadow-strong),0 2px 6px -2px var(--ux-shadow);transform:translate3d(var(--x,0px),0,0);opacity:var(--o,1);transition:transform .48s cubic-bezier(.3,1.42,.52,1),opacity .3s var(--ux-ease);touch-action:pan-y;user-select:none;-webkit-user-select:none;overflow:hidden;animation:u435-enter .46s cubic-bezier(.3,1.42,.52,1) both}
+.u435-t.is-drag{transition:opacity .2s var(--ux-ease);cursor:grabbing}
+.u435-t.tone-error{--u435-tone:var(--ux-danger)}
+.u435-t.tone-warning{--u435-tone:var(--ux-warn)}
+.u435-t.tone-info{--u435-tone:var(--color-info,var(--ux-accent-2))}
+@keyframes u435-enter{from{opacity:0;transform:translate3d(0,12px,0) scale(.96)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+.u435-ic{position:relative;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--u435-tone);color:#FFFFFF;animation:u435-pop .5s cubic-bezier(.34,1.7,.5,1) .08s both}
+.u435-ic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.u435-ic .u435-draw{stroke-dasharray:20;stroke-dashoffset:20;animation:u435-draw .4s var(--ux-ease) .2s forwards}
+@keyframes u435-draw{to{stroke-dashoffset:0}}
+@keyframes u435-pop{from{transform:scale(.3)}}
+.u435-tx{flex:1;min-width:0;font-size:.8125rem;font-weight:600;line-height:1.45;color:var(--ux-ink);white-space:normal;overflow-wrap:break-word}
+.u435-x{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:9px;display:grid;place-items:center;background:none;color:var(--ux-ink-3);transition:background-color .15s,color .15s;cursor:pointer}
+.u435-x:hover{background:var(--ux-surface-2);color:var(--ux-ink)}
+.u435-x svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.u435 .u435-x:focus-visible{outline:2px solid var(--ux-accent);outline-offset:1px}
+.u435-pb{position:absolute;left:14px;right:14px;bottom:0;height:2.5px;border-radius:2px;overflow:hidden;pointer-events:none}
+.u435-pb i{display:block;height:100%;border-radius:inherit;background:var(--u435-tone);opacity:.82;transform-origin:0 50%;animation:u435-pb linear forwards}
+@keyframes u435-pb{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.u435-t.is-paused .u435-pb i{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){
+  .u435-t,.u435-ic,.u435-ic .u435-draw{animation:none!important;stroke-dashoffset:0!important}
+  .u435-pb{display:none}
+}

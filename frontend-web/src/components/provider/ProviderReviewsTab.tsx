@@ -4,6 +4,7 @@ import { aiReviewReply } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import type { Review, Tour } from '../../types/domain';
 import { FilterTabs, StarRating, StatusBadge } from '../ui/DesignSystem';
+import { LucianRatingSummary } from '../lucian/LucianRatingSummary';
 
 type ReviewFilter = 'all' | 'unreplied' | 'replied';
 
@@ -83,6 +84,12 @@ export function ProviderReviewsTab({
             </div>
           )}
         </div>
+
+        {reviews.length > 0 && (
+          <div className="pt-4 border-t border-border-warm">
+            <LucianRatingSummary ratings={reviews.map((r) => r.rating)} />
+          </div>
+        )}
 
         <div className="pt-4 border-t border-border-warm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <FilterTabs<ReviewFilter>

@@ -1,12 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
   BookOpen,
-  Check,
   CheckCircle2,
   Compass,
-  Copy,
   Sparkles,
   Stamp,
   Tag,
@@ -16,6 +14,7 @@ import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
 import { formatVND } from '../utils/business';
 import { CraftGlyph, HeritageStampSeal, LotusLogoIcon } from '../components/HeritageVisuals';
+import { LucianCopyButton } from '../components/lucian/LucianCopyButton';
 import { HorizontalScrollArea, StatusBadge } from '../components/ui/DesignSystem';
 
 const ROTATIONS = ['-rotate-3', 'rotate-2', '-rotate-2', 'rotate-3', '-rotate-1', 'rotate-1'];
@@ -35,15 +34,7 @@ function getClientSubTier(level?: string, totalStamps = 0): 'Đồng' | 'Bạc' 
 
 export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const { data, currentUser, aiStatus } = useApp();
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
 
   const stampsCount = data.passport?.stamps?.length || 0;
   useEffect(() => {
@@ -90,16 +81,6 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
   const pointPct = Math.min(100, Math.round((illustrativePoints / pointTarget) * 100));
   const initials = getUserInitials(currentUser.name);
   const serial = currentUser.id.replace(/^user-/i, '').toUpperCase().slice(0, 12) || '000000';
-
-  const copyVoucher = (code: string) => {
-    navigator.clipboard?.writeText(code).catch(() => undefined);
-    setCopiedCode(code);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopiedCode(null);
-    }, 1800);
-  };
 
   const scrollToMissions = () => {
     const el = document.getElementById('passport-badges');
@@ -318,7 +299,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
       </section>
 
       {/* Page 01 — Numbered Visa Stamp Album */}
-      <section className="rounded-[24px] bg-surface border border-border p-6 sm:p-8 passport-pattern shadow-[var(--shadow-soft)]">
+      <section className="cv-section-compact rounded-[24px] bg-surface border border-border p-6 sm:p-8 passport-pattern shadow-[var(--shadow-soft)]">
         <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-border">
           <div>
             <p className="font-mono text-[11px] font-bold tracking-[0.18em] text-accent uppercase">
@@ -418,7 +399,7 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
       </section>
 
       {/* Page 02 — Perforated Voucher Stubs & Milestones */}
-      <section id="passport-badges" className="scroll-mt-24">
+      <section id="passport-badges" className="cv-section-compact scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
           <div>
             <p className="font-mono text-[11px] font-bold tracking-[0.18em] text-accent uppercase">
@@ -511,21 +492,11 @@ export function PassportPage({ onNavigate }: { onNavigate: (to: string) => void 
                       {isUsed ? (
                         <StatusBadge tone="neutral">Đã sử dụng</StatusBadge>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => copyVoucher(b.rewardCode!)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface text-ink text-[11px] font-semibold hover:text-accent cursor-pointer border border-border transition-colors"
-                        >
-                          {copiedCode === b.rewardCode ? (
-                            <>
-                              <Check className="w-3 h-3 text-success" /> Đã chép
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" /> Sao chép
-                            </>
-                          )}
-                        </button>
+                        <LucianCopyButton
+                          value={b.rewardCode!}
+                          label="Sao chép"
+                          copiedLabel="Đã chép"
+                        />
                       )}
                     </div>
                     );

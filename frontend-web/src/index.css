@@ -1,9 +1,36 @@
 @import "tailwindcss";
+@import "./styles/lucian-tokens.css";
+
+/* Metric-adjusted local fallbacks to minimize CLS during Google Font swap */
+@font-face {
+  font-family: "Be Vietnam Pro Fallback";
+  src: local("Segoe UI"), local("Roboto"), local("Arial");
+  size-adjust: 103%;
+  ascent-override: 97%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Lora Fallback";
+  src: local("Georgia"), local("Cambria"), local("Times New Roman");
+  size-adjust: 102%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Consolas"), local("SFMono-Regular"), local("Courier New");
+  size-adjust: 100%;
+  ascent-override: 100%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
 
 @theme {
-  --font-display: "Lora", Georgia, Cambria, serif;
-  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Lora", "Lora Fallback", Georgia, Cambria, serif;
+  --font-sans: "Be Vietnam Pro", "Be Vietnam Pro Fallback", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, monospace;
 
   /* Light Theme — DESIGN.md v2.0 ("Heritage Contemporary · Editorial") */
   --color-canvas: #F7F3EA;
@@ -184,13 +211,34 @@
   background-color: var(--color-moss-solid-hover);
 }
 
-/* Instant Zero-Lag Theme Switch (prevents 140+ simultaneous shadow/color repaints) */
-html.theme-switching,
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
+/* Instant Zero-Lag Theme Switch (prevents 140+ simultaneous shadow/color repaints)
+   Exempt .u447 so the Day-Night sky toggle animates smoothly while page theme flips instantly. */
+html.theme-switching *:not(.u447):not(.u447 *),
+html.theme-switching *:not(.u447):not(.u447 *)::before,
+html.theme-switching *:not(.u447):not(.u447 *)::after {
   transition: none !important;
   animation: none !important;
+}
+
+/* Below-the-fold rendering deferral & interaction containment */
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 520px;
+}
+.cv-section-compact {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 320px;
+}
+.cv-card-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
+}
+@supports not (content-visibility: auto) {
+  .cv-section,
+  .cv-section-compact,
+  .cv-card-row {
+    contain: layout style paint;
+  }
 }
 
 @layer base {
@@ -204,6 +252,16 @@ html.theme-switching *::after {
     scroll-behavior: smooth;
   }
 
+  body {
+    line-height: 1.6;
+    text-align: start;
+    overflow-wrap: break-word;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
   h1, .font-display {
     font-family: var(--font-display);
   }
@@ -212,6 +270,11 @@ html.theme-switching *::after {
     background: var(--color-accent-soft);
     color: var(--color-accent);
   }
+}
+
+.editorial-copy {
+  text-wrap: pretty;
+  max-width: 72ch;
 }
 
 .skip-link {
@@ -471,7 +534,13 @@ dialog.dss-dialog[open] {
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .page-enter, .tab-enter, .seal-animate, .stagger > *, .skeleton, .typing-dot, dialog.dss-dialog[open] { animation: none; }
-  .card-interactive:hover { transform: none; }
-  * { transition-duration: 0.01ms !important; }
+  .page-enter, .tab-enter, .seal-animate, .stagger > *, .skeleton, .typing-dot, dialog.dss-dialog[open] {
+    animation: none;
+  }
+  .card-interactive {
+    transition: border-color 180ms ease;
+  }
+  .card-interactive:hover {
+    transform: none;
+  }
 }

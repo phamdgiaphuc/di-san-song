@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { SkeletonState } from './components/ui/DesignSystem';
+import { LucianBackToTop } from './components/lucian/LucianBackToTop';
 import { HomePage } from './pages/HomePage';
 import {
   CRAFT_CATEGORIES,
@@ -144,7 +145,7 @@ function AppRouter() {
     if (to === locationStr) return;
     window.history.pushState({}, '', to);
     setLocationStr(to);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const url = new URL(locationStr, window.location.origin);
@@ -259,6 +260,15 @@ function AppRouter() {
         <Suspense fallback={<PageFallback />}>{content}</Suspense>
       </main>
       <SiteFooter onNavigate={navigate} />
+      {pathname !== '/auth' && (
+        <LucianBackToTop
+          bottomOffsetClass={
+            aiStatus.enabled && currentUser?.role === 'customer'
+              ? 'bottom-24 right-4 lg:bottom-24 lg:right-6'
+              : 'bottom-20 right-4 lg:bottom-6 lg:right-6'
+          }
+        />
+      )}
       {aiStatus.enabled && currentUser?.role === 'customer' && (
         <Suspense fallback={null}>
           <ChatWidget onNavigate={navigate} />

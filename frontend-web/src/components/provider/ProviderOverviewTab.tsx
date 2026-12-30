@@ -481,7 +481,7 @@ export function ProviderOverviewTab({
       </div>
 
       {/* Recent Bookings */}
-      <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
+      <div className="cv-section-compact rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-[var(--shadow-soft)]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <h2 className="font-display font-bold text-lg text-ink">

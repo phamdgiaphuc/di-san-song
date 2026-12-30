@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Compass,
   LogIn,
@@ -32,12 +32,23 @@ export function SiteHeader({
 }) {
   const { currentUser, currentProvider, data, logout } = useApp();
   const [scrolled, setScrolled] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      const onScroll = () => setScrolled(window.scrollY > 8);
+      onScroll();
+      window.addEventListener('scroll', onScroll, { passive: true });
+      return () => window.removeEventListener('scroll', onScroll);
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => setScrolled(!entry.isIntersecting),
+      { threshold: 0 }
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
   }, []);
 
   const isProvider = currentUser?.role === 'provider';
@@ -135,6 +146,11 @@ export function SiteHeader({
 
   return (
     <>
+      <div
+        ref={sentinelRef}
+        aria-hidden="true"
+        className="h-px w-full pointer-events-none"
+      />
       <header
         className={`sticky top-0 z-40 transition-colors duration-200 border-b border-border ${
           scrolled

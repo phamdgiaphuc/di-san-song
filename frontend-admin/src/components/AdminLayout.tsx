@@ -2,10 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import {
   BarChart3,
   BookOpenCheck,
-  Check,
   ChevronRight,
-  Command,
-  Copy,
   CreditCard,
   FileCheck2,
   KeyRound,
@@ -24,6 +21,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { LucianBackToTop } from './lucian/LucianBackToTop';
+import { LucianCommandKButton } from './lucian/LucianCommandKButton';
+import { LucianCopyButton } from './lucian/LucianCopyButton';
 import { adminFetch } from '../api/adminApi';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import {
@@ -206,7 +206,6 @@ function MandatoryMfaSetupGate({
   const [secret, setSecret] = useState<string | null>(null);
   const [otpauthUri, setOtpauthUri] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  const [copied, setCopied] = useState(false);
   const [loadingSetup, setLoadingSetup] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,22 +280,12 @@ function MandatoryMfaSetupGate({
               </p>
               <div className="flex items-center justify-between gap-2">
                 <code className="font-mono text-xs font-bold text-ink break-all">{secret}</code>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(secret).catch(() => undefined);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1800);
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-border bg-surface hover:border-moss text-xs font-semibold text-ink inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  {copied ? (
-                    <Check className="w-3.5 h-3.5 text-moss" aria-hidden="true" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
-                </button>
+                <LucianCopyButton
+                  value={secret}
+                  label="Sao chép"
+                  copiedLabel="Đã chép"
+                  className="shrink-0"
+                />
               </div>
               {otpauthUri && (
                 <p className="text-[11px] text-ink-muted break-all">
@@ -831,20 +820,10 @@ export function AdminLayout() {
                 <span>Hệ thống ổn định</span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(true)}
-                aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
-                title="Bảng lệnh nhanh (Ctrl+K)"
-                className="inline-flex items-center gap-2 h-10 px-2.5 sm:px-3 rounded-xl border border-border bg-canvas hover:border-accent text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0"
-              >
-                <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="hidden xl:inline text-xs font-medium">Tìm lệnh...</span>
-                <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-border bg-surface font-mono text-[10px] font-semibold text-ink-muted leading-none">
-                  <Command className="w-3 h-3" aria-hidden="true" />
-                  <span>Ctrl+K</span>
-                </kbd>
-              </button>
+              <LucianCommandKButton
+                label="Tìm lệnh..."
+                onTrigger={() => setPaletteOpen(true)}
+              />
 
               <AdminThemeToggle />
 
@@ -899,6 +878,8 @@ export function AdminLayout() {
           </Suspense>
         </main>
       </div>
+
+      <LucianBackToTop bottomOffsetClass="bottom-6 right-5" />
 
       {/* Quick Command Palette (Ctrl+K / ⌘K) */}
       <Modal

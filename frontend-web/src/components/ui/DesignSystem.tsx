@@ -1,12 +1,12 @@
 import React, { useEffect, useId, useRef } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
-  Info,
   Loader2,
   Star,
   X,
 } from 'lucide-react';
+import { LucianSlidingTabs } from '../lucian/LucianSlidingTabs';
+import { LucianToast } from '../lucian/LucianToast';
 import {
   HorizontalScrollArea,
   ScrollableArea,
@@ -284,74 +284,22 @@ export function FilterTabs<T extends string>({
   ariaLabel?: string;
   className?: string;
 }) {
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const activeClass =
-    variant === 'moss'
-      ? 'bg-moss-solid text-white border-moss-solid shadow-xs ring-2 ring-moss/20'
-      : 'bg-accent-solid text-white border-accent-solid shadow-xs ring-2 ring-accent/20';
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = items.length - 1;
-    if (nextIdx === null) return;
-    e.preventDefault();
-    const target = items[nextIdx];
-    onChange(target.id);
-    const btn = tabRefs.current[nextIdx];
-    btn?.focus();
-    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  };
-
   return (
     <HorizontalScrollArea
-      role="tablist"
       ariaLabel={ariaLabel}
       tone={tone}
       variant="strip"
       wheelToHorizontal
       className={className}
-      contentClassName="flex items-center gap-2 py-1 px-1"
+      contentClassName="py-1 px-1"
     >
-      {items.map((item, idx) => {
-        const active = item.id === value;
-        return (
-          <button
-            key={item.id}
-            ref={(el) => {
-              tabRefs.current[idx] = el;
-            }}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onKeyDown={(e) => handleKeyDown(e, idx)}
-            onClick={(e) => {
-              onChange(item.id);
-              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            }}
-            className={`scroll-mx-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              active
-                ? activeClass
-                : 'bg-surface border-border-warm text-ink-body hover:border-border-strong hover:text-ink'
-            }`}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-            {typeof item.count === 'number' && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] tabular-nums ${
-                  active ? 'bg-white/20 text-white' : 'bg-surface-muted text-ink-muted'
-                }`}
-              >
-                {item.count}
-              </span>
-            )}
-          </button>
-        );
-      })}
+      <LucianSlidingTabs
+        items={items}
+        value={value}
+        onChange={onChange}
+        variant={variant}
+        ariaLabel={ariaLabel}
+      />
     </HorizontalScrollArea>
   );
 }
@@ -527,47 +475,13 @@ export function Toast({
   onClose?: () => void;
   durationMs?: number;
 }) {
-  useEffect(() => {
-    if (!onClose || durationMs <= 0) return;
-    const id = window.setTimeout(onClose, durationMs);
-    return () => window.clearTimeout(id);
-  }, [onClose, durationMs]);
-
-  const styleMap = {
-    success: 'bg-success-soft border-success-border text-success-strong',
-    error: 'bg-danger-soft border-danger-border text-danger',
-    warning: 'bg-warning-soft border-warning-border text-warning-strong',
-    info: 'bg-info-soft border-info-border text-info',
-  };
-
-  const Icon =
-    tone === 'success'
-      ? CheckCircle2
-      : tone === 'error' || tone === 'warning'
-        ? AlertCircle
-        : Info;
-
   return (
-    <div
-      role={tone === 'error' ? 'alert' : 'status'}
-      aria-live={tone === 'error' ? 'assertive' : 'polite'}
-      className={`rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-[var(--shadow-card)] flex items-center justify-between gap-3 ${styleMap[tone]}`}
-    >
-      <span className="inline-flex items-center gap-2 min-w-0">
-        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span className="leading-snug">{message}</span>
-      </span>
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Đóng thông báo"
-          className="p-1 rounded-lg opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-        >
-          <X className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      )}
-    </div>
+    <LucianToast
+      tone={tone}
+      message={message}
+      onClose={onClose}
+      durationMs={durationMs}
+    />
   );
 }
 

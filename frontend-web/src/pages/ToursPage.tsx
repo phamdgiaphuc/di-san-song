@@ -130,6 +130,26 @@ export function ToursPage({
     [data.providers]
   );
 
+  const reviewsByTour = useMemo(() => {
+    const map = new Map<string, typeof data.reviews>();
+    for (const r of data.reviews) {
+      const list = map.get(r.tourId);
+      if (list) list.push(r);
+      else map.set(r.tourId, [r]);
+    }
+    return map;
+  }, [data.reviews]);
+
+  const slotsByTour = useMemo(() => {
+    const map = new Map<string, typeof data.slots>();
+    for (const s of data.slots) {
+      const list = map.get(s.tourId);
+      if (list) list.push(s);
+      else map.set(s.tourId, [s]);
+    }
+    return map;
+  }, [data.slots]);
+
   const openSeatsByTour = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of data.slots) {
@@ -406,6 +426,8 @@ export function ToursPage({
                   aria-hidden="true"
                 />
                 <input
+                  id="tours-search"
+                  name="q"
                   type="search"
                   value={query}
                   onChange={(e) => {
@@ -491,6 +513,8 @@ export function ToursPage({
                 aria-hidden="true"
               />
               <select
+                id="tours-price-filter"
+                name="price_range"
                 value={priceRange}
                 onChange={(e) => setPriceRange(e.target.value as PriceRange)}
                 aria-label="Lọc theo khoảng giá"
@@ -510,6 +534,8 @@ export function ToursPage({
                 aria-hidden="true"
               />
               <select
+                id="tours-sort-select"
+                name="sort_by"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
                 aria-label="Sắp xếp trải nghiệm"
@@ -744,8 +770,9 @@ export function ToursPage({
                 <TourCard
                   tour={tour}
                   provider={providerById.get(tour.providerId)}
-                  reviews={data.reviews}
-                  slots={data.slots}
+                  reviews={reviewsByTour.get(tour.id) || []}
+                  slots={slotsByTour.get(tour.id) || []}
+                  now={now}
                   onNavigate={onNavigate}
                 />
               </div>
@@ -758,34 +785,39 @@ export function ToursPage({
             variant="featured"
             tour={filteredTours[0]}
             provider={providerById.get(filteredTours[0].providerId)}
-            reviews={data.reviews}
-            slots={data.slots}
+            reviews={reviewsByTour.get(filteredTours[0].id) || []}
+            slots={slotsByTour.get(filteredTours[0].id) || []}
+            now={now}
             onNavigate={onNavigate}
           />
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
-            {filteredTours.slice(1).map((tour) => (
-              <TourCard
-                key={tour.id}
-                tour={tour}
-                provider={providerById.get(tour.providerId)}
-                reviews={data.reviews}
-                slots={data.slots}
-                onNavigate={onNavigate}
-              />
+            {filteredTours.slice(1).map((tour, idx) => (
+              <div key={tour.id} className={idx >= 3 ? 'cv-card-row h-full' : 'h-full'}>
+                <TourCard
+                  tour={tour}
+                  provider={providerById.get(tour.providerId)}
+                  reviews={reviewsByTour.get(tour.id) || []}
+                  slots={slotsByTour.get(tour.id) || []}
+                  now={now}
+                  onNavigate={onNavigate}
+                />
+              </div>
             ))}
           </div>
         </div>
       ) : (
         <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
-          {filteredTours.map((tour) => (
-            <TourCard
-              key={tour.id}
-              tour={tour}
-              provider={providerById.get(tour.providerId)}
-              reviews={data.reviews}
-              slots={data.slots}
-              onNavigate={onNavigate}
-            />
+          {filteredTours.map((tour, idx) => (
+            <div key={tour.id} className={idx >= 3 ? 'cv-card-row h-full' : 'h-full'}>
+              <TourCard
+                tour={tour}
+                provider={providerById.get(tour.providerId)}
+                reviews={reviewsByTour.get(tour.id) || []}
+                slots={slotsByTour.get(tour.id) || []}
+                now={now}
+                onNavigate={onNavigate}
+              />
+            </div>
           ))}
         </div>
       )}

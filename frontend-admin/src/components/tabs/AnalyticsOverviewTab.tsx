@@ -30,15 +30,7 @@ import {
   Skeleton,
   StatusPill,
 } from '../ui';
-
-const CHART_PALETTE = [
-  '#52664B', // moss
-  '#8F292D', // lacquer crimson
-  '#B58A45', // antique gold highlight
-  '#1B4D7A', // info blue
-  '#9A7230', // deep gold
-  '#777166', // warm stone
-];
+import { LucianCraftDonut } from '../lucian/LucianCraftDonut';
 
 function formatCompactVND(amount: number): string {
   const n = Math.round(amount || 0);
@@ -462,103 +454,6 @@ function DailyRevenueStockChart({
   );
 }
 
-/** Crisp SVG Donut Chart for craft revenue breakdown (ref-1.png) */
-function CraftDonutChart({
-  crafts,
-  totalGross,
-}: {
-  crafts: Array<{ craft: string; bookings: number; guests: number; gross: number }>;
-  totalGross: number;
-}) {
-  const size = 164;
-  const strokeW = 24;
-  const r = (size - strokeW) / 2;
-  const c = 2 * Math.PI * r;
-  const safeTotal = Math.max(1, totalGross);
-
-  let offset = 0;
-  const segments = crafts.map((item, idx) => {
-    const ratio = item.gross / safeTotal;
-    const len = ratio * c;
-    const seg = {
-      ...item,
-      color: CHART_PALETTE[idx % CHART_PALETTE.length],
-      len,
-      offset,
-      pct: Math.round(ratio * 100),
-    };
-    offset += len;
-    return seg;
-  });
-
-  return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="relative shrink-0">
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            stroke="var(--color-surface-muted)"
-            strokeWidth={strokeW}
-          />
-          {segments.map((seg) => (
-            <circle
-              key={seg.craft}
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              fill="none"
-              stroke={seg.color}
-              strokeWidth={strokeW}
-              strokeDasharray={`${Math.max(2, seg.len)} ${c}`}
-              strokeDashoffset={-seg.offset}
-            >
-              <title>{`${seg.craft}: ${formatVND(seg.gross)} (${seg.pct}%)`}</title>
-            </circle>
-          ))}
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-            Tổng GMV
-          </span>
-          <span className="mt-0.5 font-sans font-bold text-lg text-ink tabular-nums leading-none">
-            {formatCompactVND(totalGross)}
-          </span>
-        </div>
-      </div>
-
-      <ul className="w-full min-w-0 space-y-2.5 text-xs max-h-[220px] overflow-y-auto heritage-scroll pr-1">
-        {segments.map((seg) => (
-          <li key={seg.craft} className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: seg.color }}
-                  aria-hidden="true"
-                />
-                <span className="font-semibold text-ink truncate">{seg.craft}</span>
-                <span className="text-[11px] text-ink-muted shrink-0">({seg.pct}%)</span>
-              </span>
-              <span className="font-mono font-bold text-ink tabular-nums shrink-0">
-                {formatVND(seg.gross)}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-surface-muted overflow-hidden">
-              <div
-                className="h-full rounded-full transition-colors"
-                style={{ width: `${Math.max(4, seg.pct)}%`, backgroundColor: seg.color }}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 type AnalyticsSelectableTab = 'refunds' | 'providers' | 'tours' | 'bookings';
 
 export function AnalyticsOverviewTab({
@@ -964,13 +859,18 @@ export function AnalyticsOverviewTab({
               hint="Phân bổ theo nghề sẽ tự động cập nhật sau khi phát sinh đơn đặt."
             />
           ) : (
-            <CraftDonutChart crafts={crafts} totalGross={ov.total_gmv} />
+            <LucianCraftDonut
+              crafts={crafts}
+              totalGross={ov.total_gmv}
+              formatVND={formatVND}
+              formatCompactVND={formatCompactVND}
+            />
           )}
         </Card>
       </div>
 
       {/* Row 2: Monthly Bar Chart ("Thống kê theo tháng", ref-2.png) + Order Status Distribution */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="cv-section grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
@@ -1100,7 +1000,7 @@ export function AnalyticsOverviewTab({
       </div>
 
       {/* Provider Performance Table */}
-      <div className="space-y-3">
+      <div className="cv-section space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h3 className="font-sans font-bold text-lg text-ink">
             Hiệu suất làng nghề / nhà cung cấp
@@ -1174,7 +1074,7 @@ export function AnalyticsOverviewTab({
       </div>
 
       {/* Weekly Ranking + Anti-Cheat Flags */}
-      <div className="space-y-3">
+      <div className="cv-section space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h3 className="font-sans font-bold text-lg text-ink">
             Bảng xếp hạng tuần &amp; Giám sát chống gian lận
@@ -1236,7 +1136,7 @@ export function AnalyticsOverviewTab({
 
       {/* AI Assistant Token Usage */}
       {aiUsage && (
-        <Card className="space-y-4">
+        <Card className="cv-section space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-sans font-bold text-lg text-ink flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-accent" aria-hidden="true" />

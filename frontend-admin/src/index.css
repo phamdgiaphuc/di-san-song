@@ -1,9 +1,36 @@
 @import "tailwindcss";
+@import "./styles/lucian-tokens.css";
+
+/* Metric-adjusted local fallbacks to minimize CLS during Google Font swap */
+@font-face {
+  font-family: "Be Vietnam Pro Fallback";
+  src: local("Segoe UI"), local("Roboto"), local("Arial");
+  size-adjust: 103%;
+  ascent-override: 97%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Lora Fallback";
+  src: local("Georgia"), local("Cambria"), local("Times New Roman");
+  size-adjust: 102%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Consolas"), local("SFMono-Regular"), local("Courier New");
+  size-adjust: 100%;
+  ascent-override: 100%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
 
 @theme {
-  --font-display: "Lora", Georgia, Cambria, serif;
-  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Lora", "Lora Fallback", Georgia, Cambria, serif;
+  --font-sans: "Be Vietnam Pro", "Be Vietnam Pro Fallback", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, monospace;
 
   /* Light Theme — DESIGN.md v2.0 ("Calm, Structured, Data-First") */
   --color-canvas: #F7F3EA;
@@ -182,13 +209,34 @@
   background-color: var(--color-moss-solid-hover);
 }
 
-/* Instant Zero-Lag Theme Switch */
-html.theme-switching,
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
+/* Instant Zero-Lag Theme Switch
+   Exempt .u447 so the Day-Night sky toggle animates smoothly while page theme flips instantly. */
+html.theme-switching *:not(.u447):not(.u447 *),
+html.theme-switching *:not(.u447):not(.u447 *)::before,
+html.theme-switching *:not(.u447):not(.u447 *)::after {
   transition: none !important;
   animation: none !important;
+}
+
+/* Below-the-fold rendering deferral & interaction containment */
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 480px;
+}
+.cv-section-compact {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 300px;
+}
+.cv-card-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 200px;
+}
+@supports not (content-visibility: auto) {
+  .cv-section,
+  .cv-section-compact,
+  .cv-card-row {
+    contain: layout style paint;
+  }
 }
 
 @layer base {
@@ -199,6 +247,16 @@ html.theme-switching *::after {
     accent-color: var(--color-moss);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    line-height: 1.55;
+    text-align: start;
+    overflow-wrap: break-word;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 
   h1, .font-display {
@@ -402,6 +460,7 @@ main table tbody tr:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-enter, .skeleton, dialog.dss-dialog[open] { animation: none; }
-  * { transition-duration: 0.01ms !important; }
+  .tab-enter, .skeleton, dialog.dss-dialog[open] {
+    animation: none;
+  }
 }

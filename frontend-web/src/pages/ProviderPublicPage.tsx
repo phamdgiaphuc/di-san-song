@@ -28,6 +28,7 @@ import {
   SUBTITLE_BY_CRAFT,
 } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
+import { LucianRatingSummary } from '../components/lucian/LucianRatingSummary';
 import {
   Button,
   Card,
@@ -1252,26 +1253,35 @@ export function ProviderPublicPage({
             className="space-y-6 tab-enter"
           >
             {/* Summary Header */}
-            <Card tone="cream" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="font-display font-bold text-2xl text-ink">
-                  Đánh giá xác thực ({providerReviews.length})
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-ink-muted">
-                  Chỉ du khách đã check-in thực tế tại xưởng mới có thể gửi đánh giá.
-                </p>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <span className="font-mono font-bold text-3xl text-accent tabular-nums">
-                  {avgRating !== null ? avgRating.toFixed(1) : '—'}
-                </span>
-                <div className="space-y-0.5">
-                  <StarRating rating={avgRating} showValue={false} size="md" />
-                  <p className="text-[11px] text-ink-muted tabular-nums">
-                    {providerReviews.length} nhận xét công khai
+            <Card tone="cream" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display font-bold text-2xl text-ink">
+                    Đánh giá xác thực ({providerReviews.length})
+                  </h2>
+                  <p className="mt-1 text-xs sm:text-sm text-ink-muted">
+                    Chỉ du khách đã check-in thực tế tại xưởng mới có thể gửi đánh giá.
                   </p>
                 </div>
+                {providerReviews.length === 0 && (
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono font-bold text-3xl text-accent tabular-nums">
+                      {avgRating !== null ? avgRating.toFixed(1) : '—'}
+                    </span>
+                    <div className="space-y-0.5">
+                      <StarRating rating={avgRating} showValue={false} size="md" />
+                      <p className="text-[11px] text-ink-muted tabular-nums">
+                        {providerReviews.length} nhận xét công khai
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
+              {providerReviews.length > 0 && (
+                <div className="pt-3 border-t border-border-warm">
+                  <LucianRatingSummary ratings={providerReviews.map((r) => r.rating)} />
+                </div>
+              )}
             </Card>
 
             {providerReviews.length === 0 ? (

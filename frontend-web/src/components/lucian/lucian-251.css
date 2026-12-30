@@ -1,0 +1,11 @@
+/* Lucian UX/UI Prompt #251 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#251 */
+.u251-hd h2{position:relative;display:inline-block}
+.u251-hd h2::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px;border-radius:3px;background:color-mix(in srgb,var(--ux-accent-2,var(--color-gold-bright)) 42%,transparent);transform:scaleX(0);transform-origin:0 50%;transition:transform .8s cubic-bezier(.2,.8,.2,1) .18s}
+.u251-hd.is-in h2::after{transform:none}
+.u251-cd{padding:1.5rem;border-radius:20px;background:var(--ux-surface);box-shadow:inset 0 0 0 1px var(--ux-line);opacity:0;transform:translateY(26px) scale(.97);transition:opacity .5s,transform .7s cubic-bezier(.2,.8,.2,1);transition-delay:var(--d,0s)}
+.u251-cd.is-in{opacity:1;transform:none}
+.u251-ic{width:40px;height:40px;border-radius:12px;display:inline-grid;place-items:center;background:var(--ux-accent-soft);color:var(--ux-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ux-accent) 22%,transparent);transform:scale(.4);transition:transform .55s cubic-bezier(.3,1.7,.5,1);transition-delay:calc(var(--d,0s) + .16s)}
+.u251-cd.is-in .u251-ic{transform:none}
+@media (prefers-reduced-motion:reduce){
+  .u251-cd,.u251-ic,.u251-hd h2::after{transition:none!important;opacity:1!important;transform:none!important}
+}

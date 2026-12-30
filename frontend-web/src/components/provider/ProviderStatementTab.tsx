@@ -13,6 +13,7 @@ import {
   StatusBadge,
   type BadgeTone,
 } from '../ui/DesignSystem';
+import { LucianCopyButton } from '../lucian/LucianCopyButton';
 
 const STATEMENT_BADGE_TONE: Record<
   ProviderDashboardMetrics['statementRows'][number]['status'],
@@ -70,7 +71,16 @@ export function ProviderStatementTab({
             <Building2 className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             <span>
               Tài khoản thụ hưởng: <strong className="text-ink">{provider.bankName}</strong> ·{' '}
-              <span className="font-mono text-ink">{provider.bankAccount}</span> ({provider.bankOwner})
+              <span className="inline-flex items-center gap-1 font-mono text-ink align-middle">
+                <span>{provider.bankAccount}</span>
+                <LucianCopyButton
+                  value={provider.bankAccount}
+                  label="Sao chép số tài khoản"
+                  copiedLabel="Đã chép"
+                  compact
+                />
+              </span>{' '}
+              ({provider.bankOwner})
               · Phí nền tảng <strong className="font-mono text-accent">{provider.commissionRate}%</strong>
             </span>
           </p>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ArrowRight, Clock, Sparkles, Star } from 'lucide-react';
 import type { Provider, Review, Tour, TourSlot } from '../types/domain';
 import { formatDuration, formatSlotDate, formatVND, getSlotRemaining } from '../utils/business';
@@ -34,13 +34,14 @@ function SeatStatus({ openSeats }: { openSeats: number }) {
   );
 }
 
-export function TourCard({
+export const TourCard = React.memo(function TourCard({
   tour,
   provider,
   reviews,
   slots,
   onNavigate,
   variant = 'default',
+  now: nowProp,
 }: {
   tour: Tour;
   provider?: Provider;
@@ -48,20 +49,28 @@ export function TourCard({
   slots: TourSlot[];
   onNavigate: (to: string) => void;
   variant?: 'default' | 'featured';
+  now?: Date;
 }) {
-  const tourReviews = reviews.filter((r) => r.tourId === tour.id);
-  const avgRating =
-    tourReviews.length > 0
-      ? tourReviews.reduce((s, r) => s + r.rating, 0) / tourReviews.length
-      : null;
-
-  const now = new Date();
-  const tourOpenSlots = slots
-    .filter((s) => s.tourId === tour.id && isSlotBookableNow(s, now))
-    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
-
-  const openSeats = tourOpenSlots.reduce((sum, s) => sum + getSlotRemaining(s), 0);
-  const nextSlot = tourOpenSlots[0];
+  const { avgRating, openSeats, nextSlot } = useMemo(() => {
+    let ratingSum = 0;
+    let ratingCount = 0;
+    for (const r of reviews) {
+      if (r.tourId === tour.id) {
+        ratingSum += r.rating;
+        ratingCount += 1;
+      }
+    }
+    const now = nowProp ?? new Date();
+    const open = slots
+      .filter((s) => s.tourId === tour.id && isSlotBookableNow(s, now))
+      .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+    const seats = open.reduce((sum, s) => sum + getSlotRemaining(s), 0);
+    return {
+      avgRating: ratingCount > 0 ? ratingSum / ratingCount : null,
+      openSeats: seats,
+      nextSlot: open[0],
+    };
+  }, [reviews, slots, tour.id, nowProp]);
   const isFeatured = variant === 'featured';
 
   const imageBlock = (
@@ -216,4 +225,4 @@ export function TourCard({
       )}
     </a>
   );
-}
+});

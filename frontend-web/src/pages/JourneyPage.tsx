@@ -5,7 +5,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Copy,
   CreditCard,
   Download,
   ExternalLink,
@@ -39,6 +38,9 @@ import {
 } from '../utils/workflow';
 import { QrCodeSvg } from '../components/QrCodeSvg';
 import { HoldCountdown } from '../components/tour/HoldCountdown';
+import { LucianCopyButton } from '../components/lucian/LucianCopyButton';
+import { LucianStarRatingInput } from '../components/lucian/LucianStarRatingInput';
+import { LucianToast } from '../components/lucian/LucianToast';
 import {
   FilterTabs,
   HorizontalScrollArea,
@@ -294,7 +296,6 @@ export function JourneyPage({
   const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [zoomQrBooking, setZoomQrBooking] = useState<Booking | null>(null);
   const [demoPayingId, setDemoPayingId] = useState<string | null>(null);
   const [retryingPaymentId, setRetryingPaymentId] = useState<string | null>(null);
@@ -302,7 +303,6 @@ export function JourneyPage({
   const [hiddenRescheduleSlots, setHiddenRescheduleSlots] = useState<Record<string, TourSlot[]>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const busyBookingRef = useRef(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const qrClicksRef = useRef<Map<string, { count: number; lastAt: number }>>(new Map());
   const qrContainersRef = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const zoomQrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -469,25 +469,9 @@ export function JourneyPage({
     };
   }, [currentUser, hiddenRescheduleTargetsKey, fetchBookingRescheduleSlots]);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
   if (!currentUser || currentUser.role !== 'customer') {
     return null;
   }
-
-  const copyCode = (code: string) => {
-    navigator.clipboard?.writeText(code).catch(() => undefined);
-    setCopiedCode(code);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopiedCode(null);
-    }, 1800);
-  };
 
   const handleCancel = async (bookingId: string, policyNote: string) => {
     if (busyBookingRef.current) return;
@@ -653,24 +637,12 @@ export function JourneyPage({
       )}
 
       {feedback && (
-        <div
-          role="status"
-          className={`px-4 py-3 rounded-2xl text-xs sm:text-sm font-medium border flex items-center justify-between gap-3 ${
-            feedback.ok
-              ? 'bg-success-soft border-success-border text-success-strong'
-              : 'bg-danger-soft border-danger-border text-danger'
-          }`}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            aria-label="Đóng thông báo"
-            className="p-1 opacity-75 hover:opacity-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <LucianToast
+          tone={feedback.ok ? 'success' : 'error'}
+          message={feedback.text}
+          onClose={() => setFeedback(null)}
+          durationMs={feedback.ok ? 4500 : 0}
+        />
       )}
 
       {myBookings.length === 0 ? (
@@ -736,7 +708,10 @@ export function JourneyPage({
                     : 'bg-border-strong border-border-strong';
 
             return (
-              <div key={bk.id} className="relative pl-4 sm:pl-6">
+              <div
+                key={bk.id}
+                className={`relative pl-4 sm:pl-6${idx >= 2 ? ' cv-card-row' : ''}`}
+              >
                 {idx < visibleBookings.length - 1 && (
                   <span
                     className="absolute left-[5px] top-7 bottom-[-20px] w-px bg-border"
@@ -752,19 +727,17 @@ export function JourneyPage({
                   {/* Left Ticket Info */}
                   <div className="space-y-3 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => copyCode(bk.code)}
-                        title="Sao chép mã đơn"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cream border border-border font-mono text-xs font-bold text-ink hover:text-accent hover:border-accent-border transition-colors cursor-pointer"
-                      >
-                        <span>{bk.code}</span>
-                        {copiedCode === bk.code ? (
-                          <Check className="w-3 h-3 text-success" />
-                        ) : (
-                          <Copy className="w-3 h-3 text-ink-muted" />
-                        )}
-                      </button>
+                      <span className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-lg bg-cream border border-border">
+                        <span className="font-mono text-xs font-bold text-ink tabular-nums">
+                          {bk.code}
+                        </span>
+                        <LucianCopyButton
+                          value={bk.code}
+                          label={`Sao chép mã đơn ${bk.code}`}
+                          copiedLabel="Đã chép"
+                          compact
+                        />
+                      </span>
 
                       <StatusBadge tone={badgeTone} dot>
                         {badgeLabel}
@@ -960,20 +933,12 @@ export function JourneyPage({
                           <Maximize2 className="w-3 h-3" />
                           <span>Phóng to vé QR</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => copyCode(bk.checkinToken!)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:border-moss hover:text-moss text-[11px] font-semibold text-ink transition-colors cursor-pointer"
-                        >
-                          {copiedCode === bk.checkinToken ? (
-                            <Check className="w-3 h-3 text-success" />
-                          ) : (
-                            <Copy className="w-3 h-3 text-ink-muted" />
-                          )}
-                          <span>
-                            {copiedCode === bk.checkinToken ? 'Đã chép mã vé QR' : 'Chép mã vé QR'}
-                          </span>
-                        </button>
+                        <LucianCopyButton
+                          value={bk.checkinToken!}
+                          label="Chép mã vé QR"
+                          copiedLabel="Đã chép mã vé QR"
+                          className="w-full justify-center [&>.u008-pill]:w-full [&>.u008-pill]:justify-center"
+                        />
                       </div>
                     </div>
                   )}
@@ -1215,28 +1180,11 @@ export function JourneyPage({
                 {/* Review Composer */}
                 {reviewingId === bk.id && (
                   <div className="mt-4 p-4 rounded-2xl bg-canvas border border-border space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-ink">Đánh giá chất lượng buổi học:</span>
-                      <div className="inline-flex items-center gap-1">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            aria-label={`${n} sao`}
-                            onClick={() => setRating(n)}
-                            className="p-0.5 cursor-pointer"
-                          >
-                            <Star
-                              className={`w-5 h-5 ${
-                                n <= rating
-                                  ? 'fill-gold-bright text-gold-bright'
-                                  : 'text-border'
-                              }`}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <LucianStarRatingInput
+                      value={rating}
+                      onChange={setRating}
+                      label="Đánh giá chất lượng buổi học:"
+                    />
                     <textarea
                       rows={3}
                       maxLength={2000}

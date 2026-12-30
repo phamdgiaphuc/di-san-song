@@ -366,10 +366,12 @@ export function LeaderboardPage({
                   aria-hidden="true"
                 />
                 <input
+                  id="leaderboard-search"
+                  name="leaderboard_query"
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm làng nghề, nghệ nhân, nghề..."
+                  placeholder="Tìm làng nghề, nghệ nhân..."
                   aria-label="Tìm kiếm làng nghề trong bảng xếp hạng"
                   className="w-full h-10 pl-9 pr-8 rounded-xl bg-surface border border-border text-xs sm:text-sm text-ink placeholder:text-ink-muted"
                 />

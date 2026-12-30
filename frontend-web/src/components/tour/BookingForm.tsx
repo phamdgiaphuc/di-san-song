@@ -1,18 +1,16 @@
 import React from 'react';
 import {
   AlertTriangle,
-  Calendar,
   Check,
   Info,
   Lock,
-  Minus,
-  Plus,
   Sparkles,
   Tag,
   Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { LucianGuestStepper } from '../lucian/LucianGuestStepper';
 import type { BookingCompanion, Tour, TourSlot } from '../../types/domain';
 import { formatSlotDate, formatVND, getSlotRemaining } from '../../utils/business';
 import {
@@ -228,39 +226,16 @@ export function BookingForm({
                 </p>
               )}
             </div>
-            <div className="inline-flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGuests((g) => {
-                    const next = Math.max(1, g - 1);
-                    setCompanions((prev) => prev.slice(0, Math.max(0, next - 1)));
-                    return next;
-                  });
-                }}
-                aria-label="Giảm số khách"
-                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-              >
-                <Minus className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
-                {guests}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setGuests((g) => {
-                    const next = Math.min(Math.max(1, slotRemaining), g + 1);
-                    setCompanions((prev) => prev.slice(0, Math.max(0, next - 1)));
-                    return next;
-                  });
-                }}
-                aria-label="Tăng số khách"
-                className="w-10 h-10 rounded-xl border border-border bg-surface hover:border-accent flex items-center justify-center cursor-pointer transition-colors active:scale-95"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
+            <LucianGuestStepper
+              value={guests}
+              min={1}
+              max={Math.max(1, slotRemaining)}
+              onChange={(next) => {
+                setGuests(next);
+                setCompanions((prev) => prev.slice(0, Math.max(0, next - 1)));
+              }}
+              ariaLabel="Số lượng khách tham gia"
+            />
           </div>
 
           {minGroup && groupPct ? (

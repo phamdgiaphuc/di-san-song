@@ -175,13 +175,13 @@ export function AdminLoginPage() {
 
   return (
     <div className="relative min-h-screen flex flex-col bg-canvas paper-grain overflow-hidden">
-      {/* Subtle decorative heritage top-right / top-left lattice glow */}
+      {/* Lightweight radial-gradient ambient glows (zero GPU blur cost) */}
       <div
-        className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-accent/8 blur-3xl"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-moss/10 blur-3xl"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(32rem 32rem at 0% 0%, color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 65%), radial-gradient(28rem 28rem at 100% 0%, color-mix(in srgb, var(--color-moss) 11%, transparent), transparent 65%)',
+        }}
         aria-hidden="true"
       />
 
@@ -202,11 +202,11 @@ export function AdminLoginPage() {
             {/* Warm Lacquer Brand Panel */}
             <aside className="relative bg-sidebar text-[#E8E2D8] p-6 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden">
               <div
-                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-gold/15 blur-3xl"
-                aria-hidden="true"
-              />
-              <div
-                className="pointer-events-none absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-moss/10 blur-3xl"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(22rem 22rem at 105% -5%, color-mix(in srgb, var(--color-gold) 18%, transparent), transparent 65%), radial-gradient(22rem 22rem at -5% 105%, color-mix(in srgb, var(--color-moss) 14%, transparent), transparent 65%)',
+                }}
                 aria-hidden="true"
               />
 

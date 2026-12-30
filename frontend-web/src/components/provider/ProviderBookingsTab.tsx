@@ -1,9 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Lock,
   QrCode,
   Search,
@@ -29,6 +27,8 @@ import { CraftReturnQueuePanel } from './CraftReturnQueuePanel';
 import { QrCameraScannerButton } from './QrCameraScannerButton';
 import { SessionCheckInPanel } from './SessionCheckInPanel';
 import { FilterTabs, StatusBadge, type BadgeTone } from '../ui/DesignSystem';
+import { LucianCopyButton } from '../lucian/LucianCopyButton';
+import { LucianToast } from '../lucian/LucianToast';
 
 type StatusFilter = 'all' | 'confirmed' | 'checked_in' | 'completed' | 'pending' | 'closed';
 
@@ -77,8 +77,6 @@ export function ProviderBookingsTab({
     tone: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
 
   const tourMap = useMemo(() => new Map(tours.map((t) => [t.id, t])), [tours]);
   const slotMap = useMemo(() => new Map(slots.map((s) => [s.id, s])), [slots]);
@@ -89,30 +87,6 @@ export function ProviderBookingsTab({
       ).length,
     [bookings, slotMap, tourMap, nowDate]
   );
-
-  const handleCopyCode = async (code: string) => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = code;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-    } catch {
-      // clipboard may be unavailable; still confirm the click feedback
-    }
-    setCopiedCode(code);
-    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopiedCode((cur) => (cur === code ? null : cur));
-    }, 1800);
-  };
 
   const extractBookingIdOrCodeFromQrOrRaw = (val: string): string => {
     const parts = val.split('.');
@@ -397,18 +371,12 @@ export function ProviderBookingsTab({
           </div>
 
           {feedback && (
-            <div
-              role="status"
-              className={`px-4 py-2.5 rounded-xl text-xs font-semibold border ${
-                feedback.tone === 'success'
-                  ? 'bg-success-soft border-success-border text-success-strong'
-                  : feedback.tone === 'info'
-                    ? 'bg-info-soft border-info-border text-info'
-                    : 'bg-danger-soft border-danger-border text-danger'
-              }`}
-            >
-              {feedback.text}
-            </div>
+            <LucianToast
+              tone={feedback.tone}
+              message={feedback.text}
+              onClose={() => setFeedback(null)}
+              durationMs={feedback.tone === 'success' ? 4500 : 0}
+            />
           )}
         </div>
       </div>
@@ -517,7 +485,7 @@ export function ProviderBookingsTab({
           </div>
         ) : (
           <div className="space-y-3">
-            {filtered.map((bk) => {
+            {filtered.map((bk, idx) => {
               const tour = tourMap.get(bk.tourId);
               const slot = slotMap.get(bk.slotId);
               const meta = BOOKING_STATUS_META[bk.status];
@@ -547,11 +515,10 @@ export function ProviderBookingsTab({
               const displaySlotText = resolvedSlot
                 ? `${formatSlotDate(resolvedSlot.date)} ${formatSlotOperatingTimeRange(resolvedSlot, durationMin)}`
                 : '';
-              const isCopied = copiedCode === bk.code;
               return (
                 <div
                   key={bk.id}
-                  className="rounded-2xl border border-border bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-strong/80 transition-colors"
+                  className={`rounded-2xl border border-border bg-canvas p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-strong/80 transition-colors${idx >= 4 ? ' cv-card-row' : ''}`}
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -559,23 +526,12 @@ export function ProviderBookingsTab({
                         <span className="font-mono text-xs font-bold text-ink tabular-nums">
                           {bk.code}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyCode(bk.code)}
-                          aria-label={
-                            isCopied
-                              ? `Đã sao chép mã đơn ${bk.code}`
-                              : `Sao chép mã đơn ${bk.code}`
-                          }
-                          title="Sao chép mã đơn"
-                          className="w-7 h-7 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
-                        >
-                          {isCopied ? (
-                            <Check className="w-3.5 h-3.5 text-success-strong" aria-hidden="true" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                        </button>
+                        <LucianCopyButton
+                          value={bk.code}
+                          label={`Sao chép mã đơn ${bk.code}`}
+                          copiedLabel="Đã chép"
+                          compact
+                        />
                       </span>
                       <StatusBadge tone={BOOKING_BADGE_TONE[bk.status] || 'neutral'} dot>
                         {meta?.label || bk.status}

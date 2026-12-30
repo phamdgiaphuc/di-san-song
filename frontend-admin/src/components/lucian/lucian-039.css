@@ -1,0 +1,15 @@
+/* Lucian UX/UI Prompt #039 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#039 */
+.u039{position:relative;display:inline-block;width:max-content;min-width:100%}
+.u039-tabs{position:relative;display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--ux-surface);box-shadow:0 0 0 1px var(--ux-line);width:max-content;min-width:100%}
+.u039-pill{position:absolute;left:0;top:4px;bottom:4px;width:var(--w,0px);border-radius:999px;background:var(--color-accent-solid,var(--ux-accent));transform:translateX(var(--x,4px));box-shadow:0 8px 16px -10px var(--ux-shadow-strong);transition:transform .5s var(--ux-spring),width .5s var(--ux-spring);pointer-events:none}
+.u039.is-moss .u039-pill{background:var(--color-moss-solid,var(--ux-mint))}
+.u039-pill.no-anim{transition:none!important}
+.u039-tab{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border:0;border-radius:999px;background:none;font-size:.8125rem;font-weight:650;line-height:1.2;color:var(--ux-ink-2);white-space:nowrap;flex-shrink:0;transition:color .35s var(--ux-ease);cursor:pointer}
+.u039-tab:hover{color:var(--ux-ink)}
+.u039-tab[aria-selected="true"]{color:#FFFFFF}
+.u039-tab:focus-visible{outline:2px solid var(--ux-accent);outline-offset:2px}
+.u039-cnt{display:inline-flex;align-items:center;justify-content:center;padding:1px 6px;border-radius:999px;font-family:var(--font-mono,ui-monospace,monospace);font-size:.65rem;font-weight:700;font-variant-numeric:tabular-nums;background:var(--ux-surface-2);color:var(--ux-ink-3);transition:background-color .3s var(--ux-ease),color .3s var(--ux-ease)}
+.u039-tab[aria-selected="true"] .u039-cnt{background:rgba(255,255,255,.22);color:#FFFFFF}
+@media (prefers-reduced-motion:reduce){
+  .u039-pill{transition:none!important}
+}

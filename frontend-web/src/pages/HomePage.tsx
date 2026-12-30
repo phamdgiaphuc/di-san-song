@@ -2,14 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  CalendarCheck2,
   CheckCircle2,
   Compass,
   Info,
+  QrCode,
   Quote,
   Search,
+  Stamp,
   Store,
   User as UserIcon,
 } from 'lucide-react';
+import { LucianRevealCard, LucianRevealHeading } from '../components/lucian/LucianScrollReveal';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
 import {
@@ -87,18 +91,21 @@ const PODIUM_BADGES = [
 const HERITAGE_STEPS = [
   {
     step: '01',
+    icon: CalendarCheck2,
     title: 'Chọn xưởng & giữ chỗ 15 phút',
     description:
       'Duyệt lịch mở xưởng theo ngày giờ Việt Nam, chọn số khách và khóa tạm chỗ ngồi miễn phí trong 15 phút trước khi thanh toán.',
   },
   {
     step: '02',
+    icon: QrCode,
     title: 'Check-in nhanh bằng vé QR điện tử',
     description:
       'Vé điện tử dùng một lần được phát hành ngay sau thanh toán; nghệ nhân quét mã tại xưởng để xác thực điểm danh.',
   },
   {
     step: '03',
+    icon: Stamp,
     title: 'Đóng ấn Hộ chiếu & mở ưu đãi làng nghề',
     description:
       'Hoàn tất buổi thực hành để nhận ấn triện định danh vào Hộ chiếu Di sản và mở khóa mã ưu đãi DISAN10 / DISAN15.',
@@ -150,6 +157,26 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
     () => new Map(data.tours.map((t) => [t.id, t])),
     [data.tours]
   );
+
+  const reviewsByTour = useMemo(() => {
+    const map = new Map<string, typeof data.reviews>();
+    for (const r of data.reviews) {
+      const list = map.get(r.tourId);
+      if (list) list.push(r);
+      else map.set(r.tourId, [r]);
+    }
+    return map;
+  }, [data.reviews]);
+
+  const slotsByTour = useMemo(() => {
+    const map = new Map<string, typeof data.slots>();
+    for (const s of data.slots) {
+      const list = map.get(s.tourId);
+      if (list) list.push(s);
+      else map.set(s.tourId, [s]);
+    }
+    return map;
+  }, [data.slots]);
 
   const isInitialLoading = loading && data.providers.length === 0 && publishedTours.length === 0;
 
@@ -248,7 +275,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const searchPlaceholder =
     !isInitialLoading && typeof publishedTourCount === 'number' && publishedTourCount > 0
       ? `Tìm kiếm ${publishedTourCount} trải nghiệm, ${verifiedVillageCount} làng nghề...`
-      : 'Tìm kiếm di sản, làng nghề truyền thống...';
+      : 'Tìm làng nghề, di sản...';
 
   return (
     <div className="pb-10">
@@ -527,8 +554,9 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                     key={tour.id}
                     tour={tour}
                     provider={providerById.get(tour.providerId)}
-                    reviews={data.reviews}
-                    slots={data.slots}
+                    reviews={reviewsByTour.get(tour.id) || []}
+                    slots={slotsByTour.get(tour.id) || []}
+                    now={now}
                     onNavigate={onNavigate}
                   />
                 ))}
@@ -539,7 +567,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
       </section>
 
       {/* Section 3 — Bản đồ 12 Nghề Thủ Công Việt (Editorial Craft Index) */}
-      <section className={`${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
+      <section className={`cv-section ${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8 sm:mb-10">
           <div>
             <p className="editorial-kicker">Kho tàng thủ công Việt</p>
@@ -635,36 +663,35 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         )}
       </section>
 
-      {/* Section 4 — Nhịp Hành Trình Di Sản (Minimalist 3-Column Footnotes) */}
-      <section className={`${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
+      {/* Section 4 — Nhịp Hành Trình Di Sản (Lucian #251 Scroll Reveal) */}
+      <section className={`cv-section ${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
         <div className="max-w-3xl">
-          <p className="editorial-kicker">Quy trình rõ ràng</p>
-          <h2 className="mt-2 font-display font-bold text-3xl sm:text-4xl lg:text-[42px] leading-tight text-ink tracking-tight">
-            Nhịp Hành Trình Di Sản
-          </h2>
-          <p className="mt-3 text-sm sm:text-base text-ink-muted leading-relaxed">
-            Một hành trình khép kín từ lúc giữ chỗ tại xưởng đến khi lưu dấu ấn triện trong Hộ
-            chiếu Di sản — minh bạch, an toàn và trọn vẹn.
-          </p>
+          <LucianRevealHeading
+            eyebrow="Quy trình rõ ràng"
+            title="Nhịp Hành Trình Di Sản"
+            description="Một hành trình khép kín từ lúc giữ chỗ tại xưởng đến khi lưu dấu ấn triện trong Hộ chiếu Di sản — minh bạch, an toàn và trọn vẹn."
+          />
         </div>
-        <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12">
-          {HERITAGE_STEPS.map((item) => (
-            <div key={item.step}>
-              <p className="font-display italic text-3xl sm:text-4xl text-gold leading-none tabular-nums">
-                {item.step}
-              </p>
-              <h3 className="mt-4 font-display font-bold text-lg sm:text-xl text-ink leading-snug">
-                {item.title}
-              </h3>
-              <p className="mt-2 text-sm text-ink-muted leading-relaxed">{item.description}</p>
-            </div>
-          ))}
+        <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-7">
+          {HERITAGE_STEPS.map((item, idx) => {
+            const StepIcon = item.icon;
+            return (
+              <LucianRevealCard
+                key={item.step}
+                index={idx}
+                stepLabel={item.step}
+                icon={<StepIcon className="w-5 h-5" aria-hidden="true" />}
+                title={item.title}
+                description={item.description}
+              />
+            );
+          })}
         </div>
       </section>
 
       {/* Section 5 — Chân dung Làng nghề & Lời kể từ Xưởng */}
       {(storyVillages.length > 0 || featuredReviews.length > 0) && (
-        <section className={`${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
+        <section className={`cv-section ${SECTION_WRAP} py-12 sm:py-16 lg:py-20 border-t border-border`}>
           <div className="mb-8 sm:mb-10">
             <p className="editorial-kicker">Gìn giữ tinh hoa bản địa</p>
             <h2 className="mt-2 font-display font-bold text-3xl sm:text-4xl lg:text-[42px] leading-tight text-ink tracking-tight">
@@ -814,7 +841,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
 
       {/* Section 6 — Quiet Dual Invitation */}
       {!currentUser ? (
-        <section className={`${SECTION_WRAP} pt-12 sm:pt-16 lg:pt-20`}>
+        <section className={`cv-section ${SECTION_WRAP} pt-12 sm:pt-16 lg:pt-20`}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
             <div className="rounded-[20px] bg-surface border border-border p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6">
               <div>
@@ -912,7 +939,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           </div>
         </section>
       ) : currentUser.role === 'provider' ? (
-        <section className={`${SECTION_WRAP} pt-12 sm:pt-16 lg:pt-20`}>
+        <section className={`cv-section ${SECTION_WRAP} pt-12 sm:pt-16 lg:pt-20`}>
           <div className="rounded-[20px] bg-surface border border-border p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="max-w-2xl">
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-moss">

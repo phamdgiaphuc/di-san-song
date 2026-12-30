@@ -24,6 +24,7 @@ import {
   Skeleton,
   StatusPill,
 } from '../ui';
+import { LucianCopyButton } from '../lucian/LucianCopyButton';
 
 const QUEUE_UPDATED_EVENT = 'dss-admin-queue-updated';
 
@@ -505,9 +506,15 @@ export function BookingsManagementTab() {
                       </span>
                       <div className="min-w-0">
                         <p className="font-semibold text-ink truncate">{b.visitor_name}</p>
-                        <p className="text-[11px] text-ink-muted font-mono mt-0.5 whitespace-nowrap">
-                          <span className="font-bold text-ink-body">{b.code}</span> ·{' '}
-                          {b.visitor_phone} · {b.guests} khách
+                        <p className="text-[11px] text-ink-muted font-mono mt-0.5 whitespace-nowrap inline-flex items-center gap-1">
+                          <span className="font-bold text-ink-body">{b.code}</span>
+                          <LucianCopyButton
+                            value={b.code}
+                            label={`Sao chép mã đơn ${b.code}`}
+                            copiedLabel="Đã chép"
+                            compact
+                          />
+                          <span>· {b.visitor_phone} · {b.guests} khách</span>
                         </p>
                       </div>
                     </div>

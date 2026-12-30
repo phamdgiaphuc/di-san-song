@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -16,12 +16,33 @@ import { useApp } from '../context/AppContext';
 import { computeProviderDashboardMetrics } from '../utils/business';
 import { isBookingActionableNow } from '../utils/workflow';
 import { LotusLogoIcon } from '../components/HeritageVisuals';
-import { ProviderOverviewTab } from '../components/provider/ProviderOverviewTab';
-import { ProviderBookingsTab } from '../components/provider/ProviderBookingsTab';
-import { ProviderToursTab } from '../components/provider/ProviderToursTab';
-import { ProviderStatementTab } from '../components/provider/ProviderStatementTab';
-import { ProviderReviewsTab } from '../components/provider/ProviderReviewsTab';
-import { HorizontalScrollArea } from '../components/ui/DesignSystem';
+import { HorizontalScrollArea, SkeletonState } from '../components/ui/DesignSystem';
+
+const ProviderOverviewTab = lazy(() =>
+  import('../components/provider/ProviderOverviewTab').then((m) => ({
+    default: m.ProviderOverviewTab,
+  }))
+);
+const ProviderBookingsTab = lazy(() =>
+  import('../components/provider/ProviderBookingsTab').then((m) => ({
+    default: m.ProviderBookingsTab,
+  }))
+);
+const ProviderToursTab = lazy(() =>
+  import('../components/provider/ProviderToursTab').then((m) => ({
+    default: m.ProviderToursTab,
+  }))
+);
+const ProviderStatementTab = lazy(() =>
+  import('../components/provider/ProviderStatementTab').then((m) => ({
+    default: m.ProviderStatementTab,
+  }))
+);
+const ProviderReviewsTab = lazy(() =>
+  import('../components/provider/ProviderReviewsTab').then((m) => ({
+    default: m.ProviderReviewsTab,
+  }))
+);
 
 type ProviderTab = 'overview' | 'bookings' | 'tours' | 'statement' | 'reviews';
 
@@ -555,31 +576,33 @@ export function ProviderDashboardPage({
           )}
 
           <div key={activeTab} className="page-enter">
-            {activeTab === 'overview' && (
-              <ProviderOverviewTab
-                provider={currentProvider}
-                metrics={metrics}
-                bookings={providerBookings}
-                onGoBookings={() => selectTab('bookings')}
-              />
-            )}
-            {activeTab === 'bookings' && (
-              <ProviderBookingsTab
-                bookings={providerBookings}
-                tours={providerTours}
-                slots={providerSlots}
-                nowDate={nowDate}
-              />
-            )}
-            {activeTab === 'tours' && (
-              <ProviderToursTab tours={providerTours} slots={providerSlots} />
-            )}
-            {activeTab === 'statement' && (
-              <ProviderStatementTab provider={currentProvider} metrics={metrics} />
-            )}
-            {activeTab === 'reviews' && (
-              <ProviderReviewsTab reviews={providerReviews} tours={providerTours} />
-            )}
+            <Suspense fallback={<SkeletonState variant="page" count={3} />}>
+              {activeTab === 'overview' && (
+                <ProviderOverviewTab
+                  provider={currentProvider}
+                  metrics={metrics}
+                  bookings={providerBookings}
+                  onGoBookings={() => selectTab('bookings')}
+                />
+              )}
+              {activeTab === 'bookings' && (
+                <ProviderBookingsTab
+                  bookings={providerBookings}
+                  tours={providerTours}
+                  slots={providerSlots}
+                  nowDate={nowDate}
+                />
+              )}
+              {activeTab === 'tours' && (
+                <ProviderToursTab tours={providerTours} slots={providerSlots} />
+              )}
+              {activeTab === 'statement' && (
+                <ProviderStatementTab provider={currentProvider} metrics={metrics} />
+              )}
+              {activeTab === 'reviews' && (
+                <ProviderReviewsTab reviews={providerReviews} tours={providerTours} />
+              )}
+            </Suspense>
           </div>
         </div>
       </div>
