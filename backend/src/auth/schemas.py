@@ -19,6 +19,7 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     identifier: str = Field(max_length=255)
     password: str = Field(max_length=128)
+    role: Literal["customer", "provider"] = "customer"
 
 
 class RefreshRequest(BaseModel):

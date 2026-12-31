@@ -133,7 +133,7 @@ export function AuthPage({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const res = await login(loginPhone, loginPassword);
+      const res = await login(loginPhone, loginPassword, loginRoleFocus);
       if ('error' in res) {
         setLoginError(res.error);
         return;
@@ -348,7 +348,9 @@ export function AuthPage({
               </h2>
               <p className="mt-1 text-xs sm:text-sm text-ink-muted">
                 {tab === 'login'
-                  ? 'Đăng nhập để tiếp tục hành trình khám phá làng nghề truyền thống.'
+                  ? loginRoleFocus === 'provider'
+                    ? 'Đăng nhập cổng Làng nghề để quản lý lịch xưởng, điểm danh QR và đối soát.'
+                    : 'Đăng nhập tài khoản Du khách để tiếp tục hành trình khám phá làng nghề.'
                   : 'Chọn vai trò phù hợp để bắt đầu cùng Di Sản Sống.'}
               </p>
             </div>
@@ -404,7 +406,10 @@ export function AuthPage({
                   <button
                     type="button"
                     aria-pressed={loginRoleFocus === 'customer'}
-                    onClick={() => setLoginRoleFocus('customer')}
+                    onClick={() => {
+                      setLoginRoleFocus('customer');
+                      setLoginError(null);
+                    }}
                     className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                       loginRoleFocus === 'customer'
                         ? 'border-moss bg-moss-soft text-moss'
@@ -417,7 +422,10 @@ export function AuthPage({
                   <button
                     type="button"
                     aria-pressed={loginRoleFocus === 'provider'}
-                    onClick={() => setLoginRoleFocus('provider')}
+                    onClick={() => {
+                      setLoginRoleFocus('provider');
+                      setLoginError(null);
+                    }}
                     className={`h-10 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                       loginRoleFocus === 'provider'
                         ? 'border-moss bg-moss-soft text-moss'
@@ -438,9 +446,12 @@ export function AuthPage({
                       />
                       <input
                         id="login-phone"
+                        name="identifier"
                         type="text"
                         required
                         autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         aria-invalid={Boolean(loginError)}
                         aria-describedby={loginError ? 'login-error' : undefined}
                         value={loginPhone}
@@ -471,6 +482,7 @@ export function AuthPage({
                       />
                       <input
                         id="login-password"
+                        name="password"
                         type={showLoginPw ? 'text' : 'password'}
                         required
                         autoComplete="current-password"

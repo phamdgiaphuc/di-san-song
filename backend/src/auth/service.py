@@ -5,7 +5,10 @@ import re
 import secrets
 from collections import defaultdict
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Any
+
+import bcrypt
 
 from sqlalchemy import inspect as sa_inspect, update
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +35,17 @@ from src.security.totp import build_totp_uri, generate_totp_secret, verify_totp
 from .models import AuthSession, OtpCode, Role, User, UserRole
 
 ADMIN_ROLES = {"super_admin"}
+PUBLIC_LOGIN_ROLES = ("customer", "provider")
+INVALID_LOGIN_MESSAGE = "Tên tài khoản hoặc mật khẩu không hợp lệ"
 OTP_TTL_MINUTES = 10
+
+
+@lru_cache(maxsize=2)
+def _get_dummy_password_hash(rounds: int) -> str:
+    return bcrypt.hashpw(
+        b"disansong-dummy-login-timing-guard",
+        bcrypt.gensalt(rounds=rounds),
+    ).decode("utf-8")
 OTP_MAX_ATTEMPTS = 5
 PUBLIC_LOGIN_MAX_FAILS = 8
 PUBLIC_LOGIN_IP_MAX_FAILS = 25
@@ -495,6 +508,7 @@ def login_public_user(
     *,
     identifier: str,
     password: str,
+    role: str = "customer",
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict[str, Any]:
@@ -504,6 +518,8 @@ def login_public_user(
             "VALIDATION_ERROR",
             "Vui lòng nhập đầy đủ số điện thoại/email và mật khẩu.",
         )
+    if role not in PUBLIC_LOGIN_ROLES:
+        raise AppError(422, "VALIDATION_ERROR", "Phân vùng đăng nhập không hợp lệ.")
     clean = normalize_phone(identifier)
     ip_tag = ip_address or "unknown"
     rl_key = f"pub_login:{ip_tag}:{clean}"
@@ -537,14 +553,31 @@ def login_public_user(
         if user_rows
         else []
     )
-    if not user or not verify_password(password, user.password_hash):
+    if user is not None:
+        pw_ok = verify_password(password, user.password_hash)
+    else:
+        dummy_rounds = 12 if get_settings().APP_ENV == "production" else 10
+        verify_password(password, _get_dummy_password_hash(dummy_rounds))
+        pw_ok = False
+
+    role_ok = (
+        user is not None
+        and not any(r in ADMIN_ROLES for r in roles)
+        and role in roles
+    )
+    if not user or not pw_ok or not role_ok:
+        fail_reason = (
+            "role_mismatch" if (user is not None and pw_ok and not role_ok) else "bad_credentials"
+        )
         security_logger.warning(
-            "security_event action=USER_LOGIN_FAILED actor_id=%s identifier_type=%s ip=%s",
+            "security_event action=USER_LOGIN_FAILED actor_id=%s expected_role=%s reason=%s identifier_type=%s ip=%s",
             user.id if user else "-",
+            role,
+            fail_reason,
             "email" if "@" in clean else "phone",
             ip_address or "-",
         )
-        raise AppError(401, "UNAUTHORIZED", "Số điện thoại/email hoặc mật khẩu chưa đúng.")
+        raise AppError(401, "UNAUTHORIZED", INVALID_LOGIN_MESSAGE)
 
     rate_limiter.clear(rl_key, window_seconds=LOGIN_WINDOW_SECONDS)
     rate_limiter.release(rl_ip_key, window_seconds=LOGIN_WINDOW_SECONDS)
@@ -554,17 +587,8 @@ def login_public_user(
     if not user.email_verified:
         raise AppError(403, "NOT_VERIFIED", "Tài khoản chưa xác thực email/OTP.")
 
-    if any(r in ADMIN_ROLES for r in roles):
-        # Architecture §11: Admin accounts cannot log in on /auth/login
-        raise AppError(
-            403,
-            "FORBIDDEN",
-            "Tài khoản quản trị chỉ được phép đăng nhập qua cổng Admin.",
-            details={"reason": "admin_account"},
-        )
-
     provider_id: str | None = None
-    if "provider" in roles:
+    if role == "provider":
         from src.tour.models import Provider
 
         prov_row = db.query(Provider.id).filter(Provider.user_id == user.id).first()
@@ -575,12 +599,13 @@ def login_public_user(
         db, user, ip_address=ip_address, user_agent=user_agent, roles=roles
     )
     security_logger.info(
-        "security_event action=USER_LOGIN actor_id=%s ip=%s",
+        "security_event action=USER_LOGIN actor_id=%s role=%s ip=%s",
         user.id,
+        role,
         ip_address or "-",
     )
     db.commit()
-    landing = "/provider" if "provider" in roles else "/journey"
+    landing = "/provider" if role == "provider" else "/journey"
     return {
         **tokens,
         "user": build_user_profile(db, user, roles=roles, provider_id=provider_id),
@@ -836,16 +861,35 @@ def login_admin_user(
         window_seconds=LOGIN_WINDOW_SECONDS,
         message="Quá nhiều lần đăng nhập Admin thất bại từ IP này. Vui lòng thử lại sau 5 phút.",
     )
-    user = (
-        db.query(User)
+    user_rows = (
+        db.query(User, Role.code)
+        .outerjoin(UserRole, UserRole.user_id == User.id)
+        .outerjoin(Role, Role.id == UserRole.role_id)
         .filter(
             User.email == clean_email,
             User.status != "deleted",
             User.deleted_at.is_(None),
         )
-        .first()
+        .all()
     )
-    if not user or not verify_password(password, user.password_hash):
+    user = user_rows[0][0] if user_rows else None
+    roles = (
+        list(dict.fromkeys(r for _, r in user_rows if r is not None))
+        if user_rows
+        else []
+    )
+    if user is not None:
+        pw_ok = verify_password(password, user.password_hash)
+    else:
+        dummy_rounds = 12 if get_settings().APP_ENV == "production" else 10
+        verify_password(password, _get_dummy_password_hash(dummy_rounds))
+        pw_ok = False
+
+    role_ok = user is not None and any(r in ADMIN_ROLES for r in roles)
+    if not user or not pw_ok or not role_ok:
+        fail_reason = (
+            "not_admin_role" if (user is not None and pw_ok and not role_ok) else "bad_credentials"
+        )
         write_audit_log(
             db,
             actor_id=user.id if user else None,
@@ -853,30 +897,16 @@ def login_admin_user(
             entity_type="auth_session",
             ip_address=ip_address,
             user_agent=user_agent,
-            metadata_json={"reason": "bad_credentials"},
+            metadata_json={"reason": fail_reason},
         )
         db.commit()
-        raise AppError(401, "UNAUTHORIZED", "Email hoặc mật khẩu Admin không đúng.")
+        raise AppError(401, "UNAUTHORIZED", INVALID_LOGIN_MESSAGE)
 
     if user.status != "active" or user.deleted_at is not None:
         raise AppError(403, "FORBIDDEN", "Tài khoản Admin đang bị khóa.")
 
     if get_settings().APP_ENV == "production" and not user.email_verified:
         raise AppError(403, "NOT_VERIFIED", "Tài khoản Admin chưa xác thực email.")
-
-    roles = get_user_roles(db, user.id)
-    if not any(r in ADMIN_ROLES for r in roles):
-        write_audit_log(
-            db,
-            actor_id=user.id,
-            action="ADMIN_LOGIN_FAILED",
-            entity_type="auth_session",
-            ip_address=ip_address,
-            user_agent=user_agent,
-            metadata_json={"reason": "not_admin_role"},
-        )
-        db.commit()
-        raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền quản trị Admin.")
 
     if user.mfa_enabled:
         if not mfa_code or not mfa_code.strip():

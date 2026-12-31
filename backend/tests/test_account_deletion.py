@@ -169,7 +169,7 @@ def test_delete_provider_cascades_across_public_admin_bookings_and_rankings(test
     assert (
         pub.post(
             "/api/v1/auth/login",
-            json={"identifier": "0987654321", "password": "provider123"},
+            json={"identifier": "0987654321", "password": "provider123", "role": "provider"},
         ).status_code
         == 401
     )
@@ -306,7 +306,7 @@ def test_lock_provider_revokes_sessions_and_hides_publicly_until_unlocked(test_e
     assert (
         pub.post(
             "/api/v1/auth/login",
-            json={"identifier": "0987654321", "password": "provider123"},
+            json={"identifier": "0987654321", "password": "provider123", "role": "provider"},
         ).status_code
         == 403
     )

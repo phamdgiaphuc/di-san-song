@@ -93,8 +93,17 @@ def test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     eng.dispose()
 
 
-def login_public(client: TestClient, identifier: str, password: str) -> dict:
-    res = client.post("/api/v1/auth/login", json={"identifier": identifier, "password": password})
+def login_public(
+    client: TestClient,
+    identifier: str,
+    password: str,
+    role: str | None = None,
+) -> dict:
+    eff_role = role or ("provider" if password == "provider123" else "customer")
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": identifier, "password": password, "role": eff_role},
+    )
     assert res.status_code == 200, res.text
     return res.json()
 

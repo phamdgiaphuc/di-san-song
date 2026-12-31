@@ -18,7 +18,7 @@ import {
   mapTour,
   mapUser,
 } from '../api/mappers';
-import type { Booking, CraftDeliveryStatus, PassportSummary, Provider, Tour, TourSlot, User } from '../types/domain';
+import type { Booking, CraftDeliveryStatus, PassportSummary, Provider, Tour, TourSlot, User, UserRole } from '../types/domain';
 import {
   applyProviderOverlay,
   applyPublicData,
@@ -413,15 +413,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [runRefresh]);
 
   const login = useCallback(
-    async (phoneOrEmail: string, password: string) => {
+    async (phoneOrEmail: string, password: string, role: UserRole = 'customer') => {
       try {
         const prevTokens = getStoredTokens();
         const prevWasProvider = currentUserRef.current?.role === 'provider';
         const res = await apiFetch('/api/v1/auth/login', {
           method: 'POST',
           skipAuth: true,
-          body: JSON.stringify({ identifier: phoneOrEmail, password }),
+          body: JSON.stringify({ identifier: phoneOrEmail, password, role }),
         });
+        const user = mapUser(res.user);
+        const rawRoles: string[] = Array.isArray(res.user?.roles) ? res.user.roles : [];
+        if (
+          rawRoles.includes('super_admin') ||
+          !rawRoles.includes(role) ||
+          user.role !== role
+        ) {
+          if (res.access_token) {
+            void fetch('/api/v1/auth/logout', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${res.access_token}` },
+            }).catch(() => undefined);
+          }
+          return { ok: false as const, error: 'Tên tài khoản hoặc mật khẩu không hợp lệ' };
+        }
         if (prevTokens.accessToken) {
           void fetch('/api/v1/auth/logout', {
             method: 'POST',
@@ -432,7 +447,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         providerOverlayRef.current = null;
         setCurrentProvider(null);
         storeTokens(res.access_token, res.refresh_token);
-        const user = mapUser(res.user);
         setCurrentUser(user);
         if (lastFetchedAtRef.current === 0 || prevWasProvider) {
           await loadForUser(user, { fresh: false });

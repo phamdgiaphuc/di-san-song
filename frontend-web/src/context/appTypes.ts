@@ -105,7 +105,8 @@ export interface AppContextValue {
   refreshAll: () => Promise<void>;
   login: (
     phoneOrEmail: string,
-    password: string
+    password: string,
+    role?: UserRole
   ) => Promise<{ ok: true; user: User; redirectTo: string } | { ok: false; error: string }>;
   register: (
     payload: RegisterPayload

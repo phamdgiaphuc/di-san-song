@@ -164,7 +164,7 @@ def _create_pending_provider_token(test_env) -> str:
         email = u.email
     finally:
         s.close()
-    return login_public(test_env["public"], email, "password123")["access_token"]
+    return login_public(test_env["public"], email, "password123", role="provider")["access_token"]
 
 
 # ---------------------------------------------------------------------------

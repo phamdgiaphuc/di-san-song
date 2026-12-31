@@ -58,6 +58,7 @@ def login(
         db,
         identifier=body.identifier,
         password=body.password,
+        role=body.role,
         ip_address=extract_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
     )

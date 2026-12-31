@@ -248,3 +248,66 @@ test('broadcastSessionInvalidated clears duplicated tab tokens via BroadcastChan
     (globalThis as any).BroadcastChannel = prevBC;
   }
 });
+
+test('cross-role login partition 401 forwards role payload, skips refresh, and surfaces generic error', async () => {
+  const prevBC = (globalThis as any).BroadcastChannel;
+  (globalThis as any).BroadcastChannel = undefined;
+  try {
+    const { apiFetch, ApiError, storeTokens, getStoredTokens } = await import('./client');
+    storeTokens('existing-access', 'existing-refresh');
+
+    let capturedBody: any = null;
+    let refreshAttempted = false;
+    (globalThis as any).fetch = async (path: string, init: RequestInit = {}) => {
+      if (path === '/api/v1/auth/refresh') {
+        refreshAttempted = true;
+      }
+      if (path === '/api/v1/auth/login') {
+        capturedBody = JSON.parse(String(init.body));
+        return new Response(
+          JSON.stringify({
+            code: 'UNAUTHORIZED',
+            message: 'Tên tài khoản hoặc mật khẩu không hợp lệ',
+            details: {},
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    };
+
+    await assert.rejects(
+      () =>
+        apiFetch('/api/v1/auth/login', {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({
+            identifier: '0987654321',
+            password: 'provider123',
+            role: 'customer',
+          }),
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ApiError);
+        assert.equal(err.status, 401);
+        assert.equal(err.code, 'UNAUTHORIZED');
+        assert.equal(err.message, 'Tên tài khoản hoặc mật khẩu không hợp lệ');
+        assert.deepEqual(err.details, {});
+        return true;
+      }
+    );
+
+    assert.deepEqual(capturedBody, {
+      identifier: '0987654321',
+      password: 'provider123',
+      role: 'customer',
+    });
+    assert.equal(refreshAttempted, false);
+    assert.deepEqual(getStoredTokens(), {
+      accessToken: 'existing-access',
+      refreshToken: 'existing-refresh',
+    });
+  } finally {
+    (globalThis as any).BroadcastChannel = prevBC;
+  }
+});

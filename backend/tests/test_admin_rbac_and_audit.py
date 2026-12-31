@@ -17,20 +17,34 @@ def test_no_separate_analyst_role_and_super_admin_includes_analytics(test_env):
         codes = sorted(r.code for r in db.query(Role).all())
         assert codes == ["customer", "provider", "super_admin"]
 
-    # Admin cannot login via public /auth/login
-    r_pub = pub.post(
-        "/api/v1/auth/login",
-        json={"identifier": "admin@disansong.vn", "password": "Admin@123456"},
-    )
-    assert r_pub.status_code == 403
-    assert r_pub.json()["details"]["reason"] == "admin_account"
+    # Admin cannot login via public /auth/login (uniform 401 generic error across partitions)
+    for partition in ("customer", "provider"):
+        r_pub = pub.post(
+            "/api/v1/auth/login",
+            json={
+                "identifier": "admin@disansong.vn",
+                "password": "Admin@123456",
+                "role": partition,
+            },
+        )
+        assert r_pub.status_code == 401
+        assert r_pub.json() == {
+            "code": "UNAUTHORIZED",
+            "message": "Tên tài khoản hoặc mật khẩu không hợp lệ",
+            "details": {},
+        }
 
-    # Non-admin customer cannot login on admin portal
+    # Non-admin customer cannot login on admin portal (uniform 401 generic error)
     r_non_adm = adm.post(
         "/api/v1/admin/login",
         json={"email": "minhanh@example.vn", "password": "password123"},
     )
-    assert r_non_adm.status_code == 403
+    assert r_non_adm.status_code == 401
+    assert r_non_adm.json() == {
+        "code": "UNAUTHORIZED",
+        "message": "Tên tài khoản hoặc mật khẩu không hợp lệ",
+        "details": {},
+    }
 
     # Super Admin accesses integrated Analyst endpoints + Moderation + Refunds + Audit + Config
     sa = login_admin(adm, "admin@disansong.vn", "Admin@123456")

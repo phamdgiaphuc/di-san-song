@@ -96,8 +96,8 @@ def main() -> int:
     phone, pw = "09" + "".join(random.choices("0123456789", k=8)), "Smoke-" + uuid.uuid4().hex[:10]
     r = c.post("/api/v1/auth/register", json={"role": "customer", "name": "Smoke Test", "phone": phone, "password": pw})
     check(r.status_code == 201, f"register customer -> {r.status_code}")
-    cust = c.post("/api/v1/auth/login", json={"identifier": phone, "password": pw}).json().get("access_token", "")
-    prov = c.post("/api/v1/auth/login", json={"identifier": env("PROVIDER_PHONE"), "password": env("PROVIDER_PASSWORD")}).json().get("access_token", "")
+    cust = c.post("/api/v1/auth/login", json={"identifier": phone, "password": pw, "role": "customer"}).json().get("access_token", "")
+    prov = c.post("/api/v1/auth/login", json={"identifier": env("PROVIDER_PHONE"), "password": env("PROVIDER_PASSWORD"), "role": "provider"}).json().get("access_token", "")
     if not (check(bool(cust), "customer login") and check(bool(prov), "provider login")):
         return 1
     prov_h = auth(prov)
