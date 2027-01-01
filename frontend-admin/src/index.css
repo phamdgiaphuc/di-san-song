@@ -216,7 +216,6 @@ html.theme-switching *:not(.u447):not(.u447 *),
 html.theme-switching *:not(.u447):not(.u447 *)::before,
 html.theme-switching *:not(.u447):not(.u447 *)::after {
   transition: none !important;
-  animation: none !important;
 }
 
 /* Below-the-fold rendering deferral & interaction containment */

@@ -321,14 +321,34 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           }}
         />
 
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-36 sm:pt-24 sm:pb-44 lg:pt-[min(14vh,124px)] lg:pb-[min(28vh,240px)] text-center">
+        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-36 sm:pt-20 sm:pb-44 lg:pt-[min(11vh,104px)] lg:pb-[min(26vh,228px)] text-center">
+          <p
+            style={{ '--ra-delay': '0ms' } as React.CSSProperties}
+            className="ra-hero-fade mb-3.5 sm:mb-4 inline-flex items-center justify-center gap-3 text-[11px] sm:text-xs font-semibold uppercase tracking-[0.26em] text-[#F5D9A6]/95 [text-shadow:0_1px_10px_rgba(0,0,0,0.75)]"
+          >
+            <span className="w-6 sm:w-9 h-px bg-[#F5D9A6]/55" aria-hidden="true" />
+            <span>Tinh hoa làng nghề Việt Nam</span>
+            <span className="w-6 sm:w-9 h-px bg-[#F5D9A6]/55" aria-hidden="true" />
+          </p>
+
           <RevealText
             as="h1"
-            delayMs={60}
-            className="font-display font-bold text-4xl sm:text-[48px] lg:text-[56px] xl:text-[64px] leading-[1.12] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]"
+            layout="stack"
+            ariaLabel="Di sản Việt — Sống mãi cùng thời gian"
+            delayMs={70}
+            className="font-display tracking-[-0.015em] text-center"
             lines={[
-              { text: 'Di sản Việt —' },
-              { text: 'Sống mãi cùng thời gian', className: 'italic font-semibold text-[#F8C8BC]' },
+              {
+                text: 'Di sản Việt',
+                className:
+                  'font-bold text-[42px] sm:text-[56px] lg:text-[66px] xl:text-[74px] leading-[1.06] text-[#FFFDF8] [text-shadow:0_4px_28px_rgba(10,6,4,0.74),0_1px_3px_rgba(10,6,4,0.88)]',
+              },
+              {
+                text: 'Sống mãi cùng thời gian',
+                maskClassName: 'mt-1.5 sm:mt-2',
+                className:
+                  'italic font-semibold text-[26px] sm:text-[36px] lg:text-[44px] xl:text-[50px] leading-[1.16] text-[#FAD2BE] [text-shadow:0_3px_22px_rgba(10,6,4,0.76)]',
+              },
             ]}
           />
 
@@ -337,7 +357,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             role="search"
             aria-label="Tìm kiếm di sản và làng nghề"
             style={{ '--ra-delay': '200ms' } as React.CSSProperties}
-            className="ra-hero-fade mt-8 sm:mt-10 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
+            className="ra-hero-fade mt-7 sm:mt-9 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
           >
             <label htmlFor="hero-search-input" className="sr-only">
               Tìm kiếm di sản, làng nghề và trải nghiệm thủ công
@@ -464,7 +484,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         ) : leadTour ? (
           <>
             {/* Lead Feature — 7/5 magazine spread */}
-            <RevealBlock variant="clip" threshold={0.12}>
+            <RevealBlock variant="clip">
             <article className="group grid grid-cols-1 lg:grid-cols-12 gap-0 rounded-[20px] overflow-hidden bg-surface border border-border shadow-[var(--shadow-soft)]">
               <button
                 type="button"

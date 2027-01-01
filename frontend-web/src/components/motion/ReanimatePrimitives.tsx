@@ -10,8 +10,8 @@ function prefersReducedMotion(): boolean {
  * Respects `prefers-reduced-motion` and falls back to visible when IntersectionObserver is unavailable.
  */
 export function useInViewOnce<T extends HTMLElement>(
-  threshold = 0.16,
-  rootMargin = '0px 0px -40px 0px'
+  threshold = 0.05,
+  rootMargin = '0px 0px -16px 0px'
 ) {
   const ref = useRef<T | null>(null);
   const [shown, setShown] = useState<boolean>(() => {
@@ -24,6 +24,11 @@ export function useInViewOnce<T extends HTMLElement>(
     const el = ref.current;
     if (!el) return;
     if (typeof IntersectionObserver === 'undefined') {
+      setShown(true);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight) {
       setShown(true);
       return;
     }
@@ -63,7 +68,7 @@ export interface RevealBlockProps {
 export function RevealBlock({
   variant = 'fade-up',
   delayMs = 0,
-  threshold = 0.16,
+  threshold = 0.05,
   as = 'div',
   className = '',
   children,
@@ -96,11 +101,14 @@ export function RevealBlock({
 export interface RevealLine {
   text: string;
   className?: string;
+  maskClassName?: string;
 }
 
 export interface RevealTextProps {
   lines: RevealLine[];
   as?: 'h1' | 'h2' | 'h3';
+  layout?: 'inline' | 'stack';
+  ariaLabel?: string;
   className?: string;
   delayMs?: number;
 }
@@ -112,18 +120,23 @@ export interface RevealTextProps {
 export function RevealText({
   lines,
   as = 'h1',
+  layout = 'inline',
+  ariaLabel,
   className = '',
   delayMs = 60,
 }: RevealTextProps) {
-  const fullText = lines.map((l) => l.text).join(' ');
-  const style = { '--ra-delay': `${delayMs}ms` } as React.CSSProperties;
+  const fullText = ariaLabel ?? lines.map((l) => l.text).join(' ');
+  const isStack = layout === 'stack';
   const content = lines.map((line, idx) => (
     <React.Fragment key={`${line.text}-${idx}`}>
-      {idx > 0 && ' '}
-      <span className="ra-line-mask" aria-hidden="true">
+      {!isStack && idx > 0 && ' '}
+      <span
+        className={`${isStack ? 'ra-line-mask-block' : 'ra-line-mask'} ${line.maskClassName ?? ''}`.trim()}
+        aria-hidden="true"
+      >
         <span
           className={`ra-line-inner ${line.className ?? ''}`.trim()}
-          style={{ '--ra-i': idx } as React.CSSProperties}
+          style={{ animationDelay: `${delayMs + idx * 95}ms` }}
         >
           {line.text}
         </span>
@@ -133,20 +146,20 @@ export function RevealText({
 
   if (as === 'h2') {
     return (
-      <h2 aria-label={fullText} className={className} style={style}>
+      <h2 aria-label={fullText} className={className}>
         {content}
       </h2>
     );
   }
   if (as === 'h3') {
     return (
-      <h3 aria-label={fullText} className={className} style={style}>
+      <h3 aria-label={fullText} className={className}>
         {content}
       </h3>
     );
   }
   return (
-    <h1 aria-label={fullText} className={className} style={style}>
+    <h1 aria-label={fullText} className={className}>
       {content}
     </h1>
   );

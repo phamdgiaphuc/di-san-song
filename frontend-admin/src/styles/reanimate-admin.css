@@ -11,9 +11,7 @@
 
 /* --- Staggered entrance for KPI cards and summary panels --- */
 .ra-admin-stagger > * {
-  opacity: 0;
-  translate: 0 10px;
-  animation: ra-admin-rise 280ms var(--ra-ease-expo) forwards;
+  animation: ra-admin-rise 280ms var(--ra-ease-expo) backwards;
 }
 .ra-admin-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .ra-admin-stagger > *:nth-child(2) { animation-delay: 45ms; }
@@ -27,11 +25,11 @@
 @keyframes ra-admin-rise {
   from {
     opacity: 0;
-    translate: 0 10px;
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    translate: 0 0;
+    transform: translateY(0);
   }
 }
 
@@ -40,7 +38,8 @@
   transition:
     transform 200ms var(--ra-ease-hover),
     box-shadow 200ms var(--ra-ease-hover),
-    border-color 180ms ease;
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 .ra-kpi-card:hover {
@@ -52,13 +51,12 @@
 /* --- SVG revenue stock chart stroke draw & area fade --- */
 .ra-chart-line {
   stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: ra-stroke-draw 680ms var(--ra-ease-expo) forwards;
+  stroke-dashoffset: 0;
+  animation: ra-stroke-draw 680ms var(--ra-ease-expo) backwards;
 }
 
 .ra-chart-area {
-  opacity: 0;
-  animation: ra-area-fade 420ms ease-out 140ms forwards;
+  animation: ra-area-fade 420ms ease-out 140ms backwards;
 }
 
 @keyframes ra-stroke-draw {
@@ -73,34 +71,32 @@
 
 /* --- Admin login card & pavilion artwork entrance --- */
 .ra-login-card {
-  animation: ra-login-rise 480ms var(--ra-ease-expo) both;
+  animation: ra-login-rise 480ms var(--ra-ease-expo) backwards;
 }
 
 .ra-login-art {
-  animation: ra-art-rise 760ms var(--ra-ease-expo) 120ms both;
+  animation: ra-art-rise 760ms var(--ra-ease-expo) 120ms backwards;
 }
 
 @keyframes ra-login-rise {
   from {
     opacity: 0;
-    translate: 0 18px;
-    scale: 0.985;
+    transform: translateY(18px) scale(0.985);
   }
   to {
     opacity: 1;
-    translate: 0 0;
-    scale: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes ra-art-rise {
   from {
     opacity: 0;
-    translate: 0 24px;
+    transform: translateY(24px);
   }
   to {
     opacity: 0.8;
-    translate: 0 0;
+    transform: translateY(0);
   }
 }
 
@@ -108,13 +104,16 @@
   .ra-admin-stagger > *,
   .ra-chart-line,
   .ra-chart-area,
-  .ra-login-card,
-  .ra-login-art {
+  .ra-login-card {
     animation: none !important;
     opacity: 1 !important;
-    translate: none !important;
-    scale: none !important;
+    transform: none !important;
     stroke-dashoffset: 0 !important;
+  }
+
+  .ra-login-art {
+    animation: none !important;
+    transform: none !important;
   }
 
   .ra-kpi-card {

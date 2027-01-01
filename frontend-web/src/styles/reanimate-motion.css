@@ -13,65 +13,65 @@
 
 /* --- Hero Ken Burns subtle settle (never opacity:0 so LCP stays instant) --- */
 .ra-hero-bg {
-  scale: 1.05;
   transform-origin: center 24%;
-  animation: ra-hero-settle 1300ms var(--ra-ease-expo) both;
-  will-change: scale;
+  animation: ra-hero-settle 1300ms var(--ra-ease-expo) backwards;
 }
 
 @keyframes ra-hero-settle {
-  from { scale: 1.05; }
-  to   { scale: 1; }
+  from { transform: scale(1.05); }
+  to   { transform: scale(1); }
 }
 
-/* --- Masked line text reveal --- */
+/* --- Masked line text reveal ---
+ * Base state stays opacity: 1 / transform: none so canceling animation
+ * (e.g. during theme switch) can NEVER leave the headline invisible.
+ */
 .ra-line-mask {
   display: inline-block;
+  max-width: 100%;
   overflow: hidden;
   vertical-align: bottom;
-  padding-inline: 0.14em;
-  margin-inline: -0.14em;
-  padding-bottom: 0.14em;
-  margin-bottom: -0.14em;
+  padding: 0.25rem 0.5rem 0.45rem;
+  margin: -0.25rem -0.5rem -0.45rem;
+}
+
+.ra-line-mask-block {
+  display: block;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem 0.45rem;
+  margin: -0.25rem -0.5rem -0.45rem;
 }
 
 .ra-line-inner {
   display: inline-block;
-  translate: 0 112%;
-  opacity: 0;
-  animation: ra-line-up 720ms var(--ra-ease-expo) forwards;
-  animation-delay: calc(var(--ra-i, 0) * 95ms + var(--ra-delay, 60ms));
-  will-change: translate, opacity;
+  animation: ra-line-up 720ms var(--ra-ease-expo) backwards;
 }
 
 @keyframes ra-line-up {
   from {
-    translate: 0 112%;
+    transform: translateY(105%);
     opacity: 0;
   }
   to {
-    translate: 0 0;
+    transform: translateY(0);
     opacity: 1;
   }
 }
 
 /* --- Hero stagger fade-up entrance --- */
 .ra-hero-fade {
-  opacity: 0;
-  translate: 0 22px;
-  animation: ra-fade-up 680ms var(--ra-ease-expo) forwards;
+  animation: ra-fade-up 680ms var(--ra-ease-expo) backwards;
   animation-delay: var(--ra-delay, 180ms);
-  will-change: translate, opacity;
 }
 
 @keyframes ra-fade-up {
   from {
+    transform: translateY(22px);
     opacity: 0;
-    translate: 0 22px;
   }
   to {
+    transform: translateY(0);
     opacity: 1;
-    translate: 0 0;
   }
 }
 
@@ -100,7 +100,7 @@
 }
 
 .ra-reveal-clip.is-visible {
-  clip-path: inset(0 0 0 0 round 20px);
+  clip-path: inset(-24px -24px -36px -24px round 20px);
   opacity: 1;
 }
 
@@ -121,43 +121,20 @@
   translate: 0 0;
 }
 
-/* --- Hover lift & tactile micro-interactions --- */
-.ra-hover-lift {
-  transition:
-    transform 240ms var(--ra-ease-hover),
-    box-shadow 240ms var(--ra-ease-hover),
-    border-color 180ms ease;
-}
-
-.ra-hover-lift:hover {
-  transform: translateY(-4px);
-  border-color: var(--color-border-strong);
-  box-shadow: var(--shadow-card);
-}
-
-.ra-arrow-nudge {
-  transition: transform 220ms var(--ra-ease-hover);
-}
-
-.group:hover .ra-arrow-nudge {
-  transform: translateX(3px);
-}
-
+/* --- Popover entrance micro-interaction --- */
 .ra-pop-in {
   transform-origin: left bottom;
-  animation: ra-pop-in 240ms var(--ra-ease-back) both;
+  animation: ra-pop-in 240ms var(--ra-ease-back) backwards;
 }
 
 @keyframes ra-pop-in {
   from {
     opacity: 0;
-    scale: 0.94;
-    translate: 0 6px;
+    transform: translateY(6px) scale(0.94);
   }
   to {
     opacity: 1;
-    scale: 1;
-    translate: 0 0;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -194,9 +171,7 @@
 
 /* --- Page & grid stagger helpers --- */
 .ra-tours-stagger > * {
-  opacity: 0;
-  translate: 0 18px;
-  animation: ra-fade-up 520ms var(--ra-ease-expo) forwards;
+  animation: ra-fade-up 520ms var(--ra-ease-expo) backwards;
 }
 .ra-tours-stagger > *:nth-child(1) { animation-delay: 40ms; }
 .ra-tours-stagger > *:nth-child(2) { animation-delay: 90ms; }
@@ -233,21 +208,5 @@
     translate: none !important;
     scale: none !important;
     clip-path: none !important;
-  }
-
-  .ra-hover-lift {
-    transition: border-color 180ms ease;
-  }
-
-  .ra-hover-lift:hover {
-    transform: none;
-  }
-
-  .ra-arrow-nudge {
-    transition: none;
-  }
-
-  .group:hover .ra-arrow-nudge {
-    transform: none;
   }
 }
