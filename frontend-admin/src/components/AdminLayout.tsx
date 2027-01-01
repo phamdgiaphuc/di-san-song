@@ -659,12 +659,12 @@ export function AdminLayout() {
                           ? `${item.label}${badgeCount > 0 ? ` (${badgeCount} chờ duyệt)` : ''}`
                           : undefined
                       }
-                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-[13px] text-left transition-colors cursor-pointer relative ${
+                      className={`w-full flex items-center min-h-[42px] py-2.5 rounded-xl text-[13px] text-left transition-all duration-150 cursor-pointer relative ${
                         collapsed ? 'justify-center px-0' : 'gap-3 px-3.5'
                       } ${
                         active
                           ? 'bg-white/[0.11] text-white font-semibold'
-                          : 'text-[#E5DDD0] font-medium hover:bg-sidebar-hover hover:text-white'
+                          : 'text-[#E5DDD0] font-medium hover:bg-sidebar-hover hover:text-white hover:translate-x-[2px]'
                       }`}
                     >
                       {active && (

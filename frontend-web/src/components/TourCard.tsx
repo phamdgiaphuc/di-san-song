@@ -84,7 +84,7 @@ export const TourCard = React.memo(function TourCard({
         alt={tour.title}
         craft={tour.craft}
         sizes={isFeatured ? '(max-width: 1024px) 100vw, 50vw' : '(max-width: 768px) 100vw, 33vw'}
-        className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
       />
       <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface/95 text-[11px] font-semibold text-ink border border-border-warm">
         <CraftGlyph craft={tour.craft} className="w-3.5 h-3.5 text-moss" />

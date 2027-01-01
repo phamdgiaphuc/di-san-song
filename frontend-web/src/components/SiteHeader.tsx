@@ -392,6 +392,7 @@ export function SiteHeader({
             )}
           </div>
         </div>
+        <div className="ra-scroll-progress" aria-hidden="true" />
       </header>
 
       {/* Fixed Mobile Bottom Navigation Bar */}

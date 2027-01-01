@@ -292,15 +292,25 @@ function DailyRevenueStockChart({
         />
 
         {/* Stock Area & Crisp Straight Line */}
-        {areaPath && <path d={areaPath} fill="url(#dss-stock-area)" />}
+        {areaPath && (
+          <path
+            key={`area-${mode}`}
+            d={areaPath}
+            fill="url(#dss-stock-area)"
+            className="ra-chart-area"
+          />
+        )}
         {linePath && (
           <path
+            key={mode}
             d={linePath}
+            pathLength={1}
             fill="none"
             stroke="var(--color-moss)"
             strokeWidth="2.4"
             strokeLinejoin="miter"
             strokeLinecap="square"
+            className="ra-chart-line"
           />
         )}
 
@@ -682,7 +692,7 @@ export function AnalyticsOverviewTab({
       {msg && <AlertNotice ok={msg.ok} text={msg.text} onClose={() => setMsg(null)} />}
 
       {/* 4 Primary Executive KPI Cards (Real DB metrics, tabular-nums) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ra-admin-stagger">
         <KpiCard
           label="Đơn đặt"
           value={Number(ov.total_bookings || 0).toLocaleString('vi-VN')}
@@ -719,7 +729,7 @@ export function AnalyticsOverviewTab({
       </div>
 
       {/* Secondary queue & payout summary cards — queue cards jump to moderation tabs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 ra-admin-stagger">
         <KpiCard
           label="Thực chi làng nghề"
           value={

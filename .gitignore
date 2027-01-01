@@ -23,3 +23,4 @@ backend/uploads/
 .secrets/
 env.txt
 _backup_before_patches/
+.reanimate/

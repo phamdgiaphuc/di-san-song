@@ -385,7 +385,7 @@ export function ToursPage({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
       {/* Open Editorial Publication Masthead */}
-      <header className="border-b border-border pb-7 flex flex-col md:flex-row md:items-end justify-between gap-5">
+      <header className="ra-hero-fade border-b border-border pb-7 flex flex-col md:flex-row md:items-end justify-between gap-5" style={{ '--ra-delay': '40ms' } as React.CSSProperties}>
         <div className="max-w-2xl">
           <p className="editorial-kicker">Ấn phẩm trải nghiệm làng nghề</p>
           <h1 className="mt-3 font-display font-bold text-4xl sm:text-5xl text-ink tracking-tight leading-[1.08] text-balance">
@@ -790,7 +790,7 @@ export function ToursPage({
             now={now}
             onNavigate={onNavigate}
           />
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 ra-tours-stagger">
             {filteredTours.slice(1).map((tour, idx) => (
               <div key={tour.id} className={idx >= 3 ? 'cv-card-row h-full' : 'h-full'}>
                 <TourCard
@@ -806,7 +806,7 @@ export function ToursPage({
           </div>
         </div>
       ) : (
-        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 stagger">
+        <div className="mt-7 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 ra-tours-stagger">
           {filteredTours.map((tour, idx) => (
             <div key={tour.id} className={idx >= 3 ? 'cv-card-row h-full' : 'h-full'}>
               <TourCard

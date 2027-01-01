@@ -1,0 +1,127 @@
+/* Reanimate Admin Motion System — frontend-admin
+ * Crisp, restrained operational motion (160–280ms core, gentle chart draw-in)
+ * honoring `prefers-reduced-motion` and leaving `html.theme-switching` untouched.
+ */
+
+:root {
+  --ra-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ra-ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ra-ease-hover: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* --- Staggered entrance for KPI cards and summary panels --- */
+.ra-admin-stagger > * {
+  opacity: 0;
+  translate: 0 10px;
+  animation: ra-admin-rise 280ms var(--ra-ease-expo) forwards;
+}
+.ra-admin-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.ra-admin-stagger > *:nth-child(2) { animation-delay: 45ms; }
+.ra-admin-stagger > *:nth-child(3) { animation-delay: 90ms; }
+.ra-admin-stagger > *:nth-child(4) { animation-delay: 135ms; }
+.ra-admin-stagger > *:nth-child(5) { animation-delay: 180ms; }
+.ra-admin-stagger > *:nth-child(6) { animation-delay: 225ms; }
+.ra-admin-stagger > *:nth-child(7) { animation-delay: 270ms; }
+.ra-admin-stagger > *:nth-child(n+8) { animation-delay: 315ms; }
+
+@keyframes ra-admin-rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* --- KPI card tactile hover lift --- */
+.ra-kpi-card {
+  transition:
+    transform 200ms var(--ra-ease-hover),
+    box-shadow 200ms var(--ra-ease-hover),
+    border-color 180ms ease;
+}
+
+.ra-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+/* --- SVG revenue stock chart stroke draw & area fade --- */
+.ra-chart-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ra-stroke-draw 680ms var(--ra-ease-expo) forwards;
+}
+
+.ra-chart-area {
+  opacity: 0;
+  animation: ra-area-fade 420ms ease-out 140ms forwards;
+}
+
+@keyframes ra-stroke-draw {
+  from { stroke-dashoffset: 1; }
+  to   { stroke-dashoffset: 0; }
+}
+
+@keyframes ra-area-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* --- Admin login card & pavilion artwork entrance --- */
+.ra-login-card {
+  animation: ra-login-rise 480ms var(--ra-ease-expo) both;
+}
+
+.ra-login-art {
+  animation: ra-art-rise 760ms var(--ra-ease-expo) 120ms both;
+}
+
+@keyframes ra-login-rise {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes ra-art-rise {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+  to {
+    opacity: 0.8;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ra-admin-stagger > *,
+  .ra-chart-line,
+  .ra-chart-area,
+  .ra-login-card,
+  .ra-login-art {
+    animation: none !important;
+    opacity: 1 !important;
+    translate: none !important;
+    scale: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .ra-kpi-card {
+    transition: border-color 180ms ease;
+  }
+
+  .ra-kpi-card:hover {
+    transform: none;
+  }
+}

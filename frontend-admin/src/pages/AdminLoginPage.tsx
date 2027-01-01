@@ -197,7 +197,7 @@ export function AdminLoginPage() {
 
       {/* Split Security-Gateway Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 pt-5 pb-24 sm:pb-28">
-        <div className="w-full max-w-5xl tab-enter">
+        <div className="w-full max-w-5xl ra-login-card">
           <div className="rounded-2xl border border-border bg-surface shadow-[var(--shadow-card)] overflow-hidden grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             {/* Warm Lacquer Brand Panel */}
             <aside className="relative bg-sidebar text-[#E8E2D8] p-6 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden">
@@ -452,7 +452,7 @@ export function AdminLoginPage() {
       </main>
 
       {/* Bottom Vietnamese Heritage Pavilion & Cloud Illustration */}
-      <div className="pointer-events-none select-none absolute inset-x-0 bottom-0 z-0 h-36 sm:h-44 overflow-hidden opacity-80">
+      <div className="ra-login-art pointer-events-none select-none absolute inset-x-0 bottom-0 z-0 h-36 sm:h-44 overflow-hidden opacity-80">
         <HeritagePavilionFooterArt />
         <p className="sr-only">
           Minh họa mái đình truyền thống và mây lành Di Sản Sống

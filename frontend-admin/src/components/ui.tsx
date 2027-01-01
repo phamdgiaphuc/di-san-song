@@ -432,7 +432,7 @@ export function KpiCard({
     </>
   );
 
-  const baseClass = `relative overflow-hidden rounded-2xl border border-border-warm bg-surface p-4 xl:p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-2 min-w-0 ${className}`;
+  const baseClass = `ra-kpi-card relative overflow-hidden rounded-2xl border border-border-warm bg-surface p-4 xl:p-5 shadow-[var(--shadow-soft)] flex flex-col justify-between gap-2 min-w-0 ${className}`;
 
   if (onClick) {
     return (

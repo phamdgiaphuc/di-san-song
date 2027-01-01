@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/lucian-tokens.css";
+@import "./styles/reanimate-admin.css";
 
 /* Metric-adjusted local fallbacks to minimize CLS during Google Font swap */
 @font-face {

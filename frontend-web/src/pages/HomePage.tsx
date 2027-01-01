@@ -14,6 +14,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { LucianRevealCard, LucianRevealHeading } from '../components/lucian/LucianScrollReveal';
+import { RevealBlock, RevealText } from '../components/motion/ReanimatePrimitives';
 import { useApp } from '../context/AppContext';
 import { CRAFT_CATEGORIES } from '../types/domain';
 import {
@@ -298,7 +299,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             loading="eager"
             decoding="async"
             fetchPriority="high"
-            className="absolute inset-0 w-full h-full object-cover object-[50%_20%] lg:object-[50%_14%] select-none pointer-events-none"
+            className="ra-hero-bg absolute inset-0 w-full h-full object-cover object-[50%_20%] lg:object-[50%_14%] select-none pointer-events-none"
           />
         </picture>
 
@@ -321,18 +322,22 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         />
 
         <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-36 sm:pt-24 sm:pb-44 lg:pt-[min(14vh,124px)] lg:pb-[min(28vh,240px)] text-center">
-          <h1 className="font-display font-bold text-4xl sm:text-[48px] lg:text-[56px] xl:text-[64px] leading-[1.12] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]">
-            Di sản Việt —{' '}
-            <span className="italic font-semibold text-[#F8C8BC] inline-block">
-              Sống mãi cùng thời gian
-            </span>
-          </h1>
+          <RevealText
+            as="h1"
+            delayMs={60}
+            className="font-display font-bold text-4xl sm:text-[48px] lg:text-[56px] xl:text-[64px] leading-[1.12] tracking-tight text-white text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.62)]"
+            lines={[
+              { text: 'Di sản Việt —' },
+              { text: 'Sống mãi cùng thời gian', className: 'italic font-semibold text-[#F8C8BC]' },
+            ]}
+          />
 
           <form
             onSubmit={handleSearch}
             role="search"
             aria-label="Tìm kiếm di sản và làng nghề"
-            className="mt-8 sm:mt-10 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
+            style={{ '--ra-delay': '200ms' } as React.CSSProperties}
+            className="ra-hero-fade mt-8 sm:mt-10 mx-auto max-w-[650px] flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-[#FFFDF9]/96 text-[#231F1A] shadow-[0_18px_46px_rgba(0,0,0,0.44)] ring-1 ring-white/45 transition-shadow focus-within:ring-2 focus-within:ring-white focus-within:shadow-[0_20px_52px_rgba(0,0,0,0.54)]"
           >
             <label htmlFor="hero-search-input" className="sr-only">
               Tìm kiếm di sản, làng nghề và trải nghiệm thủ công
@@ -360,7 +365,10 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
             </button>
           </form>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs sm:text-[13px] text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]">
+          <div
+            style={{ '--ra-delay': '300ms' } as React.CSSProperties}
+            className="ra-hero-fade mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs sm:text-[13px] text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]"
+          >
             <button
               type="button"
               onClick={() => onNavigate('/leaderboard')}
@@ -390,7 +398,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
           {showPhotoInfo && (
             <div
               id="hero-photo-caption"
-              className="max-w-xs sm:max-w-sm rounded-xl bg-[#18130F]/88 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-left text-xs text-white/90 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+              className="ra-pop-in max-w-xs sm:max-w-sm rounded-xl bg-[#18130F]/88 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-left text-xs text-white/90 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
             >
               <p className="font-semibold text-white">
                 Nghệ nhân làm hoa giấy thủ công · Làng nghề truyền thống Việt Nam
@@ -456,6 +464,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
         ) : leadTour ? (
           <>
             {/* Lead Feature — 7/5 magazine spread */}
+            <RevealBlock variant="clip" threshold={0.12}>
             <article className="group grid grid-cols-1 lg:grid-cols-12 gap-0 rounded-[20px] overflow-hidden bg-surface border border-border shadow-[var(--shadow-soft)]">
               <button
                 type="button"
@@ -545,20 +554,22 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                 </div>
               </div>
             </article>
+            </RevealBlock>
 
             {/* Editorial gallery of next 3 features */}
             {secondaryTours.length > 0 && (
               <div className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-3 gap-7">
-                {secondaryTours.map((tour) => (
-                  <TourCard
-                    key={tour.id}
-                    tour={tour}
-                    provider={providerById.get(tour.providerId)}
-                    reviews={reviewsByTour.get(tour.id) || []}
-                    slots={slotsByTour.get(tour.id) || []}
-                    now={now}
-                    onNavigate={onNavigate}
-                  />
+                {secondaryTours.map((tour, idx) => (
+                  <RevealBlock key={tour.id} variant="fade-up" delayMs={idx * 90} className="h-full">
+                    <TourCard
+                      tour={tour}
+                      provider={providerById.get(tour.providerId)}
+                      reviews={reviewsByTour.get(tour.id) || []}
+                      slots={slotsByTour.get(tour.id) || []}
+                      now={now}
+                      onNavigate={onNavigate}
+                    />
+                  </RevealBlock>
                 ))}
               </div>
             )}
@@ -591,40 +602,41 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
 
         {/* Visual plates for top crafts */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-7">
-          {primaryCrafts.map(({ craft, count, imageUrl }) => {
+          {primaryCrafts.map(({ craft, count, imageUrl }, idx) => {
             const fallback = CRAFT_FALLBACK_MEDIA[craft];
             return (
-              <button
-                key={craft}
-                type="button"
-                onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
-                className="group text-left cursor-pointer flex flex-col"
-              >
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border bg-parchment">
-                  <CraftImage
-                    src={imageUrl || fallback?.jpg}
-                    webpSrc={!imageUrl ? fallback?.webp : undefined}
-                    webpSrcSet={!imageUrl ? fallback?.webpSrcSet : undefined}
-                    sizes="(max-width: 1024px) 50vw, 25vw"
-                    alt={`Danh mục nghề ${craft}`}
-                    craft={craft}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-                  />
-                </div>
-                <div className="mt-3.5 flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="font-display font-bold text-lg sm:text-xl text-ink group-hover:text-accent transition-colors truncate">
-                      {craft}
-                    </h3>
-                    <p className="text-xs text-ink-muted mt-0.5 line-clamp-1">
-                      {SUBTITLE_BY_CRAFT[craft] || 'Làng nghề Việt Nam'}
-                    </p>
+              <RevealBlock key={craft} variant="scale" delayMs={idx * 80} className="flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`/tours?craft=${encodeURIComponent(craft)}`)}
+                  className="group text-left cursor-pointer flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border bg-parchment">
+                    <CraftImage
+                      src={imageUrl || fallback?.jpg}
+                      webpSrc={!imageUrl ? fallback?.webp : undefined}
+                      webpSrcSet={!imageUrl ? fallback?.webpSrcSet : undefined}
+                      sizes="(max-width: 1024px) 50vw, 25vw"
+                      alt={`Danh mục nghề ${craft}`}
+                      craft={craft}
+                      className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]"
+                    />
                   </div>
-                  <span className="text-[11px] font-medium text-ink-muted tabular-nums whitespace-nowrap pt-1.5">
-                    {count > 0 ? `${count} trải nghiệm` : 'Sắp mở'}
-                  </span>
-                </div>
-              </button>
+                  <div className="mt-3.5 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-display font-bold text-lg sm:text-xl text-ink group-hover:text-accent transition-colors truncate">
+                        {craft}
+                      </h3>
+                      <p className="text-xs text-ink-muted mt-0.5 line-clamp-1">
+                        {SUBTITLE_BY_CRAFT[craft] || 'Làng nghề Việt Nam'}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-medium text-ink-muted tabular-nums whitespace-nowrap pt-1.5">
+                      {count > 0 ? `${count} trải nghiệm` : 'Sắp mở'}
+                    </span>
+                  </div>
+                </button>
+              </RevealBlock>
             );
           })}
         </div>
@@ -701,7 +713,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
             {/* Left: Editorial Pull-Quote */}
-            <div className="lg:col-span-5">
+            <RevealBlock variant="fade-up" className="lg:col-span-5">
               {leadReview ? (
                 <>
                   <Quote className="w-9 h-9 text-accent/35" aria-hidden="true" />
@@ -768,10 +780,10 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   })}
                 </div>
               )}
-            </div>
+            </RevealBlock>
 
             {/* Right: Curated Village Directory */}
-            <div className="lg:col-span-7">
+            <RevealBlock variant="fade-up" delayMs={100} className="lg:col-span-7">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
                   Hồ sơ làng nghề được yêu thích
@@ -834,7 +846,7 @@ export function HomePage({ onNavigate }: { onNavigate: (to: string) => void }) {
                   )
                 )}
               </div>
-            </div>
+            </RevealBlock>
           </div>
         </section>
       )}

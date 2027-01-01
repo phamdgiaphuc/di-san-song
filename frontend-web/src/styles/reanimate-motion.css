@@ -1,0 +1,253 @@
+/* Reanimate Motion System — frontend-web
+ * Pure CSS keyframes, individual transform properties (`translate`, `scale`),
+ * scroll-driven progress hairline, and strict `prefers-reduced-motion` support.
+ * Leaves `html.theme-switching` untouched for zero-lag light/dark toggles.
+ */
+
+:root {
+  --ra-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ra-ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ra-ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ra-ease-hover: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* --- Hero Ken Burns subtle settle (never opacity:0 so LCP stays instant) --- */
+.ra-hero-bg {
+  scale: 1.05;
+  transform-origin: center 24%;
+  animation: ra-hero-settle 1300ms var(--ra-ease-expo) both;
+  will-change: scale;
+}
+
+@keyframes ra-hero-settle {
+  from { scale: 1.05; }
+  to   { scale: 1; }
+}
+
+/* --- Masked line text reveal --- */
+.ra-line-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-inline: 0.14em;
+  margin-inline: -0.14em;
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
+}
+
+.ra-line-inner {
+  display: inline-block;
+  translate: 0 112%;
+  opacity: 0;
+  animation: ra-line-up 720ms var(--ra-ease-expo) forwards;
+  animation-delay: calc(var(--ra-i, 0) * 95ms + var(--ra-delay, 60ms));
+  will-change: translate, opacity;
+}
+
+@keyframes ra-line-up {
+  from {
+    translate: 0 112%;
+    opacity: 0;
+  }
+  to {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+/* --- Hero stagger fade-up entrance --- */
+.ra-hero-fade {
+  opacity: 0;
+  translate: 0 22px;
+  animation: ra-fade-up 680ms var(--ra-ease-expo) forwards;
+  animation-delay: var(--ra-delay, 180ms);
+  will-change: translate, opacity;
+}
+
+@keyframes ra-fade-up {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* --- Viewport reveal primitives (individual properties avoid transform collisions) --- */
+.ra-reveal {
+  opacity: 0;
+  translate: 0 26px;
+  transition:
+    opacity 640ms var(--ra-ease-expo),
+    translate 640ms var(--ra-ease-expo);
+  transition-delay: var(--ra-delay, 0ms);
+}
+
+.ra-reveal.is-visible {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.ra-reveal-clip {
+  clip-path: inset(8% 0 0 0 round 20px);
+  opacity: 0;
+  transition:
+    clip-path 760ms var(--ra-ease-expo),
+    opacity 520ms ease;
+  transition-delay: var(--ra-delay, 0ms);
+}
+
+.ra-reveal-clip.is-visible {
+  clip-path: inset(0 0 0 0 round 20px);
+  opacity: 1;
+}
+
+.ra-reveal-scale {
+  opacity: 0;
+  scale: 0.96;
+  translate: 0 16px;
+  transition:
+    opacity 560ms var(--ra-ease-expo),
+    scale 560ms var(--ra-ease-expo),
+    translate 560ms var(--ra-ease-expo);
+  transition-delay: var(--ra-delay, 0ms);
+}
+
+.ra-reveal-scale.is-visible {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+}
+
+/* --- Hover lift & tactile micro-interactions --- */
+.ra-hover-lift {
+  transition:
+    transform 240ms var(--ra-ease-hover),
+    box-shadow 240ms var(--ra-ease-hover),
+    border-color 180ms ease;
+}
+
+.ra-hover-lift:hover {
+  transform: translateY(-4px);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.ra-arrow-nudge {
+  transition: transform 220ms var(--ra-ease-hover);
+}
+
+.group:hover .ra-arrow-nudge {
+  transform: translateX(3px);
+}
+
+.ra-pop-in {
+  transform-origin: left bottom;
+  animation: ra-pop-in 240ms var(--ra-ease-back) both;
+}
+
+@keyframes ra-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+/* --- Scroll-linked progress hairline on sticky header --- */
+.ra-scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--color-gold-bright) 0%,
+    var(--color-accent) 100%
+  );
+  transform-origin: left center;
+  scale: 0 1;
+  pointer-events: none;
+  opacity: 0;
+}
+
+@supports (animation-timeline: scroll()) {
+  .ra-scroll-progress {
+    opacity: 0.9;
+    animation: ra-scroll-grow linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+@keyframes ra-scroll-grow {
+  from { scale: 0 1; }
+  to   { scale: 1 1; }
+}
+
+/* --- Page & grid stagger helpers --- */
+.ra-tours-stagger > * {
+  opacity: 0;
+  translate: 0 18px;
+  animation: ra-fade-up 520ms var(--ra-ease-expo) forwards;
+}
+.ra-tours-stagger > *:nth-child(1) { animation-delay: 40ms; }
+.ra-tours-stagger > *:nth-child(2) { animation-delay: 90ms; }
+.ra-tours-stagger > *:nth-child(3) { animation-delay: 140ms; }
+.ra-tours-stagger > *:nth-child(4) { animation-delay: 190ms; }
+.ra-tours-stagger > *:nth-child(5) { animation-delay: 240ms; }
+.ra-tours-stagger > *:nth-child(6) { animation-delay: 290ms; }
+.ra-tours-stagger > *:nth-child(n+7) { animation-delay: 330ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ra-hero-bg,
+  .ra-line-inner,
+  .ra-hero-fade,
+  .ra-pop-in,
+  .ra-scroll-progress,
+  .ra-tours-stagger > * {
+    animation: none !important;
+    opacity: 1 !important;
+    translate: none !important;
+    scale: none !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+
+  .ra-scroll-progress {
+    display: none;
+  }
+
+  .ra-reveal,
+  .ra-reveal-clip,
+  .ra-reveal-scale {
+    transition: none !important;
+    opacity: 1 !important;
+    translate: none !important;
+    scale: none !important;
+    clip-path: none !important;
+  }
+
+  .ra-hover-lift {
+    transition: border-color 180ms ease;
+  }
+
+  .ra-hover-lift:hover {
+    transform: none;
+  }
+
+  .ra-arrow-nudge {
+    transition: none;
+  }
+
+  .group:hover .ra-arrow-nudge {
+    transform: none;
+  }
+}
