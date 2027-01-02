@@ -75,6 +75,30 @@ def get_provider_stamp_stats_map(
     return {str(pid): (int(total or 0), int(distinct_users or 0)) for pid, total, distinct_users in rows}
 
 
+def get_provider_craft_status_counts(db: Session, provider_id: str) -> dict[str, int]:
+    from src.booking.models import Booking
+
+    craft_counts = {
+        "none": 0,
+        "crafting": 0,
+        "ready_pickup": 0,
+        "shipped": 0,
+        "delivered": 0,
+    }
+    for st, cnt in (
+        db.query(Booking.craft_status, func.count(Booking.id))
+        .filter(
+            Booking.provider_id == provider_id,
+            Booking.status.in_(["checked_in", "completed"]),
+        )
+        .group_by(Booking.craft_status)
+        .all()
+    ):
+        key = str(st or "none")
+        craft_counts[key] = int(cnt or 0)
+    return craft_counts
+
+
 def serialize_provider(
     p: Provider,
     include_private: bool = False,
@@ -92,6 +116,7 @@ def serialize_provider(
         "address": p.address,
         "province": p.province,
         "bio": p.bio,
+        "description": p.description or "",
         "verification_status": p.verification_status,
         "community_score": p.community_score,
         "experience_score": p.experience_score,
@@ -113,6 +138,54 @@ def serialize_provider(
         if craft_status_counts is not None:
             data["craft_status_counts"] = craft_status_counts
     return data
+
+
+def update_provider_profile(
+    db: Session,
+    provider: Provider,
+    body: Any,
+) -> dict[str, Any]:
+    if provider.verification_status == "rejected":
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Hồ sơ làng nghề đã bị từ chối nên không thể cập nhật nội dung giới thiệu.",
+        )
+    managed = db.query(Provider).filter(Provider.id == provider.id).first()
+    if not managed or not managed.is_active:
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Hồ sơ làng nghề không tồn tại hoặc đã bị vô hiệu hóa.",
+        )
+    if managed.verification_status == "rejected":
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Hồ sơ làng nghề đã bị từ chối nên không thể cập nhật nội dung giới thiệu.",
+        )
+    if body.description is not None:
+        normalized = (
+            body.description.replace("\x00", "")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .strip()
+        )
+        managed.description = normalized or None
+    managed.updated_at = utc_now()
+    db.commit()
+    db.refresh(managed)
+
+    stamp_stats = get_provider_stamp_stats_map(db, [managed.id]).get(managed.id, (0, 0))
+    craft_counts = get_provider_craft_status_counts(db, managed.id)
+    return {
+        "provider": serialize_provider(
+            managed,
+            include_private=True,
+            stamp_stats=stamp_stats,
+            craft_status_counts=craft_counts,
+        )
+    }
 
 
 def serialize_tour(t: Tour, include_private: bool = False) -> dict[str, Any]:

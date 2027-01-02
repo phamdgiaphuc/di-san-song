@@ -28,6 +28,7 @@ import {
   SUBTITLE_BY_CRAFT,
 } from '../components/HeritageVisuals';
 import { TourCard } from '../components/TourCard';
+import { VillageIntroSection } from '../components/provider/VillageIntroSection';
 import { LucianRatingSummary } from '../components/lucian/LucianRatingSummary';
 import {
   Button,
@@ -50,7 +51,16 @@ export function ProviderPublicPage({
   providerId: string;
   onNavigate: (to: string) => void;
 }) {
-  const { data, currentUser, currentProvider, loading, authLoading, error, refreshAll } = useApp();
+  const {
+    data,
+    currentUser,
+    currentProvider,
+    loading,
+    authLoading,
+    error,
+    refreshAll,
+    updateProviderDescription,
+  } = useApp();
   const [activeTab, setActiveTab] = useState<ProfileTab>('about');
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [interactMsg, setInteractMsg] = useState<{
@@ -556,6 +566,15 @@ export function ProviderPublicPage({
                 <p className="text-sm sm:text-base text-ink-body leading-relaxed whitespace-pre-line">
                   {provider.bio}
                 </p>
+
+                <VillageIntroSection
+                  providerId={provider.id}
+                  description={provider.description}
+                  isOwnProvider={isOwnProvider}
+                  canEdit={isOwnProvider && provider.verificationStatus !== 'rejected'}
+                  onSave={updateProviderDescription}
+                  onFeedback={setInteractMsg}
+                />
 
                 {highlightsList.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">

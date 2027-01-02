@@ -62,3 +62,7 @@ class RescheduleSlotRequest(BaseModel):
     date: str = Field(max_length=20)
     start_time: str = Field(max_length=10)
     capacity: int | None = None
+
+
+class UpdateProviderProfileRequest(BaseModel):
+    description: str | None = None

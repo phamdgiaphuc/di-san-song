@@ -780,6 +780,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [loadForUser]
   );
 
+  const updateProviderDescription = useCallback(
+    async (description: string) => {
+      try {
+        const res = await apiFetch('/api/v1/provider/me', {
+          method: 'PATCH',
+          body: JSON.stringify({ description }),
+        });
+        const updatedProvider = mapProvider(res.provider);
+        setCurrentProvider(updatedProvider);
+        if (providerOverlayRef.current) {
+          const nextOverlay: ProviderOverlay = {
+            ...providerOverlayRef.current,
+            provider: updatedProvider,
+          };
+          providerOverlayRef.current = nextOverlay;
+          setData((prev) => applyProviderOverlay(prev, nextOverlay));
+        }
+        await loadForUser(currentUserRef.current, { fresh: true }).catch(() => undefined);
+        return { ok: true as const, provider: updatedProvider };
+      } catch (err) {
+        return {
+          ok: false as const,
+          error:
+            err instanceof ApiError
+              ? err.message
+              : 'Không thể cập nhật nội dung giới thiệu làng nghề.',
+        };
+      }
+    },
+    [loadForUser]
+  );
+
   const createProviderTour = useCallback(
     async (input: CreateTourInput) => {
       try {
@@ -997,6 +1029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateBookingCraftStatus,
       submitReview,
       replyToReview,
+      updateProviderDescription,
       createProviderTour,
       updateProviderTour,
       submitTourForReview,
@@ -1031,6 +1064,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateBookingCraftStatus,
       submitReview,
       replyToReview,
+      updateProviderDescription,
       createProviderTour,
       updateProviderTour,
       submitTourForReview,

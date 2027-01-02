@@ -243,3 +243,37 @@ test('public bootstrap arriving after customer private data preserves bookings a
   assert.equal(next.bookings[0].id, 'bk-cust-1');
   assert.deepEqual(next.passport, passport);
 });
+
+test('provider description maps from public payload and updates consistently with overlay', () => {
+  const pubWithoutDesc = mapPublicBootstrapPayload(samplePublicPayload);
+  assert.equal(pubWithoutDesc.providers[0].description, '');
+
+  const pubWithDesc = mapPublicBootstrapPayload({
+    ...samplePublicPayload,
+    providers: [
+      {
+        ...samplePublicPayload.providers[0],
+        description: 'Giới thiệu làng nghề từ public bootstrap.',
+      },
+    ],
+  });
+  assert.equal(
+    pubWithDesc.providers[0].description,
+    'Giới thiệu làng nghề từ public bootstrap.'
+  );
+
+  const overlay = makeProviderOverlay();
+  overlay.provider = {
+    ...overlay.provider,
+    description: 'Giới thiệu mới nhất từ provider overlay.',
+  };
+
+  const afterPublicFirst = applyPublicData(emptyDataset, pubWithDesc, null);
+  const orderA = applyProviderOverlay(afterPublicFirst, overlay);
+
+  const afterOverlayFirst = applyProviderOverlay(emptyDataset, overlay);
+  const orderB = applyPublicData(afterOverlayFirst, pubWithDesc, overlay);
+
+  assert.deepEqual(orderA, orderB);
+  assert.equal(orderA.providers[0].description, 'Giới thiệu mới nhất từ provider overlay.');
+});

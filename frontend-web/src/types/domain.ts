@@ -40,6 +40,7 @@ export interface Provider {
   province: string;
   phone: string;
   bio: string;
+  description?: string;
   verificationStatus: ProviderVerificationStatus;
   commissionRate: number;
   communityScore: number;

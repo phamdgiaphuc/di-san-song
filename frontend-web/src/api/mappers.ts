@@ -34,6 +34,7 @@ export function mapProvider(raw: any): Provider {
     province: raw.province || 'Việt Nam',
     phone: raw.phone || '',
     bio: raw.bio || '',
+    description: typeof raw.description === 'string' ? raw.description : '',
     verificationStatus: raw.verification_status || 'approved',
     commissionRate: Number(raw.commission_rate ?? 10),
     communityScore: Number(raw.community_score ?? 0),

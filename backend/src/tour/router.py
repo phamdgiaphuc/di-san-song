@@ -47,11 +47,13 @@ from .schemas import (
     CreateSlotRequest,
     CreateTourRequest,
     RescheduleSlotRequest,
+    UpdateProviderProfileRequest,
     UpdateSlotCapacityRequest,
     UpdateTourRequest,
 )
 from .service import (
     create_provider_tour,
+    get_provider_craft_status_counts,
     get_provider_stamp_stats_map,
     list_public_catalog,
     serialize_provider,
@@ -59,6 +61,7 @@ from .service import (
     serialize_tour,
     submit_tour_for_review,
     toggle_tour_active,
+    update_provider_profile,
     update_provider_tour,
 )
 from .slots import (
@@ -311,27 +314,8 @@ def get_my_provider_dashboard_data(
         .filter(TourRevision.provider_id == provider.id, TourRevision.status == "pending")
         .all()
     }
-    from src.booking.models import Booking
-
     stamp_stats = get_provider_stamp_stats_map(db, [provider.id]).get(provider.id, (0, 0))
-    craft_counts = {
-        "none": 0,
-        "crafting": 0,
-        "ready_pickup": 0,
-        "shipped": 0,
-        "delivered": 0,
-    }
-    for st, cnt in (
-        db.query(Booking.craft_status, func.count(Booking.id))
-        .filter(
-            Booking.provider_id == provider.id,
-            Booking.status.in_(["checked_in", "completed"]),
-        )
-        .group_by(Booking.craft_status)
-        .all()
-    ):
-        key = str(st or "none")
-        craft_counts[key] = int(cnt or 0)
+    craft_counts = get_provider_craft_status_counts(db, provider.id)
 
     return {
         "provider": serialize_provider(
@@ -350,6 +334,28 @@ def get_my_provider_dashboard_data(
         ],
         "slots": [serialize_session(s) for s in slots],
     }
+
+
+@router.patch("/api/v1/provider/me")
+def update_my_provider_profile(
+    body: UpdateProviderProfileRequest,
+    ctx: tuple[AuthPrincipal, Provider] = Depends(require_provider_profile),
+    db: Session = Depends(get_db),
+):
+    principal, provider = ctx
+    if get_settings().APP_ENV == "production" and not principal.user.email_verified:
+        raise AppError(
+            403,
+            "NOT_VERIFIED",
+            "Vui lòng xác thực tài khoản qua mã OTP trước khi thực hiện thao tác này.",
+        )
+    rate_limiter.hit(
+        f"prov_profile:{principal.user.id}",
+        limit=30,
+        window_seconds=300,
+        message="Bạn thao tác cập nhật quá nhanh. Vui lòng thử lại sau ít phút.",
+    )
+    return update_provider_profile(db, provider, body)
 
 
 @router.post("/api/v1/provider/tours", status_code=201)

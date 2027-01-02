@@ -150,6 +150,9 @@ export interface AppContextValue {
     comment: string
   ) => Promise<{ ok: boolean; error?: string }>;
   replyToReview: (reviewId: string, replyText: string) => Promise<void>;
+  updateProviderDescription: (
+    description: string
+  ) => Promise<{ ok: true; provider: Provider } | { ok: false; error: string }>;
   createProviderTour: (
     input: CreateTourInput
   ) => Promise<{ ok: true; tour: Tour } | { ok: false; error: string }>;
